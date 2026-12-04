@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -75,4 +76,42 @@ export function parseEmulatorPaths(text: string): EmulatorPaths {
     }
   }
   return paths;
+}
+
+/** How far below a picked games folder to look. */
+const SCAN_DEPTH = 3;
+/** Files and folders looked at before giving up on a huge folder. */
+const SCAN_LIMIT = 20_000;
+
+/**
+ * Every game file under a folder that the emulator plays, sorted. Extracted
+ * game data (Dolphin's `files` and `sys` folders) runs deep and wide, so the
+ * walk stops at SCAN_DEPTH folders down and after SCAN_LIMIT items.
+ */
+export async function findGames(
+  folder: string,
+  kind: EmulatorKind,
+): Promise<string[]> {
+  const extensions = EMULATORS[kind].extensions;
+  const found: string[] = [];
+  let seen = 0;
+  async function walk(dir: string, depth: number) {
+    const items = await fs
+      .readdir(dir, { withFileTypes: true })
+      .catch(() => []);
+    for (const item of items) {
+      if (++seen > SCAN_LIMIT) return;
+      const full = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        if (depth < SCAN_DEPTH) await walk(full, depth + 1);
+      } else if (
+        item.isFile() &&
+        extensions.includes(path.extname(item.name).toLowerCase())
+      ) {
+        found.push(full);
+      }
+    }
+  }
+  await walk(folder, 0);
+  return found.sort((a, b) => a.localeCompare(b));
 }

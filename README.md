@@ -11,9 +11,10 @@ launch options, and its icon for you.
 - **+ button:** opens on your Desktop. Pick one or many `.exe` files or
   shortcuts; a shortcut's arguments and start folder carry over. Steam game
   shortcuts work too, and launch through Steam.
-- **Emulator games:** set up Dolphin in Settings, then add GameCube and Wii
-  games (`.iso`, `.wbfs`, `.rvz` and more) like programs. They launch straight
-  into the game, and Dolphin closes when the game stops.
+- **Emulator games:** set up Dolphin in Settings, then add a whole games
+  folder at once, or single GameCube and Wii games (`.iso`, `.wbfs`, `.rvz` and
+  more) like programs. They launch straight into the game, and Dolphin closes
+  when the game stops.
 - **Drag and drop:** drop programs, shortcuts or games onto the window to add
   them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the

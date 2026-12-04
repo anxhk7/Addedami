@@ -1041,7 +1041,7 @@ button.add-orb:active {
   display: flex;
   gap: 10px;
   align-items: center;
-  max-width: 640px;
+  max-width: 860px;
   padding: 12px 14px 12px 18px;
   border: 1px solid var(--glass-edge);
   border-radius: 16px;
@@ -1055,6 +1055,11 @@ button.add-orb:active {
 
 .emulator .hint {
   margin-left: 10px;
+  white-space: nowrap;
+}
+
+.emulator .button {
+  flex-shrink: 0;
 }
 
 .emulator-path {
