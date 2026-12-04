@@ -16,6 +16,8 @@ const DWELL = 120;
 const GLIDE = 65;
 /** Wheel travel that moves one cover. */
 const WHEEL_STEP = 60;
+/** Width of one mini icon's slot in the strip under the cases, in px. */
+const SLOT = 34;
 
 /**
  * Eases a continuous position toward the target index. Every cover is placed
@@ -58,9 +60,10 @@ export function CoverFlow(props: {
   const { library } = props;
   const [selected, setSelected] = useState(0);
   const [renaming, setRenaming] = useState(false);
-  // While the scrollbar is dragged the row follows it between slots too, so
+  // While the icon strip is dragged the row follows it between slots too, so
   // scrubbing glides instead of stepping; letting go settles on a case.
   const [scrub, setScrub] = useState<number | null>(null);
+  const drag = useRef<{ x: number; from: number; index: number } | null>(null);
   const target = Math.min(selected, library.length - 1);
   const position = useGlide(scrub ?? target);
   const current = library[target];
@@ -137,19 +140,40 @@ export function CoverFlow(props: {
 
   useEffect(() => stopHover, []);
 
-  const last = library.length - 1;
-  const thumb = Math.max(6, 100 / library.length);
+  // The strip is a filmstrip: dragging pulls the icons under the frame, and a
+  // click without a drag jumps to the icon clicked.
+  function onStripDown(event: PointerEvent<HTMLDivElement>) {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    stopHover();
+    const icon = (event.target as Element).closest<HTMLElement>('.strip-icon');
+    drag.current = {
+      x: event.clientX,
+      from: position,
+      index: icon ? Number(icon.dataset.index) : -1,
+    };
+  }
 
-  function scrubTo(event: PointerEvent<HTMLDivElement>) {
-    const track = event.currentTarget.getBoundingClientRect();
-    const thumbWidth = (track.width * thumb) / 100;
-    // The pointer holds the thumb by its middle.
-    const fraction =
-      (event.clientX - track.left - thumbWidth / 2) /
-      (track.width - thumbWidth);
-    const at = Math.max(0, Math.min(1, fraction)) * last;
+  function onStripMove(event: PointerEvent<HTMLDivElement>) {
+    if (!drag.current) return;
+    const at = Math.max(
+      0,
+      Math.min(
+        library.length - 1,
+        drag.current.from - (event.clientX - drag.current.x) / SLOT,
+      ),
+    );
+    // A few pixels of wobble is still a click.
+    if (scrub === null && Math.abs(at - drag.current.from) * SLOT < 4) return;
     setScrub(at);
     setSelected(Math.round(at));
+  }
+
+  function onStripUp() {
+    if (drag.current && scrub === null && drag.current.index >= 0) {
+      setSelected(drag.current.index);
+    }
+    drag.current = null;
+    setScrub(null);
   }
 
   return (
@@ -216,34 +240,36 @@ export function CoverFlow(props: {
           );
         })}
       </div>
-      {last > 0 && (
-        // Mouse only: the stage already takes arrow keys, Home and End.
+      {/* Mouse only: the stage already takes arrow keys, Home and End. The
+          current game sits in the frame at the middle, as its case does. */}
+      <div
+        className="strip"
+        aria-hidden="true"
+        onPointerDown={onStripDown}
+        onPointerMove={onStripMove}
+        onLostPointerCapture={onStripUp}
+        onWheel={onWheel}
+      >
         <div
-          className="cover-scroll"
-          aria-hidden="true"
-          onPointerDown={(event) => {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            stopHover();
-            scrubTo(event);
-          }}
-          onPointerMove={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-              scrubTo(event);
-            }
-          }}
-          onLostPointerCapture={() => setScrub(null)}
-          onWheel={onWheel}
+          className="strip-icons"
+          style={{ transform: `translateX(${-(position + 0.5) * SLOT}px)` }}
         >
-          <span
-            className="cover-scroll-thumb"
-            style={{
-              width: `${thumb}%`,
-              // Travel is the track less the thumb, in thumb widths.
-              transform: `translateX(${((position / last) * (100 - thumb) * 100) / thumb}%)`,
-            }}
-          />
+          {library.map((entry, index) => (
+            <span
+              key={entry.id}
+              data-index={index}
+              className="strip-icon"
+              title={entry.name}
+            >
+              {entry.icon ? (
+                <img src={entry.icon} alt="" draggable={false} />
+              ) : (
+                entry.name.charAt(0)
+              )}
+            </span>
+          ))}
         </div>
-      )}
+      </div>
       {/* The ⋯ sits on its own line so it never moves with the name. */}
       <div className="cover-caption">
         {renaming ? (

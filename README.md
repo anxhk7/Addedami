@@ -24,7 +24,9 @@ launch options, and its icon for you.
   remove them all at once. Ctrl+A selects all; Esc stops selecting.
 - **Cover flow:** switch the Library to a row of cases on a shallow arch.
   Rest the mouse on a case to bring it to the center, or use the arrow keys,
-  the mouse wheel or a click. A wider window shows more cases. Enter or a
+  the mouse wheel or a click. A strip of small icons under the cases shows
+  the whole library: click one to jump to it, or drag the strip to scrub.
+  A wider window shows more cases. Enter or a
   click on the center case launches; the ⋯ under its name renames, shows or
   removes it. Steam games show the cover art Steam already keeps on your PC;
   GameCube and Wii games get theirs from GameTDB, downloaded once and kept.

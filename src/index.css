@@ -1063,43 +1063,83 @@ button.add-orb:active {
   font-size: 26cqi;
 }
 
-.cover-scroll {
-  display: grid;
-  align-items: center;
+/*
+ * The mini icons under the cases. The row slides so the current game's icon
+ * sits in the frame at the middle, and fades out toward both ends.
+ */
+.strip {
+  /* SLOT in coverflow.tsx: a 28px icon and its 3px margins. */
+  --slot: 34px;
+  position: relative;
   justify-self: center;
-  width: min(440px, 50%);
-  /* A taller hit area than the bar itself. */
-  height: 22px;
-  margin-bottom: 6px;
-  cursor: pointer;
+  width: min(680px, 80%);
+  height: 44px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  cursor: grab;
   touch-action: none;
+  /* Selected letters would start a text drag and steal the pointer. */
+  user-select: none;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 18%,
+    #000 82%,
+    transparent
+  );
 }
 
-.cover-scroll::before,
-.cover-scroll-thumb {
-  grid-area: 1 / 1;
-  height: 6px;
-  border-radius: 999px;
-  transition: height 150ms var(--ease);
+.strip:active {
+  cursor: grabbing;
 }
 
-.cover-scroll::before {
-  border: 1px solid var(--glass-edge);
-  background: rgb(255 255 255 / 0.45);
-  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.12);
-  content: '';
-}
-
-.cover-scroll-thumb {
-  justify-self: start;
-  background: var(--gloss), var(--accent-surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+.strip-icons {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  display: flex;
   will-change: transform;
 }
 
-.cover-scroll:hover::before,
-.cover-scroll:hover .cover-scroll-thumb {
-  height: 10px;
+.strip-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 2px 3px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 7px;
+  background:
+    var(--gloss),
+    linear-gradient(
+      180deg,
+      oklch(from var(--accent) 0.93 min(c, 0.05) h),
+      oklch(from var(--accent) 0.82 min(c, 0.09) h)
+    );
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  box-shadow: 0 2px 4px -2px var(--shadow);
+}
+
+.strip-icon img {
+  width: 22px;
+  height: 22px;
+}
+
+/* The frame stays put; the current icon is whichever slides under it. */
+.strip::after {
+  position: absolute;
+  top: 3px;
+  left: calc(50% - var(--slot) / 2);
+  width: var(--slot);
+  height: var(--slot);
+  border: 2px solid var(--accent-surface);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--glass-edge);
+  content: '';
+  pointer-events: none;
 }
 
 .cover-caption {
