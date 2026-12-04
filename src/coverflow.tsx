@@ -9,10 +9,9 @@ import {
 } from 'react';
 import type { Entry } from './library.ts';
 import { EntryActions, RenameField } from './actions.tsx';
-import { hoverSpeed } from './flow.ts';
-
-/** Covers beyond this many slots from the center aren't drawn. */
-const REACH = 4.6;
+import { coverLayout, FIRST_GAP, GAP } from './coverflow-layout.ts';
+/** How long the pointer rests on a case before it slides to the center. */
+const DWELL = 120;
 /** Glide time constant in ms: quick, never floaty. */
 const GLIDE = 65;
 /** Wheel travel that moves one cover. */
@@ -63,19 +62,26 @@ export function CoverFlow(props: {
   const position = useGlide(target);
   const current = library[target];
   const stage = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState(() => coverLayout(0, 0));
   const wheel = useRef(0);
-  const hover = useRef<{ ratio: number; frame: number } | null>(null);
-  // The hover loop outlives renders, so it reads the count from here.
-  const count = useRef(library.length);
+
   useEffect(() => {
-    count.current = library.length;
-  });
+    const observer = new ResizeObserver(([entry]) =>
+      setLayout(coverLayout(entry.contentRect.width, entry.contentRect.height)),
+    );
+    observer.observe(stage.current!);
+    return () => observer.disconnect();
+  }, []);
+  const hover = useRef<{ index: number; timer: number } | null>(null);
 
   function move(step: number) {
     setSelected((index) =>
       Math.max(
         0,
-        Math.min(count.current - 1, Math.min(index, count.current - 1) + step),
+        Math.min(
+          library.length - 1,
+          Math.min(index, library.length - 1) + step,
+        ),
       ),
     );
   }
@@ -104,35 +110,25 @@ export function CoverFlow(props: {
     move(steps);
   }
 
-  // Hovering flows the row toward the pointer's side, faster the farther out
-  // it is (see hoverSpeed). Mouse only: a touch has no hover to read.
+  // Resting the mouse on a case brings it to the center. Only pointer moves
+  // count, so a case gliding under a still pointer doesn't keep the row going,
+  // and the short dwell lets the pointer cross the row without changing it.
+  // Mouse only: a touch has no hover to read.
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType !== 'mouse') return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const ratio = ((event.clientX - box.left) / box.width) * 2 - 1;
-    if (hover.current) {
-      hover.current.ratio = ratio;
-      return;
-    }
-    const state = { ratio, frame: 0 };
-    hover.current = state;
-    let last = performance.now();
-    let carry = 0;
-    const tick = (now: number) => {
-      carry += (hoverSpeed(state.ratio) * (now - last)) / 1000;
-      last = now;
-      const steps = Math.trunc(carry);
-      if (steps !== 0) {
-        carry -= steps;
-        move(steps);
-      }
-      state.frame = requestAnimationFrame(tick);
+    const cover = (event.target as Element).closest<HTMLElement>('.cover');
+    const index = cover ? Number(cover.dataset.index) : -1;
+    if (hover.current?.index === index) return;
+    stopHover();
+    if (index < 0) return;
+    hover.current = {
+      index,
+      timer: window.setTimeout(() => setSelected(index), DWELL),
     };
-    state.frame = requestAnimationFrame(tick);
   }
 
   function stopHover() {
-    if (hover.current) cancelAnimationFrame(hover.current.frame);
+    if (hover.current) clearTimeout(hover.current.timer);
     hover.current = null;
   }
 
@@ -151,13 +147,22 @@ export function CoverFlow(props: {
         onWheel={onWheel}
         onPointerMove={onPointerMove}
         onPointerLeave={stopHover}
+        style={
+          {
+            '--w': `${layout.caseWidth}px`,
+            perspective: `${layout.perspective}px`,
+            '--first-gap': FIRST_GAP,
+            '--gap': GAP,
+          } as CSSProperties
+        }
       >
         {library.map((entry, index) => {
           const offset = index - position;
-          if (Math.abs(offset) > REACH) return null;
+          if (Math.abs(offset) > layout.reach) return null;
           return (
             <button
               key={entry.id}
+              data-index={index}
               className={index === target ? 'cover current' : 'cover'}
               tabIndex={-1}
               aria-hidden="true"
