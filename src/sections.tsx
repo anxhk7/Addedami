@@ -1,22 +1,9 @@
-import {
-  Fragment,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
-import { MAX_NAME, type Entry } from './library.ts';
+import { useEffect, useRef, useState } from 'react';
+import type { Entry } from './library.ts';
+import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
-import {
-  AlertIcon,
-  CoverFlowIcon,
-  FolderIcon,
-  LibraryIcon,
-  MoreIcon,
-  RemoveIcon,
-  RenameIcon,
-} from './icons.tsx';
+import { AlertIcon, CoverFlowIcon, LibraryIcon } from './icons.tsx';
 
 const VIEW_KEY = 'addedami.libraryView';
 const VIEWS = [
@@ -93,7 +80,13 @@ export function LibrarySection(props: {
           </button>
         </div>
       ) : view === 'coverflow' ? (
-        <CoverFlow library={library} onLaunch={props.onLaunch} />
+        <CoverFlow
+          library={library}
+          onLaunch={props.onLaunch}
+          onRename={props.onRename}
+          onShowInFolder={props.onShowInFolder}
+          onRemove={props.onRemove}
+        />
       ) : (
         <ul className="grid">
           {library.map((entry) => (
@@ -112,11 +105,7 @@ export function LibrarySection(props: {
   );
 }
 
-/**
- * A program tile. Its actions sit behind the ⋯ button, in an icon bar laid
- * over the tile, so nothing destructive is one stray click away; removing
- * asks first. The bar is a popover, so Esc or an outside click closes it.
- */
+/** A program tile. Its actions sit behind the ⋯ button, in a bar over the tile. */
 function Tile(props: {
   entry: Entry;
   onLaunch: () => void;
@@ -125,33 +114,8 @@ function Tile(props: {
   onRemove: () => void;
 }) {
   const { entry } = props;
-  const bar = useRef<HTMLDivElement>(null);
   const launch = useRef<HTMLButtonElement>(null);
   const [renaming, setRenaming] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const id = `actions-${entry.id}`;
-
-  function closeBar(then: () => void) {
-    bar.current?.hidePopover();
-    then();
-  }
-
-  function finishRename(value: string) {
-    setRenaming(false);
-    if (value.trim() && value !== entry.name) props.onRename(value);
-  }
-
-  // Arrow keys move between the icons, for keyboard and controller use.
-  function onBarKey(event: KeyboardEvent<HTMLDivElement>) {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[
-      event.key
-    ];
-    if (!step) return;
-    event.preventDefault();
-    const items = Array.from(event.currentTarget.querySelectorAll('button'));
-    const current = items.indexOf(document.activeElement as HTMLButtonElement);
-    items[(current + step + items.length) % items.length].focus();
-  }
 
   return (
     <li className={renaming ? 'tile renaming' : 'tile'}>
@@ -173,98 +137,21 @@ function Tile(props: {
         <span className="tile-name">{entry.name}</span>
       </button>
       {renaming && (
-        // Edits the name in place. Enter or clicking away saves; Esc cancels.
-        <input
+        <RenameField
+          entry={entry}
           className="tile-rename"
-          aria-label={`Rename ${entry.name}`}
-          defaultValue={entry.name}
-          maxLength={MAX_NAME}
-          autoFocus
-          onFocus={(event) => event.currentTarget.select()}
-          onBlur={(event) => finishRename(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') event.currentTarget.value = entry.name;
-            if (event.key === 'Escape' || event.key === 'Enter') {
-              event.preventDefault();
-              launch.current?.focus();
-            }
-          }}
+          returnFocus={() => launch.current?.focus()}
+          onRename={props.onRename}
+          onClose={() => setRenaming(false)}
         />
       )}
-      <button
-        className="tile-more"
-        popoverTarget={id}
-        aria-label={`Options for ${entry.name}`}
-        title="Options"
-      >
-        <MoreIcon />
-      </button>
-      <div
-        id={id}
-        ref={bar}
-        popover="auto"
-        className={confirming ? 'tile-actions confirming' : 'tile-actions'}
-        role="group"
-        aria-label={`Options for ${entry.name}`}
-        onKeyDown={onBarKey}
-        onToggle={(event) => {
-          if (event.newState === 'open') {
-            event.currentTarget.querySelector('button')?.focus();
-          } else {
-            setConfirming(false);
-          }
-        }}
-      >
-        {/* Keyed views, so React mounts fresh buttons: reusing the trash
-            button for Remove would carry its focus and make a second press
-            remove without reading the question. */}
-        {confirming ? (
-          <Fragment key="confirm">
-            <p>Remove from library?</p>
-            <button
-              className="button plain"
-              autoFocus
-              onClick={() => setConfirming(false)}
-            >
-              Cancel
-            </button>
-            <button
-              className="button danger"
-              onClick={() => closeBar(props.onRemove)}
-            >
-              Remove
-            </button>
-          </Fragment>
-        ) : (
-          <Fragment key="actions">
-            <button
-              className="tile-action"
-              aria-label="Rename"
-              title="Rename"
-              autoFocus
-              onClick={() => closeBar(() => setRenaming(true))}
-            >
-              <RenameIcon />
-            </button>
-            <button
-              className="tile-action"
-              aria-label="Show in folder"
-              title="Show in folder"
-              onClick={() => closeBar(props.onShowInFolder)}
-            >
-              <FolderIcon />
-            </button>
-            <button
-              className="tile-action danger"
-              aria-label="Remove from library"
-              title="Remove from library"
-              onClick={() => setConfirming(true)}
-            >
-              <RemoveIcon />
-            </button>
-          </Fragment>
-        )}
-      </div>
+      <EntryActions
+        entry={entry}
+        placement="tile"
+        onRename={() => setRenaming(true)}
+        onShowInFolder={props.onShowInFolder}
+        onRemove={props.onRemove}
+      />
     </li>
   );
 }
