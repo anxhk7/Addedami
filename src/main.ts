@@ -17,6 +17,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import started from 'electron-squirrel-startup';
+import { coverUrls, readGameId } from './gametdb.ts';
 import {
   cleanName,
   newEntry,
@@ -294,14 +295,69 @@ const steamPath = new Promise<string | null>((resolve) => {
 async function serveCover(request: Request): Promise<Response> {
   const id = new URL(request.url).hostname;
   const entry = library.find((item) => item.id === id);
-  const steam = await steamPath;
-  const file =
-    entry?.steamAppId && steam
-      ? await findSteamCover(steam, entry.steamAppId)
-      : null;
+  const file = entry ? await coverFile(entry) : null;
   return file
     ? net.fetch(pathToFileURL(file).toString())
     : new Response(null, { status: 404 });
+}
+
+async function coverFile(entry: Entry): Promise<string | null> {
+  if (entry.steamAppId) {
+    const steam = await steamPath;
+    return steam ? findSteamCover(steam, entry.steamAppId) : null;
+  }
+  if (entry.emulator === 'dolphin') {
+    const gameId = await readGameId(entry.target);
+    return gameId ? gameTdbCover(gameId) : null;
+  }
+  return null;
+}
+
+/** Each GameTDB cover is looked up once per run, however many ask at once. */
+const gameTdbCovers = new Map<string, Promise<string | null>>();
+
+function gameTdbCover(gameId: string): Promise<string | null> {
+  let cover = gameTdbCovers.get(gameId);
+  if (!cover) {
+    cover = downloadGameTdbCover(gameId);
+    gameTdbCovers.set(gameId, cover);
+  }
+  return cover;
+}
+
+/**
+ * Downloads a game's cover from GameTDB once and keeps it in the covers
+ * folder. The full case scan is preferred for its resolution; its front is
+ * the right-hand part, about 0.7 of its height wide.
+ */
+async function downloadGameTdbCover(gameId: string): Promise<string | null> {
+  const file = path.join(app.getPath('userData'), 'covers', `${gameId}.jpg`);
+  if (
+    await fs.stat(file).then(
+      (s) => s.isFile(),
+      () => false,
+    )
+  )
+    return file;
+  for (const { url, full } of coverUrls(gameId)) {
+    const response = await net
+      .fetch(url, { signal: AbortSignal.timeout(20_000) })
+      .catch(() => null);
+    if (response?.headers.get('content-type') !== 'image/png') continue;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > 8 * 1024 * 1024) continue;
+    let image = nativeImage.createFromBuffer(bytes);
+    if (image.isEmpty()) continue;
+    if (full) {
+      const { width, height } = image.getSize();
+      const front = Math.round(height * 0.7);
+      image = image.crop({ x: width - front, y: 0, width: front, height });
+    }
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, image.toJPEG(90));
+    return file;
+  }
+  return null;
 }
 
 function registerIpc() {
