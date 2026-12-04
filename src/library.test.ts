@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanName, MAX_NAME, newEntry, parseLibrary } from './library.ts';
+import {
+  cleanName,
+  MAX_NAME,
+  newEntry,
+  newSteamEntry,
+  parseLibrary,
+} from './library.ts';
 
 test('an .exe becomes an entry named after the file', () => {
   assert.deepEqual(newEntry('1', 'C:\\Games\\Celeste\\Celeste.exe'), {
@@ -41,11 +47,50 @@ test('rejects shortcuts that are not to an absolute .exe', () => {
   assert.throws(() => newEntry('4', lnk, { target: 'game.exe' }), /\.exe/);
 });
 
-test('rejects .url shortcuts with a clear reason', () => {
-  assert.throws(
-    () => newEntry('5', 'C:\\Desktop\\Some Game.url'),
-    /\.url\) aren't supported/,
+// As Steam writes them to the Desktop.
+const steamUrl = [
+  '[{000214A0-0000-0000-C000-000000000046}]',
+  'Prop3=19,0',
+  '[InternetShortcut]',
+  'IDList=',
+  'IconIndex=0',
+  'URL=steam://rungameid/213610',
+  'IconFile=C:\\Program Files (x86)\\Steam\\steam\\games\\4f91eb.ico',
+  '',
+].join('\r\n');
+
+test('a Steam shortcut becomes an entry Steam launches', () => {
+  assert.deepEqual(
+    newSteamEntry('5', 'C:\\Desktop\\Sonic Adventure 2.url', steamUrl),
+    {
+      entry: {
+        id: '5',
+        name: 'Sonic Adventure 2',
+        target: '',
+        args: '',
+        cwd: '',
+        steamAppId: '213610',
+      },
+      iconFile: 'C:\\Program Files (x86)\\Steam\\steam\\games\\4f91eb.ico',
+    },
   );
+  const noIcon = steamUrl.replace(/IconFile=.*/, 'IconFile=icon.exe');
+  assert.equal(newSteamEntry('5', 'C:\\a.url', noIcon).iconFile, '');
+});
+
+test('refuses .url shortcuts that are not Steam games', () => {
+  for (const url of [
+    'URL=https://example.com/',
+    'URL=steam://rungameid/213610 -novid',
+    'URL=steam://run/213610',
+    'URL=steam://rungameid/',
+  ]) {
+    assert.throws(
+      () => newSteamEntry('6', 'C:\\x.url', `[InternetShortcut]\r\n${url}`),
+      /only Steam game shortcuts/,
+      url,
+    );
+  }
 });
 
 test('parseLibrary accepts valid entries and rejects anything else', () => {
@@ -62,6 +107,13 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   assert.throws(() => parseLibrary('{}'));
   assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, args: 1 }])));
   assert.throws(() => parseLibrary('not json'));
+  const steam = { ...entry, target: '', cwd: '', steamAppId: '213610' };
+  assert.deepEqual(parseLibrary(JSON.stringify([steam])), [steam]);
+  for (const steamAppId of ['', '1 & calc', 213610, null]) {
+    assert.throws(() =>
+      parseLibrary(JSON.stringify([{ ...entry, steamAppId }])),
+    );
+  }
 });
 
 test('a typed name is tidied, capped, and never empty', () => {

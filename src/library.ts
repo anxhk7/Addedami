@@ -10,6 +10,8 @@ export type Entry = {
   cwd: string;
   /** data: URL of the program's icon, or '' if it has none. */
   icon: string;
+  /** Set for Steam games, which Steam launches; target, args and cwd are ''. */
+  steamAppId?: string;
 };
 
 export type AddResult = { library: Entry[]; added: number; errors: string[] };
@@ -26,9 +28,6 @@ export function newEntry(
   source: string,
   shortcut?: Shortcut,
 ): Omit<Entry, 'icon'> {
-  if (path.win32.extname(source).toLowerCase() === '.url') {
-    throw new Error("web and Steam shortcuts (.url) aren't supported yet.");
-  }
   const target = shortcut ? shortcut.target : source;
   // Store app shortcuts have no file target; they launch by app ID.
   if (!target) throw new Error("it doesn't point to a program file.");
@@ -48,6 +47,35 @@ export function newEntry(
   };
 }
 
+/**
+ * Builds a library entry from the text of a Steam .url shortcut, plus the
+ * path of the icon Steam saved for it ('' if none). Other .url shortcuts,
+ * such as web links, are refused.
+ */
+export function newSteamEntry(id: string, source: string, text: string) {
+  const steamAppId = /^URL=steam:\/\/rungameid\/(\d{1,20})\s*$/im.exec(
+    text,
+  )?.[1];
+  if (!steamAppId) {
+    throw new Error('only Steam game shortcuts (.url) are supported.');
+  }
+  const icon = /^IconFile=(.+?)\s*$/im.exec(text)?.[1] ?? '';
+  const entry: Omit<Entry, 'icon'> = {
+    id,
+    name: path.win32.parse(source).name,
+    target: '',
+    args: '',
+    cwd: '',
+    steamAppId,
+  };
+  const iconFile =
+    path.win32.isAbsolute(icon) &&
+    path.win32.extname(icon).toLowerCase() === '.ico'
+      ? icon
+      : '';
+  return { entry, iconFile };
+}
+
 const FIELDS = ['id', 'name', 'target', 'args', 'cwd', 'icon'] as const;
 
 /** Parses library.json. Throws if the file isn't a list of valid entries. */
@@ -65,7 +93,11 @@ function isEntry(value: unknown): value is Entry {
     value !== null &&
     FIELDS.every(
       (field) => typeof (value as Record<string, unknown>)[field] === 'string',
-    )
+    ) &&
+    // Launching builds a steam:// link from this, so it must be digits only.
+    (!('steamAppId' in value) ||
+      (typeof value.steamAppId === 'string' &&
+        /^\d{1,20}$/.test(value.steamAppId)))
   );
 }
 
