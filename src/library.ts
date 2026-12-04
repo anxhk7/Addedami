@@ -12,7 +12,7 @@ export type Entry = {
   icon: string;
 };
 
-export type AddResult = { library: Entry[]; errors: string[] };
+export type AddResult = { library: Entry[]; added: number; errors: string[] };
 
 /** The fields of Electron's ShortcutDetails that Addedami uses. */
 export type Shortcut = { target: string; args?: string; cwd?: string };
@@ -26,6 +26,9 @@ export function newEntry(
   source: string,
   shortcut?: Shortcut,
 ): Omit<Entry, 'icon'> {
+  if (path.win32.extname(source).toLowerCase() === '.url') {
+    throw new Error("web and Steam shortcuts (.url) aren't supported yet.");
+  }
   const target = shortcut ? shortcut.target : source;
   // Store app shortcuts have no file target; they launch by app ID.
   if (!target) throw new Error("it doesn't point to a program file.");

@@ -25,24 +25,11 @@ export const LibraryIcon = () => (
   </Icon>
 );
 
-export const AddIcon = () => (
-  <Icon>
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="M12 8v8M8 12h8" />
-  </Icon>
-);
-
 export const SettingsIcon = () => (
   <Icon>
     <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
     <circle cx="15" cy="7" r="2" />
     <circle cx="9" cy="17" r="2" />
-  </Icon>
-);
-
-export const FolderIcon = () => (
-  <Icon>
-    <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
   </Icon>
 );
 
@@ -63,5 +50,11 @@ export const AlertIcon = () => (
   <Icon>
     <circle cx="12" cy="12" r="8.5" />
     <path d="M12 7.5v5.5M12 16.5v.01" />
+  </Icon>
+);
+
+export const PlusIcon = () => (
+  <Icon>
+    <path d="M12 5.5v13M5.5 12h13" />
   </Icon>
 );

@@ -10,8 +10,8 @@ import {
 import { createRoot } from 'react-dom/client';
 import type { AddResult, Entry } from './library.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
-import { AddIcon, LibraryIcon, SettingsIcon } from './icons.tsx';
-import { AddSection, LibrarySection, SettingsSection } from './sections.tsx';
+import { DesktopIcon, LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
+import { LibrarySection, SettingsSection } from './sections.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import './index.css';
 
@@ -20,7 +20,6 @@ const ACCENT_KEY = 'addedami.accent';
 
 const BLADES = [
   { id: 'library', title: 'Library', icon: <LibraryIcon /> },
-  { id: 'add', title: 'Add Programs', icon: <AddIcon /> },
   { id: 'settings', title: 'Settings', icon: <SettingsIcon /> },
 ] as const;
 type BladeId = (typeof BLADES)[number]['id'];
@@ -46,32 +45,60 @@ function useAccent() {
 function App() {
   const [library, setLibrary] = useState<Entry[]>([]);
   const [active, setActive] = useState<BladeId>('library');
-  const [libraryErrors, setLibraryErrors] = useState<string[]>([]);
-  const [addErrors, setAddErrors] = useState<string[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [accent, setAccent] = useAccent();
 
   useEffect(() => {
     api.list().then(setLibrary);
   }, []);
 
-  async function add(pick: () => Promise<AddResult>) {
-    const before = library.length;
-    const result = await pick();
-    setLibrary(result.library);
-    const added = result.library.length - before;
-    if (result.errors.length === 0) {
-      setAddErrors([]);
-      if (added > 0) setActive('library');
-      return;
-    }
+  function showAdded({ library, added, errors }: AddResult) {
+    setLibrary(library);
+    if (added === 0 && errors.length === 0) return; // dialog canceled
+    setActive('library');
     const summary =
-      added > 0 ? [`Added ${added}. Some couldn't be added:`] : [];
-    setAddErrors([...summary, ...result.errors]);
+      added > 0 && errors.length > 0
+        ? [`Added ${added}. Some couldn't be added:`]
+        : [];
+    setErrors([...summary, ...errors]);
   }
+
+  async function add(pick: () => Promise<AddResult>) {
+    showAdded(await pick());
+  }
+
+  // Dropped files are added by the preload; this only shows the overlay and
+  // the result. The counter survives dragenter/dragleave on child elements.
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (event: DragEvent) =>
+      event.dataTransfer?.types.includes('Files') ?? false;
+    const enter = (event: DragEvent) => {
+      if (hasFiles(event) && ++depth === 1) setDragging(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (hasFiles(event) && --depth === 0) setDragging(false);
+    };
+    const drop = () => {
+      depth = 0;
+      setDragging(false);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+
+  useEffect(() => api.onDrop(showAdded), []);
 
   async function launch(entry: Entry) {
     const error = await api.launch(entry.id);
-    setLibraryErrors(error ? [error] : []);
+    setErrors(error ? [error] : []);
   }
 
   async function remove(entry: Entry) {
@@ -82,17 +109,10 @@ function App() {
     library: (
       <LibrarySection
         library={library}
-        errors={libraryErrors}
+        errors={errors}
         onLaunch={launch}
         onRemove={remove}
-        onAddPrograms={() => setActive('add')}
-      />
-    ),
-    add: (
-      <AddSection
-        errors={addErrors}
-        onChoose={() => add(api.addPrograms)}
-        onImport={() => add(api.importShortcuts)}
+        onAdd={() => add(api.addPrograms)}
       />
     ),
     settings: <SettingsSection accent={accent} onAccent={setAccent} />,
@@ -116,12 +136,32 @@ function App() {
     <>
       <Aurora />
       <div className="app">
-        <div
-          className="wordmark"
-          role="img"
-          aria-label="Addedami"
-          style={{ maskImage: `url(${logo})` }}
-        />
+        <header className="topbar">
+          <div
+            className="wordmark"
+            role="img"
+            aria-label="Addedami"
+            style={{ maskImage: `url(${logo})` }}
+          />
+          <div className="add-actions">
+            <button
+              className="button glass-button"
+              title="Pick shortcuts from your Desktop"
+              onClick={() => add(api.importShortcuts)}
+            >
+              <DesktopIcon />
+              From Desktop
+            </button>
+            <button
+              className="add-orb glossy-text"
+              aria-label="Add programs"
+              title="Add programs or shortcuts"
+              onClick={() => add(api.addPrograms)}
+            >
+              <PlusIcon />
+            </button>
+          </div>
+        </header>
         <main className="blades">
           {BLADES.map((blade, index) => {
             const open = blade.id === active;
@@ -161,6 +201,16 @@ function App() {
           })}
         </main>
       </div>
+      {dragging && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-card">
+            <span className="add-orb glossy-text">
+              <PlusIcon />
+            </span>
+            <p>Drop programs or shortcuts to add them</p>
+          </div>
+        </div>
+      )}
     </>
   );
 }

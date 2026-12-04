@@ -65,6 +65,7 @@ function saveLibrary() {
 
 async function addFromPaths(paths: string[]): Promise<AddResult> {
   const errors: string[] = [];
+  const before = library.length;
   for (const source of paths) {
     try {
       const shortcut = source.toLowerCase().endsWith('.lnk')
@@ -81,7 +82,7 @@ async function addFromPaths(paths: string[]): Promise<AddResult> {
     }
   }
   await saveLibrary();
-  return { library, errors };
+  return { library, added: library.length - before, errors };
 }
 
 async function pickAndAdd(
@@ -92,7 +93,7 @@ async function pickAndAdd(
   const result = window
     ? await dialog.showOpenDialog(window, options)
     : await dialog.showOpenDialog(options);
-  if (result.canceled) return { library, errors: [] };
+  if (result.canceled) return { library, added: 0, errors: [] };
   return addFromPaths(result.filePaths);
 }
 
@@ -141,12 +142,21 @@ function registerIpc() {
   );
   ipcMain.handle('library:import-shortcuts', (event) =>
     pickAndAdd(event, {
-      title: 'Import Shortcuts',
+      title: 'Add from Desktop',
       defaultPath: app.getPath('desktop'),
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Shortcuts', extensions: ['lnk'] }],
     }),
   );
+  // Paths here come only from the preload's drop handler (real OS drops).
+  ipcMain.handle('library:add-dropped', (_event, paths: unknown) => {
+    const valid =
+      Array.isArray(paths) &&
+      paths.every((p) => typeof p === 'string' && path.win32.isAbsolute(p));
+    if (!valid)
+      return { library, added: 0, errors: ["That drop couldn't be read."] };
+    return addFromPaths(paths.slice(0, 200));
+  });
   ipcMain.handle('library:remove', async (_event, id: unknown) => {
     library = library.filter((item) => item.id !== id);
     await saveLibrary();
