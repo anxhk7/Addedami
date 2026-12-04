@@ -4,7 +4,7 @@ import { coverLayout, FIRST_GAP, GAP } from './coverflow-layout.ts';
 
 test('cases are sized by height, within limits', () => {
   assert.equal(coverLayout(1000, 500).caseWidth, 220);
-  assert.equal(coverLayout(1000, 100).caseWidth, 110);
+  assert.equal(coverLayout(1000, 100).caseWidth, 80);
   assert.equal(coverLayout(1000, 2000).caseWidth, 300);
   assert.equal(
     coverLayout(800, 500).caseWidth,

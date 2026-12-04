@@ -58,8 +58,11 @@ export function CoverFlow(props: {
   const { library } = props;
   const [selected, setSelected] = useState(0);
   const [renaming, setRenaming] = useState(false);
+  // While the scrollbar is dragged the row follows it between slots too, so
+  // scrubbing glides instead of stepping; letting go settles on a case.
+  const [scrub, setScrub] = useState<number | null>(null);
   const target = Math.min(selected, library.length - 1);
-  const position = useGlide(target);
+  const position = useGlide(scrub ?? target);
   const current = library[target];
   const stage = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => coverLayout(0, 0));
@@ -134,6 +137,21 @@ export function CoverFlow(props: {
 
   useEffect(() => stopHover, []);
 
+  const last = library.length - 1;
+  const thumb = Math.max(6, 100 / library.length);
+
+  function scrubTo(event: PointerEvent<HTMLDivElement>) {
+    const track = event.currentTarget.getBoundingClientRect();
+    const thumbWidth = (track.width * thumb) / 100;
+    // The pointer holds the thumb by its middle.
+    const fraction =
+      (event.clientX - track.left - thumbWidth / 2) /
+      (track.width - thumbWidth);
+    const at = Math.max(0, Math.min(1, fraction)) * last;
+    setScrub(at);
+    setSelected(Math.round(at));
+  }
+
   return (
     <div className={renaming ? 'coverflow renaming' : 'coverflow'}>
       <div
@@ -198,6 +216,34 @@ export function CoverFlow(props: {
           );
         })}
       </div>
+      {last > 0 && (
+        // Mouse only: the stage already takes arrow keys, Home and End.
+        <div
+          className="cover-scroll"
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            stopHover();
+            scrubTo(event);
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              scrubTo(event);
+            }
+          }}
+          onLostPointerCapture={() => setScrub(null)}
+          onWheel={onWheel}
+        >
+          <span
+            className="cover-scroll-thumb"
+            style={{
+              width: `${thumb}%`,
+              // Travel is the track less the thumb, in thumb widths.
+              transform: `translateX(${((position / last) * (100 - thumb) * 100) / thumb}%)`,
+            }}
+          />
+        </div>
+      )}
       {/* The ⋯ sits on its own line so it never moves with the name. */}
       <div className="cover-caption">
         {renaming ? (
