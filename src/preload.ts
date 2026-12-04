@@ -35,6 +35,11 @@ const api = {
   /** Resolves to an error message, or null once the program has started. */
   launch: (id: string): Promise<string | null> =>
     ipcRenderer.invoke('library:launch', id),
+  rename: (id: string, name: string): Promise<Entry[]> =>
+    ipcRenderer.invoke('library:rename', id, name),
+  /** Opens File Explorer on the program. Resolves to an error message or null. */
+  showInFolder: (id: string): Promise<string | null> =>
+    ipcRenderer.invoke('library:show', id),
 };
 
 contextBridge.exposeInMainWorld('addedami', api);

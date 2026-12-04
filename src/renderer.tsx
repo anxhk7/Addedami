@@ -105,6 +105,15 @@ function App() {
     setLibrary(await api.remove(entry.id));
   }
 
+  async function rename(entry: Entry, name: string) {
+    setLibrary(await api.rename(entry.id, name));
+  }
+
+  async function showInFolder(entry: Entry) {
+    const error = await api.showInFolder(entry.id);
+    setErrors(error ? [error] : []);
+  }
+
   const content: Record<BladeId, ReactNode> = {
     library: (
       <LibrarySection
@@ -112,6 +121,8 @@ function App() {
         errors={errors}
         onLaunch={launch}
         onRemove={remove}
+        onRename={rename}
+        onShowInFolder={showInFolder}
         onAdd={() => add(api.addPrograms)}
       />
     ),
