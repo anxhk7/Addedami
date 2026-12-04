@@ -66,6 +66,7 @@ export function LibrarySection(props: {
   // Where a Shift+click range starts: the last entry ticked or unticked.
   const anchor = useRef<string | null>(null);
   const ticked = library.filter((entry) => selection?.has(entry.id));
+  const allTicked = ticked.length === library.length;
 
   function stopSelecting() {
     setSelection(null);
@@ -238,10 +239,14 @@ export function LibrarySection(props: {
                   <button
                     className="button plain"
                     onClick={() =>
-                      setSelection(new Set(library.map((entry) => entry.id)))
+                      setSelection(
+                        new Set(
+                          allTicked ? [] : library.map((entry) => entry.id),
+                        ),
+                      )
                     }
                   >
-                    Select all
+                    {allTicked ? 'Deselect all' : 'Select all'}
                   </button>
                   <button
                     className="button danger"
