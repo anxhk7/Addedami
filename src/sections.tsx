@@ -38,9 +38,8 @@ export function LibrarySection(props: {
       {library.length === 0 ? (
         <div className="empty">
           <p>
-            Your library is empty. Click + to add programs or shortcuts, use
-            From Desktop to pick desktop shortcuts, or drag them onto this
-            window.
+            Your library is empty. Click + to pick programs or shortcuts from
+            your Desktop, or drag them onto this window.
           </p>
           <button className="button glossy-text" onClick={props.onAdd}>
             Add programs

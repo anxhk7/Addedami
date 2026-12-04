@@ -8,9 +8,8 @@ launch options, and its icon for you.
 
 ## Features
 
-- **+ button:** pick any `.exe` or `.lnk`.
-- **From Desktop:** opens on your Desktop. Select one or many shortcuts; their
-  arguments and start folders carry over.
+- **+ button:** opens on your Desktop. Pick one or many `.exe` files or
+  shortcuts; a shortcut's arguments and start folder carry over.
 - **Drag and drop:** drop programs or shortcuts onto the window to add them.
 - Launch from a grid of tiles. Remove a tile without touching the program.
 - Pick an accent color in Settings; the whole interface re-tints to match.

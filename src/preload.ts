@@ -23,8 +23,6 @@ const api = {
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
   addPrograms: (): Promise<AddResult> =>
     ipcRenderer.invoke('library:add-programs'),
-  importShortcuts: (): Promise<AddResult> =>
-    ipcRenderer.invoke('library:import-shortcuts'),
   /** Calls back with the result of each drop. Returns an unsubscribe. */
   onDrop: (listener: DropListener) => {
     dropListeners.add(listener);
