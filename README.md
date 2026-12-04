@@ -19,7 +19,7 @@ launch options, and its icon for you.
   Rest the mouse on a case to bring it to the center, or use the arrow keys,
   the mouse wheel or a click. A wider window shows more cases. Enter or a
   click on the center case launches; the ⋯ under its name renames, shows or
-  removes it.
+  removes it. Steam games show the cover art Steam already keeps on your PC.
 - Pick an accent color in Settings; the whole interface re-tints to match.
 
 Your library is saved to `%APPDATA%\Addedami\library.json`.

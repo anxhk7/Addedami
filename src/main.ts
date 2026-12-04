@@ -4,15 +4,18 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  net,
+  protocol,
   session,
   shell,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
 } from 'electron';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import started from 'electron-squirrel-startup';
 import {
   cleanName,
@@ -22,11 +25,18 @@ import {
   type AddResult,
   type Entry,
 } from './library.ts';
+import { findSteamCover, steamPathFromReg } from './steam.ts';
 
 // Squirrel runs the app with install/uninstall flags to manage shortcuts.
 if (started) {
   app.quit();
 }
+
+// Cover art reaches the page as cover://<entry id>, so the page never names a
+// file; main looks the art up for that entry.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'cover', privileges: { standard: true, secure: true } },
+]);
 
 let library: Entry[] = [];
 const libraryFile = () => path.join(app.getPath('userData'), 'library.json');
@@ -162,6 +172,34 @@ function launchProblem(error: NodeJS.ErrnoException): string {
   return error.message;
 }
 
+/** Steam's install folder, or null if Steam isn't installed. Read once. */
+const steamPath = new Promise<string | null>((resolve) => {
+  const reg = path.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'reg.exe',
+  );
+  execFile(
+    reg,
+    ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
+    { windowsHide: true },
+    (_error, stdout) => resolve(steamPathFromReg(stdout ?? '')),
+  );
+});
+
+async function serveCover(request: Request): Promise<Response> {
+  const id = new URL(request.url).hostname;
+  const entry = library.find((item) => item.id === id);
+  const steam = await steamPath;
+  const file =
+    entry?.steamAppId && steam
+      ? await findSteamCover(steam, entry.steamAppId)
+      : null;
+  return file
+    ? net.fetch(pathToFileURL(file).toString())
+    : new Response(null, { status: 404 });
+}
+
 function registerIpc() {
   ipcMain.handle('library:list', () => library);
   ipcMain.handle('library:add-programs', (event) =>
@@ -253,6 +291,7 @@ app
     );
     await loadLibrary();
     registerIpc();
+    protocol.handle('cover', serveCover);
     createWindow();
   })
   .catch((error: unknown) => {
