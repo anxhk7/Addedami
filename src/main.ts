@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeImage,
   session,
   shell,
   type IpcMainInvokeEvent,
@@ -16,6 +17,7 @@ import started from 'electron-squirrel-startup';
 import {
   cleanName,
   newEntry,
+  newSteamEntry,
   parseLibrary,
   type AddResult,
   type Entry,
@@ -69,6 +71,10 @@ async function addFromPaths(paths: string[]): Promise<AddResult> {
   const before = library.length;
   for (const source of paths) {
     try {
+      if (source.toLowerCase().endsWith('.url')) {
+        library.push(await steamFromPath(source));
+        continue;
+      }
       const shortcut = source.toLowerCase().endsWith('.lnk')
         ? shell.readShortcutLink(source)
         : undefined;
@@ -84,6 +90,23 @@ async function addFromPaths(paths: string[]): Promise<AddResult> {
   }
   await saveLibrary();
   return { library, added: library.length - before, errors };
+}
+
+async function steamFromPath(source: string): Promise<Entry> {
+  // A real shortcut is a few hundred bytes; don't read a huge file renamed.
+  const stat = await fs.stat(source);
+  if (stat.size > 64 * 1024) throw new Error("it isn't a shortcut.");
+  const { entry, iconFile } = newSteamEntry(
+    randomUUID(),
+    source,
+    await fs.readFile(source, 'utf8'),
+  );
+  // Steam's .ico holds sizes up to 256px; a data URL that big bloats the file.
+  const image = iconFile
+    ? nativeImage.createFromPath(iconFile)
+    : nativeImage.createEmpty();
+  const icon = image.getSize().width > 96 ? image.resize({ width: 96 }) : image;
+  return { ...entry, icon: icon.isEmpty() ? '' : icon.toDataURL() };
 }
 
 async function pickAndAdd(
@@ -102,6 +125,13 @@ function launch(id: unknown): Promise<string | null> {
   const entry = library.find((item) => item.id === id);
   if (!entry) {
     return Promise.resolve('That program is no longer in your library.');
+  }
+  if (entry.steamAppId) {
+    // The ID was checked to be digits when the library was read.
+    return shell.openExternal(`steam://rungameid/${entry.steamAppId}`).then(
+      () => null,
+      () => `Couldn't start ${entry.name}: Steam didn't open. Is it installed?`,
+    );
   }
   return new Promise((resolve) => {
     // No shell: args go to the program as-is, exactly as the shortcut had them.
@@ -139,7 +169,9 @@ function registerIpc() {
       title: 'Add Program',
       defaultPath: app.getPath('desktop'),
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Programs and shortcuts', extensions: ['exe', 'lnk'] }],
+      filters: [
+        { name: 'Programs and shortcuts', extensions: ['exe', 'lnk', 'url'] },
+      ],
     }),
   );
   // Paths here come only from the preload's drop handler (real OS drops).
@@ -172,6 +204,8 @@ function registerIpc() {
   ipcMain.handle('library:show', async (_event, id: unknown) => {
     const entry = library.find((item) => item.id === id);
     if (!entry) return 'That program is no longer in your library.';
+    if (entry.steamAppId)
+      return `${entry.name} is a Steam game; Steam knows its folder.`;
     try {
       await fs.access(entry.target);
     } catch {

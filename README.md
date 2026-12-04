@@ -9,7 +9,8 @@ launch options, and its icon for you.
 ## Features
 
 - **+ button:** opens on your Desktop. Pick one or many `.exe` files or
-  shortcuts; a shortcut's arguments and start folder carry over.
+  shortcuts; a shortcut's arguments and start folder carry over. Steam game
+  shortcuts work too, and launch through Steam.
 - **Drag and drop:** drop programs or shortcuts onto the window to add them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
   program in File Explorer, or removes it from the library after asking; the
