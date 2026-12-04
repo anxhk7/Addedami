@@ -1,23 +1,164 @@
-import { app, BrowserWindow } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  session,
+  shell,
+  type IpcMainInvokeEvent,
+  type OpenDialogOptions,
+} from 'electron';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
+import {
+  newEntry,
+  parseLibrary,
+  type AddResult,
+  type Entry,
+} from './library.ts';
 
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
+// Squirrel runs the app with install/uninstall flags to manage shortcuts.
 if (started) {
   app.quit();
 }
 
+let library: Entry[] = [];
+const libraryFile = () => path.join(app.getPath('userData'), 'library.json');
+
+async function loadLibrary() {
+  let text: string;
+  try {
+    text = await fs.readFile(libraryFile(), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  try {
+    library = parseLibrary(text);
+  } catch {
+    // Move the unreadable file aside instead of overwriting it on next save.
+    const backup = libraryFile().replace(/\.json$/, `.${Date.now()}.bad.json`);
+    await fs.rename(libraryFile(), backup);
+    dialog.showErrorBox(
+      'Addedami',
+      `Your library file couldn't be read, so Addedami started a new one. The old file was kept at:\n${backup}`,
+    );
+  }
+}
+
+let saving = Promise.resolve();
+function saveLibrary() {
+  const json = JSON.stringify(library, null, 2);
+  const file = libraryFile();
+  // Queue writes so two saves never race on the temp file.
+  saving = saving
+    .catch(() => {})
+    .then(async () => {
+      await fs.writeFile(`${file}.tmp`, json);
+      await fs.rename(`${file}.tmp`, file);
+    });
+  return saving;
+}
+
+async function addFromPaths(paths: string[]): Promise<AddResult> {
+  const errors: string[] = [];
+  for (const source of paths) {
+    try {
+      const shortcut = source.toLowerCase().endsWith('.lnk')
+        ? shell.readShortcutLink(source)
+        : undefined;
+      const entry = newEntry(randomUUID(), source, shortcut);
+      const stat = await fs.stat(entry.target).catch(() => null);
+      if (!stat?.isFile()) throw new Error('the program file is missing.');
+      const icon = await app.getFileIcon(entry.target, { size: 'large' });
+      library.push({ ...entry, icon: icon.isEmpty() ? '' : icon.toDataURL() });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      errors.push(`Couldn't add ${path.basename(source)}: ${reason}`);
+    }
+  }
+  await saveLibrary();
+  return { library, errors };
+}
+
+async function pickAndAdd(
+  event: IpcMainInvokeEvent,
+  options: OpenDialogOptions,
+): Promise<AddResult> {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const result = window
+    ? await dialog.showOpenDialog(window, options)
+    : await dialog.showOpenDialog(options);
+  if (result.canceled) return { library, errors: [] };
+  return addFromPaths(result.filePaths);
+}
+
+function launch(id: unknown): Promise<string | null> {
+  const entry = library.find((item) => item.id === id);
+  if (!entry) {
+    return Promise.resolve('That program is no longer in your library.');
+  }
+  return new Promise((resolve) => {
+    // No shell: args go to the program as-is, exactly as the shortcut had them.
+    const child = spawn(entry.target, entry.args ? [entry.args] : [], {
+      argv0: `"${entry.target}"`,
+      cwd: entry.cwd,
+      detached: true,
+      stdio: 'ignore',
+      windowsVerbatimArguments: true,
+    });
+    child.once('spawn', () => {
+      child.unref();
+      resolve(null);
+    });
+    child.once('error', (error) =>
+      resolve(`Couldn't start ${entry.name}: ${error.message}`),
+    );
+  });
+}
+
+function registerIpc() {
+  ipcMain.handle('library:list', () => library);
+  ipcMain.handle('library:add-programs', (event) =>
+    pickAndAdd(event, {
+      title: 'Add Program',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Programs and shortcuts', extensions: ['exe', 'lnk'] }],
+    }),
+  );
+  ipcMain.handle('library:import-shortcuts', (event) =>
+    pickAndAdd(event, {
+      title: 'Import Shortcuts',
+      defaultPath: app.getPath('desktop'),
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Shortcuts', extensions: ['lnk'] }],
+    }),
+  );
+  ipcMain.handle('library:remove', async (_event, id: unknown) => {
+    library = library.filter((item) => item.id !== id);
+    await saveLibrary();
+    return library;
+  });
+  ipcMain.handle('library:launch', (_event, id: unknown) => launch(id));
+}
+
 const createWindow = () => {
-  // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 800,
-    height: 600,
+    width: 1100,
+    height: 720,
+    backgroundColor: '#102440',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
 
-  // and load the index.html of the app.
+  // The app is one page. Never open other windows or navigate away from it.
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
   } else {
@@ -26,33 +167,25 @@ const createWindow = () => {
     );
   }
 
-  // Open the DevTools.
-  mainWindow.webContents.openDevTools();
+  if (!app.isPackaged) {
+    mainWindow.webContents.openDevTools();
+  }
 };
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  createWindow();
-
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
-  });
-});
-
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+app
+  .whenReady()
+  .then(async () => {
+    session.defaultSession.setPermissionRequestHandler((_wc, _perm, done) =>
+      done(false),
+    );
+    await loadLibrary();
+    registerIpc();
+    createWindow();
+  })
+  .catch((error: unknown) => {
+    // Quit rather than run with an empty library that would overwrite the file.
+    dialog.showErrorBox('Addedami could not start', String(error));
     app.quit();
-  }
-});
+  });
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.
+app.on('window-all-closed', () => app.quit());
