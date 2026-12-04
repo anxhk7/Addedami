@@ -30,6 +30,7 @@ import { findSteamCover, steamPathFromReg } from './steam.ts';
 import {
   emulatorFor,
   EMULATORS,
+  findGames,
   isEmulatorKind,
   parseEmulatorPaths,
   type EmulatorInfo,
@@ -343,6 +344,35 @@ function registerIpc() {
       await saveEmulators();
     }
     return emulatorList();
+  });
+  ipcMain.handle('emulators:add-folder', async (event, kind: unknown) => {
+    if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
+      return { library, added: 0, errors: ['Set up the emulator first.'] };
+    }
+    const { name } = EMULATORS[kind];
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = {
+      title: `Add a folder of ${name} games`,
+      defaultPath: path.dirname(emulatorPaths[kind]),
+      properties: ['openDirectory'],
+    };
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled) return { library, added: 0, errors: [] };
+    const folder = result.filePaths[0];
+    const have = new Set(library.map((item) => item.target.toLowerCase()));
+    const games = (await findGames(folder, kind)).filter(
+      (game) => !have.has(game.toLowerCase()),
+    );
+    if (games.length === 0) {
+      return {
+        library,
+        added: 0,
+        errors: [`No ${name} games in ${folder} that aren't already added.`],
+      };
+    }
+    return addFromPaths(games);
   });
   ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
     if (isEmulatorKind(kind)) {

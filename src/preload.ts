@@ -46,6 +46,9 @@ const api = {
   /** Asks main to open a file picker for the emulator's .exe. */
   chooseEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:choose', kind),
+  /** Asks main to pick a folder and add the emulator's games found in it. */
+  addGamesFolder: (kind: EmulatorKind): Promise<AddResult> =>
+    ipcRenderer.invoke('emulators:add-folder', kind),
   clearEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:clear', kind),
 };

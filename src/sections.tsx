@@ -171,6 +171,7 @@ export function SettingsSection(props: {
   onAccent: (color: string) => void;
   emulators: EmulatorInfo[];
   onChooseEmulator: (kind: EmulatorKind) => void;
+  onAddGamesFolder: (kind: EmulatorKind) => void;
   onClearEmulator: (kind: EmulatorKind) => void;
 }) {
   const { accent, onAccent } = props;
@@ -212,8 +213,8 @@ export function SettingsSection(props: {
       <fieldset className="setting">
         <legend>Emulators</legend>
         <p className="hint">
-          Choose where an emulator is installed, then add its games with + or by
-          dragging them onto the window.
+          Choose where an emulator is installed, then add a folder of its games,
+          or single games with + or by dragging them onto the window.
         </p>
         <ul className="emulators">
           {props.emulators.map((emulator) => (
@@ -225,6 +226,14 @@ export function SettingsSection(props: {
                   {emulator.path ?? 'Not set up'}
                 </p>
               </div>
+              {emulator.path && (
+                <button
+                  className="button glossy-text"
+                  onClick={() => props.onAddGamesFolder(emulator.kind)}
+                >
+                  Add games folder
+                </button>
+              )}
               <button
                 className="button plain"
                 onClick={() => props.onChooseEmulator(emulator.kind)}

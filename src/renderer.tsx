@@ -137,6 +137,7 @@ function App() {
         onChooseEmulator={async (kind) =>
           setEmulators(await api.chooseEmulator(kind))
         }
+        onAddGamesFolder={(kind) => add(() => api.addGamesFolder(kind))}
         onClearEmulator={async (kind) =>
           setEmulators(await api.clearEmulator(kind))
         }
