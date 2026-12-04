@@ -1,10 +1,158 @@
+/* Theme. Every color comes from these, so a theme only has to set them. */
+:root {
+  --bg: #102440;
+  --surface: #182f50;
+  --surface-hover: #213b62;
+  --text: #f6f5f0;
+  --text-muted: #b9c0cc;
+  --danger: #f2a3a3;
+  --radius: 10px;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
 body {
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
-    sans-serif;
-  margin: auto;
-  max-width: 38rem;
-  padding: 2rem;
-  background-color: #102440;
-  color: #f6f5f0;
+  margin: 0;
+  padding: 1.5rem 2rem;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.logo {
+  height: 2.25rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.actions button {
+  padding: 0.55rem 1.1rem;
+  border: 1px solid var(--text);
+  border-radius: var(--radius);
+  background: transparent;
+  font-weight: 600;
+}
+
+.actions button:hover {
+  background: var(--surface-hover);
+}
+
+.actions .primary {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.actions .primary:hover {
+  background: var(--text-muted);
+}
+
+.errors {
+  margin-bottom: 1.5rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--danger);
+}
+
+.empty {
+  color: var(--text-muted);
+  text-align: center;
+  margin-top: 20vh;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  position: relative;
+}
+
+.launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 1rem;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.launch:hover {
+  background: var(--surface-hover);
+}
+
+.launch img,
+.no-icon {
+  width: 48px;
+  height: 48px;
+}
+
+.no-icon {
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg);
+  opacity: 0;
+}
+
+.tile:hover .remove,
+.remove:focus-visible {
+  opacity: 1;
 }
