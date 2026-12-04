@@ -1,28 +1,65 @@
-/* Theme. Every color comes from these, so a theme only has to set them. */
+/*
+ * Every color derives from --accent (set from Settings), so any accent the
+ * user picks re-tints the sky, glass, ink and buttons together.
+ * min(c, …) caps chroma so grey accents stay grey instead of picking up hue 0.
+ */
 :root {
-  --bg: #102440;
-  --surface: #182f50;
-  --surface-hover: #213b62;
-  --text: #f6f5f0;
-  --text-muted: #b9c0cc;
-  --danger: #f2a3a3;
-  --radius: 10px;
-  --font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  --accent: #102440;
+  --on-accent: #ffffff;
 
-  color-scheme: dark;
+  --accent-light: oklch(from var(--accent) calc(l + 0.16) c h);
+  --ink: oklch(from var(--accent) 0.27 min(c, 0.05) h);
+  --ink-muted: oklch(from var(--accent) 0.45 min(c, 0.04) h);
+  --sky-top: oklch(from var(--accent) 0.8 min(c, 0.12) h);
+  --sky-mid: oklch(from var(--accent) 0.94 min(c, 0.035) h);
+  --tint: oklch(from var(--accent) 0.95 min(c, 0.03) h);
+  --shadow: oklch(from var(--accent) 0.3 min(c, 0.08) h / 0.3);
+  --glass: rgb(255 255 255 / 0.4);
+  --glass-edge: rgb(255 255 255 / 0.92);
+  --danger: #a01b28;
+
+  /* The Aero split gloss: a bright sheen that stops halfway down. */
+  --gloss: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.46),
+    rgb(255 255 255 / 0.14) 50%,
+    rgb(255 255 255 / 0) 50.5%
+  );
+
+  --radius: 14px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+
+  color-scheme: light;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
   margin: 0;
-  padding: 1.5rem 2rem;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--text);
+  overflow: hidden;
   font-family: var(--font);
+  color: var(--ink);
+  background:
+    radial-gradient(
+      ellipse 70% 55% at 12% -8%,
+      rgb(255 255 255 / 0.85),
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      var(--sky-top),
+      var(--sky-mid) 50%,
+      oklch(from var(--accent) 0.9 min(c, 0.06) h)
+    );
 }
 
 button {
@@ -32,69 +69,327 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
-header {
+::selection {
+  background: oklch(from var(--accent) 0.82 min(c, 0.1) h);
+  color: var(--ink);
+}
+
+::-webkit-scrollbar {
+  width: 14px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background: oklch(from var(--accent) 0.45 min(c, 0.05) h / 0.35) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: oklch(from var(--accent) 0.4 min(c, 0.06) h / 0.55);
+}
+
+/* Sky */
+
+.aurora {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.aurora-a {
+  stop-color: oklch(from var(--accent) 0.68 min(c, 0.15) h);
+  stop-opacity: 0.9;
+}
+
+.aurora-b {
+  stop-color: oklch(from var(--accent) 0.95 min(c, 0.04) h);
+  stop-opacity: 0.95;
+}
+
+/* Shell */
+
+.app {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 18px;
+  height: 100%;
+  padding: 22px 24px 24px;
+}
+
+.wordmark {
+  width: 152px;
+  aspect-ratio: 992 / 209;
+  background: linear-gradient(180deg, var(--accent-light), var(--ink));
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+/* Accent surfaces that carry text: the surface color is contrast-checked in
+   src/color.ts, and the sheen stays within its SHEEN budget (0.22). */
+.glossy-text {
+  border: 1px solid oklch(from var(--accent-surface) calc(l - 0.06) c h);
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.22),
+      rgb(255 255 255 / 0.06) 50%,
+      rgb(255 255 255 / 0) 50.5%
+    ),
+    var(--accent-surface);
+  color: var(--on-accent-surface);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(0 0 0 / 0.14),
+    0 6px 14px -6px var(--shadow);
+}
+
+.glossy {
+  background:
+    var(--gloss), linear-gradient(180deg, var(--accent-light), var(--accent));
+  color: var(--on-accent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.55),
+    inset 0 -1px 0 rgb(0 0 0 / 0.14),
+    0 6px 14px -6px var(--shadow);
+}
+
+/* Blades */
+
+.blades {
   display: flex;
+  min-height: 0;
+}
+
+.blade {
+  position: relative;
+  display: flex;
+  flex: 0 0 64px;
+  min-width: 0;
+  margin-left: -18px;
+  overflow: hidden;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius);
+  background: rgb(255 255 255 / calc(0.5 - var(--depth, 0) * 0.1));
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    calc(var(--side, 0) * 10px) 12px 26px -10px var(--shadow);
+  transition:
+    flex-grow 220ms var(--ease),
+    background-color 220ms var(--ease);
+}
+
+/* Aero glass reflection: two diagonal streaks across every pane. */
+.blade::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0.5),
+    rgb(255 255 255 / 0.12) 22%,
+    rgb(255 255 255 / 0) 22.2%,
+    rgb(255 255 255 / 0) 58%,
+    rgb(255 255 255 / 0.14) 58.2%,
+    rgb(255 255 255 / 0) 72%
+  );
+  pointer-events: none;
+}
+
+.spine,
+.panel {
+  position: relative;
+}
+
+.blade:first-child {
+  margin-left: 0;
+}
+
+.blade.open {
+  flex-grow: 1;
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.66),
+    rgb(255 255 255 / 0.5) 45%,
+    rgb(255 255 255 / 0.26)
+  );
+  box-shadow:
+    inset 0 1px 0 #fff,
+    -12px 14px 30px -12px var(--shadow),
+    12px 14px 30px -12px var(--shadow);
+}
+
+.spine {
+  display: flex;
+  flex: 0 0 64px;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 2rem;
-}
-
-.logo {
-  height: 2.25rem;
-}
-
-.actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.actions button {
-  padding: 0.55rem 1.1rem;
-  border: 1px solid var(--text);
-  border-radius: var(--radius);
+  gap: 14px;
+  padding: 20px 0;
+  border: 0;
   background: transparent;
-  font-weight: 600;
+  color: var(--ink);
+  transition: background-color 150ms var(--ease);
 }
 
-.actions button:hover {
-  background: var(--surface-hover);
+.spine:hover {
+  background-color: rgb(255 255 255 / 0.55);
 }
 
-.actions .primary {
-  background: var(--text);
-  color: var(--bg);
-}
-
-.actions .primary:hover {
-  background: var(--text-muted);
-}
-
-.errors {
-  margin-bottom: 1.5rem;
-  padding: 0.25rem 1rem;
-  border: 1px solid var(--danger);
+.spine:focus-visible {
+  outline-offset: -4px;
   border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--danger);
 }
 
-.empty {
-  color: var(--text-muted);
-  text-align: center;
-  margin-top: 20vh;
+.spine svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
 }
+
+.spine span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* The open spine is a glass rod: sheen down its left half. */
+.blade.open > .spine {
+  background:
+    linear-gradient(
+      90deg,
+      rgb(0 0 0 / 0.12),
+      rgb(255 255 255 / 0) 12%,
+      rgb(255 255 255 / 0.36) 24%,
+      rgb(255 255 255 / 0) 36%,
+      rgb(255 255 255 / 0) 86%,
+      rgb(0 0 0 / 0.14)
+    ),
+    var(--accent-surface);
+  color: var(--on-accent-surface);
+  box-shadow: inset -1px 0 0 rgb(0 0 0 / 0.12);
+}
+
+.blade.open > .spine:focus-visible {
+  outline-color: var(--on-accent-surface);
+}
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 420px;
+  padding: 26px 30px 30px;
+  overflow-y: auto;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.panel-head h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.panel-head p {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.hint {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.notice {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 20px;
+  padding: 12px 18px 12px 12px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background:
+    var(--gloss),
+    linear-gradient(180deg, rgb(255 255 255 / 0.9), rgb(255 238 238 / 0.85));
+  color: var(--danger);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 10px 22px -12px rgb(160 27 40 / 0.4);
+}
+
+.notice-orb {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--gloss), linear-gradient(180deg, #e2525e, var(--danger));
+  color: #fff;
+  box-shadow:
+    inset 0 -1px 0 rgb(0 0 0 / 0.2),
+    0 3px 8px -3px rgb(160 27 40 / 0.5);
+}
+
+.notice-orb svg {
+  width: 20px;
+  height: 20px;
+}
+
+.notice p {
+  margin: 6px 0;
+}
+
+/* Buttons */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 22px;
+  border-radius: 999px;
+  font-weight: 600;
+  transition:
+    outline-color 150ms var(--ease),
+    transform 150ms var(--ease);
+  outline: 3px solid transparent;
+  outline-offset: 2px;
+}
+
+/* A glow ring, not a lighter fill: the fill is tuned for text contrast. */
+.button:hover {
+  outline-color: oklch(from var(--accent) 0.8 min(c, 0.12) h / 0.7);
+}
+
+.button:active {
+  transform: translateY(1px);
+}
+
+/* Library */
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 18px;
   margin: 0;
-  padding: 0;
+  padding: 4px;
   list-style: none;
 }
 
@@ -102,57 +397,303 @@ header {
   position: relative;
 }
 
-.launch {
+.tile-launch {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
+  justify-content: flex-start;
+  gap: 12px;
   width: 100%;
-  aspect-ratio: 1;
-  padding: 1rem;
-  border: none;
-  border-radius: var(--radius);
-  background: var(--surface);
+  aspect-ratio: 1 / 1.1;
+  padding: 22px 12px 14px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.75),
+      rgb(255 255 255 / 0.3) 48%,
+      rgb(255 255 255 / 0) 48.5%
+    ),
+    linear-gradient(
+      180deg,
+      oklch(from var(--accent) 0.93 min(c, 0.05) h),
+      oklch(from var(--accent) 0.84 min(c, 0.09) h)
+    );
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 6px oklch(from var(--accent) 0.6 min(c, 0.1) h / 0.25),
+    0 10px 20px -12px var(--shadow);
+  transition:
+    transform 150ms var(--ease),
+    box-shadow 150ms var(--ease);
 }
 
-.launch:hover {
-  background: var(--surface-hover);
+.tile-launch:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px oklch(from var(--accent) 0.7 min(c, 0.1) h / 0.55),
+    0 16px 26px -14px var(--shadow);
 }
 
-.launch img,
-.no-icon {
+.tile-launch:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.tile-art {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border: 1px solid rgb(255 255 255 / 0.85);
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      ellipse 70% 42% at 50% 18%,
+      rgb(255 255 255 / 0.9),
+      rgb(255 255 255 / 0) 100%
+    ),
+    radial-gradient(
+      circle at 50% 75%,
+      oklch(from var(--accent) 0.9 min(c, 0.1) h),
+      oklch(from var(--accent) 0.62 min(c, 0.15) h)
+    );
+  box-shadow:
+    inset 0 -3px 8px oklch(from var(--accent) 0.35 min(c, 0.1) h / 0.35),
+    0 4px 10px -4px var(--shadow);
+}
+
+.tile-art img {
   width: 48px;
   height: 48px;
 }
 
-.no-icon {
-  display: grid;
-  place-items: center;
-  font-size: 1.5rem;
+.tile-initial {
+  font-size: 1.7rem;
   font-weight: 700;
 }
 
-.name {
+.tile-name {
+  display: -webkit-box;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.remove {
+.tile-remove {
   position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  width: 1.75rem;
-  height: 1.75rem;
-  border: none;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--glass-edge);
   border-radius: 50%;
-  background: var(--bg);
+  background: rgb(255 255 255 / 0.9);
+  color: var(--ink-muted);
+  box-shadow: 0 2px 6px -2px var(--shadow);
+  opacity: 0;
+  transition:
+    opacity 150ms var(--ease),
+    color 150ms var(--ease);
+}
+
+.tile-remove svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tile:hover .tile-remove,
+.tile-remove:focus-visible {
+  opacity: 1;
+}
+
+.tile-remove:hover {
+  color: var(--danger);
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 18px;
+  max-width: 34rem;
+}
+
+.empty p {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 1.05rem;
+}
+
+/* Add Programs */
+
+.choices {
+  display: grid;
+  gap: 14px;
+  max-width: 36rem;
+  margin-bottom: 20px;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 18px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 16px 22px 16px 16px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 18px;
+  background:
+    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.9), var(--tint));
+  text-align: left;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 10px 20px -12px var(--shadow);
+  transition:
+    transform 150ms var(--ease),
+    box-shadow 150ms var(--ease);
+}
+
+.choice:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px oklch(from var(--accent) 0.7 min(c, 0.1) h / 0.55),
+    0 16px 26px -14px var(--shadow);
+}
+
+.choice:active {
+  transform: translateY(0);
+}
+
+.choice-icon {
+  display: grid;
+  grid-row: 1 / span 2;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+
+.choice-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.choice strong {
+  align-self: end;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.choice > span:last-child {
+  align-self: start;
+  color: var(--ink-muted);
+}
+
+/* Settings */
+
+.setting {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.setting legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.swatch {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 64px;
+  cursor: pointer;
+}
+
+.swatch input[type='radio'] {
+  position: absolute;
   opacity: 0;
 }
 
-.tile:hover .remove,
-.remove:focus-visible {
-  opacity: 1;
+.orb,
+.swatch input[type='color'] {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 -2px 4px rgb(0 0 0 / 0.18),
+    0 4px 10px -4px var(--shadow);
+}
+
+/* Glossy orbs: the sheen sits over the swatch's own color. */
+.orb {
+  background-image: var(--gloss);
+}
+
+.swatch input[type='color'] {
+  padding: 0;
+  border: 0;
+  background: conic-gradient(
+    #e0464e,
+    #e8b63a,
+    #4fae4a,
+    #2d9bd6,
+    #6a54c9,
+    #c548a4,
+    #e0464e
+  );
+  cursor: pointer;
+}
+
+.swatch input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.swatch input[type='color']::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.swatch input:checked + .orb,
+.swatch.selected input[type='color'] {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.swatch input:focus-visible + .orb {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.swatch-name {
+  font-size: 0.9rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+  }
 }

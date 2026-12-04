@@ -1,92 +1,209 @@
-import { StrictMode, useEffect, useState } from 'react';
+import {
+  StrictMode,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AddResult, Entry } from './library.ts';
+import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
+import { AddIcon, LibraryIcon, SettingsIcon } from './icons.tsx';
+import { AddSection, LibrarySection, SettingsSection } from './sections.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import './index.css';
 
 const api = window.addedami;
+const ACCENT_KEY = 'addedami.accent';
+
+const BLADES = [
+  { id: 'library', title: 'Library', icon: <LibraryIcon /> },
+  { id: 'add', title: 'Add Programs', icon: <AddIcon /> },
+  { id: 'settings', title: 'Settings', icon: <SettingsIcon /> },
+] as const;
+type BladeId = (typeof BLADES)[number]['id'];
+
+function useAccent() {
+  const [accent, setAccent] = useState(() => {
+    const saved = localStorage.getItem(ACCENT_KEY);
+    return isHexColor(saved) ? saved : DEFAULT_ACCENT;
+  });
+  // Layout effect so a saved accent is applied before the first paint.
+  useLayoutEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--accent', accent);
+    root.setProperty('--on-accent', textOn(accent));
+    const { surface, text } = accentSurface(accent);
+    root.setProperty('--accent-surface', surface);
+    root.setProperty('--on-accent-surface', text);
+    localStorage.setItem(ACCENT_KEY, accent);
+  }, [accent]);
+  return [accent, setAccent] as const;
+}
 
 function App() {
   const [library, setLibrary] = useState<Entry[]>([]);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [active, setActive] = useState<BladeId>('library');
+  const [libraryErrors, setLibraryErrors] = useState<string[]>([]);
+  const [addErrors, setAddErrors] = useState<string[]>([]);
+  const [accent, setAccent] = useAccent();
 
   useEffect(() => {
     api.list().then(setLibrary);
   }, []);
 
   async function add(pick: () => Promise<AddResult>) {
+    const before = library.length;
     const result = await pick();
     setLibrary(result.library);
-    setErrors(result.errors);
+    const added = result.library.length - before;
+    if (result.errors.length === 0) {
+      setAddErrors([]);
+      if (added > 0) setActive('library');
+      return;
+    }
+    const summary =
+      added > 0 ? [`Added ${added}. Some couldn't be added:`] : [];
+    setAddErrors([...summary, ...result.errors]);
   }
 
   async function launch(entry: Entry) {
     const error = await api.launch(entry.id);
-    setErrors(error ? [error] : []);
+    setLibraryErrors(error ? [error] : []);
   }
 
   async function remove(entry: Entry) {
     setLibrary(await api.remove(entry.id));
   }
 
+  const content: Record<BladeId, ReactNode> = {
+    library: (
+      <LibrarySection
+        library={library}
+        errors={libraryErrors}
+        onLaunch={launch}
+        onRemove={remove}
+        onAddPrograms={() => setActive('add')}
+      />
+    ),
+    add: (
+      <AddSection
+        errors={addErrors}
+        onChoose={() => add(api.addPrograms)}
+        onImport={() => add(api.importShortcuts)}
+      />
+    ),
+    settings: <SettingsSection accent={accent} onAccent={setAccent} />,
+  };
+
+  const activeIndex = BLADES.findIndex((blade) => blade.id === active);
+
+  // Arrow keys move between spines, ready for keyboard and controller use.
+  function onSpineKey(event: KeyboardEvent, index: number) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[
+      event.key
+    ];
+    if (!step) return;
+    event.preventDefault();
+    const next = BLADES[(index + step + BLADES.length) % BLADES.length];
+    setActive(next.id);
+    document.getElementById(`${next.id}-spine`)?.focus();
+  }
+
   return (
     <>
-      <header>
-        <img className="logo" src={logo} alt="Addedami" />
-        <div className="actions">
-          <button className="primary" onClick={() => add(api.addPrograms)}>
-            Add Program
-          </button>
-          <button onClick={() => add(api.importShortcuts)}>
-            Import Shortcuts
-          </button>
-        </div>
-      </header>
-
-      {errors.length > 0 && (
-        <div className="errors" role="alert">
-          {errors.map((error, i) => (
-            <p key={i}>{error}</p>
-          ))}
-        </div>
-      )}
-
-      {library.length === 0 ? (
-        <p className="empty">
-          Nothing here yet. Add a program, or import shortcuts from your
-          desktop.
-        </p>
-      ) : (
-        <ul className="grid">
-          {library.map((entry) => (
-            <li key={entry.id} className="tile">
-              <button
-                className="launch"
-                title={entry.target}
-                onClick={() => launch(entry)}
+      <Aurora />
+      <div className="app">
+        <div
+          className="wordmark"
+          role="img"
+          aria-label="Addedami"
+          style={{ maskImage: `url(${logo})` }}
+        />
+        <main className="blades">
+          {BLADES.map((blade, index) => {
+            const open = blade.id === active;
+            return (
+              <section
+                key={blade.id}
+                className={open ? 'blade open' : 'blade'}
+                // Blades nearer the open one sit on top, like a fanned stack;
+                // --depth dims them and --side throws their shadow outward.
+                style={
+                  {
+                    zIndex: BLADES.length - Math.abs(index - activeIndex),
+                    '--depth': Math.abs(index - activeIndex),
+                    '--side': Math.sign(index - activeIndex),
+                  } as CSSProperties
+                }
+                aria-labelledby={`${blade.id}-spine`}
               >
-                {entry.icon ? (
-                  <img src={entry.icon} alt="" />
-                ) : (
-                  <span className="no-icon" aria-hidden="true">
-                    {entry.name.charAt(0)}
-                  </span>
+                <button
+                  id={`${blade.id}-spine`}
+                  className="spine"
+                  aria-expanded={open}
+                  aria-controls={`${blade.id}-panel`}
+                  onClick={() => setActive(blade.id)}
+                  onKeyDown={(event) => onSpineKey(event, index)}
+                >
+                  {blade.icon}
+                  <span>{blade.title}</span>
+                </button>
+                {open && (
+                  <div id={`${blade.id}-panel`} className="panel">
+                    {content[blade.id]}
+                  </div>
                 )}
-                <span className="name">{entry.name}</span>
-              </button>
-              <button
-                className="remove"
-                aria-label={`Remove ${entry.name}`}
-                title="Remove from library"
-                onClick={() => remove(entry)}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+              </section>
+            );
+          })}
+        </main>
+      </div>
     </>
+  );
+}
+
+/** The sky's light ribbons. Colors come from the accent in index.css. */
+function Aurora() {
+  return (
+    <svg
+      className="aurora"
+      viewBox="0 0 1440 900"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="aurora-fill" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" className="aurora-a" />
+          <stop offset="0.55" className="aurora-b" />
+          <stop offset="1" className="aurora-a" />
+        </linearGradient>
+        <linearGradient id="aurora-line" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.45" stopColor="#fff" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M0 470 C 300 380 610 600 930 500 S 1290 400 1440 450 L 1440 900 L 0 900 Z"
+        fill="url(#aurora-fill)"
+      />
+      <path
+        d="M0 525 C 340 435 660 650 1000 540 S 1340 470 1440 500"
+        fill="none"
+        stroke="url(#aurora-line)"
+        strokeWidth="3"
+      />
+      <path
+        d="M0 580 C 380 500 720 700 1060 595 S 1360 550 1440 572"
+        fill="none"
+        stroke="url(#aurora-line)"
+        strokeWidth="1.5"
+        opacity="0.7"
+      />
+    </svg>
   );
 }
 
