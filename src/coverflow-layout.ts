@@ -12,7 +12,9 @@ export const GAP = 0.58;
  * still read as cases rather than slivers.
  */
 export function coverLayout(stageWidth: number, stageHeight: number) {
-  const caseWidth = Math.min(300, Math.max(110, stageHeight * 0.44));
+  // A case reaches 1.05 case widths above the stage's middle; 0.44 of the
+  // height keeps it inside, so the floor stays below what a small window gives.
+  const caseWidth = Math.min(300, Math.max(80, stageHeight * 0.44));
   const room = stageWidth / 2 - caseWidth * FIRST_GAP;
   const reach = 1 + Math.max(0, Math.ceil(room / (caseWidth * GAP))) + 1;
   const perspective = Math.max(1500, stageWidth * 1.1);
