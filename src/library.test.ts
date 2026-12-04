@@ -4,6 +4,7 @@ import {
   cleanName,
   MAX_NAME,
   newEntry,
+  newGameEntry,
   newSteamEntry,
   parseLibrary,
 } from './library.ts';
@@ -45,6 +46,35 @@ test('rejects shortcuts that are not to an absolute .exe', () => {
     /\.exe/,
   );
   assert.throws(() => newEntry('4', lnk, { target: 'game.exe' }), /\.exe/);
+});
+
+test('a game file becomes an entry for its emulator', () => {
+  assert.deepEqual(
+    newGameEntry(
+      '7',
+      'D:\\Games\\Super Smash Bros. Melee (USA).iso',
+      'dolphin',
+    ),
+    {
+      id: '7',
+      name: 'Super Smash Bros. Melee',
+      target: 'D:\\Games\\Super Smash Bros. Melee (USA).iso',
+      args: '',
+      cwd: 'D:\\Games',
+      emulator: 'dolphin',
+    },
+  );
+});
+
+test('archives and unknown files are refused with a reason', () => {
+  assert.throws(
+    () => newEntry('8', 'D:\\Games\\Rhythm Heaven Fever (USA).7z'),
+    /Extract the game/,
+  );
+  assert.throws(
+    () => newEntry('8', 'D:\\Games\\Super Metroid.sfc'),
+    /can't open \.sfc files yet/,
+  );
 });
 
 // As Steam writes them to the Desktop.
@@ -109,6 +139,15 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   assert.throws(() => parseLibrary('not json'));
   const steam = { ...entry, target: '', cwd: '', steamAppId: '213610' };
   assert.deepEqual(parseLibrary(JSON.stringify([steam])), [steam]);
+  const game = {
+    ...entry,
+    target: 'D:\\Games\\Pikmin.iso',
+    emulator: 'dolphin',
+  };
+  assert.deepEqual(parseLibrary(JSON.stringify([game])), [game]);
+  for (const emulator of ['', 'cmd', '__proto__', 1]) {
+    assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, emulator }])));
+  }
   for (const steamAppId of ['', '1 & calc', 213610, null]) {
     assert.throws(() =>
       parseLibrary(JSON.stringify([{ ...entry, steamAppId }])),

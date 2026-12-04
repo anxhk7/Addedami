@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AddResult, Entry } from './library.ts';
+import type { EmulatorInfo } from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
 import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
 import { LibrarySection, SettingsSection } from './sections.tsx';
@@ -48,9 +49,11 @@ function App() {
   const [errors, setErrors] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const [accent, setAccent] = useAccent();
+  const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
 
   useEffect(() => {
     api.list().then(setLibrary);
+    api.emulators().then(setEmulators);
   }, []);
 
   function showAdded({ library, added, errors }: AddResult) {
@@ -126,7 +129,19 @@ function App() {
         onAdd={() => add(api.addPrograms)}
       />
     ),
-    settings: <SettingsSection accent={accent} onAccent={setAccent} />,
+    settings: (
+      <SettingsSection
+        accent={accent}
+        onAccent={setAccent}
+        emulators={emulators}
+        onChooseEmulator={async (kind) =>
+          setEmulators(await api.chooseEmulator(kind))
+        }
+        onClearEmulator={async (kind) =>
+          setEmulators(await api.clearEmulator(kind))
+        }
+      />
+    ),
   };
 
   const activeIndex = BLADES.findIndex((blade) => blade.id === active);
@@ -157,7 +172,7 @@ function App() {
           <button
             className="add-orb glossy-text"
             aria-label="Add programs"
-            title="Add programs or shortcuts"
+            title="Add programs, shortcuts or games"
             onClick={() => add(api.addPrograms)}
           >
             <PlusIcon />
@@ -208,7 +223,7 @@ function App() {
             <span className="add-orb glossy-text">
               <PlusIcon />
             </span>
-            <p>Drop programs or shortcuts to add them</p>
+            <p>Drop programs, shortcuts or games to add them</p>
           </div>
         </div>
       )}
