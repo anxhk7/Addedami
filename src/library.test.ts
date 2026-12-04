@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   cleanName,
+  idsBetween,
   MAX_NAME,
   newEntry,
   newGameEntry,
@@ -162,4 +163,19 @@ test('a typed name is tidied, capped, and never empty', () => {
   assert.equal(cleanName('   '), null);
   assert.equal(cleanName('\u0000'), null);
   assert.equal(cleanName(42), null);
+});
+
+test('a range covers both ends in library order, either direction', () => {
+  const library = ['a', 'b', 'c', 'd'].map((id) => ({
+    id,
+    name: id,
+    target: '',
+    args: '',
+    cwd: '',
+    icon: '',
+  }));
+  assert.deepEqual(idsBetween(library, 'b', 'd'), ['b', 'c', 'd']);
+  assert.deepEqual(idsBetween(library, 'd', 'b'), ['b', 'c', 'd']);
+  assert.deepEqual(idsBetween(library, 'c', 'c'), ['c']);
+  assert.deepEqual(idsBetween(library, 'gone', 'b'), ['b']);
 });

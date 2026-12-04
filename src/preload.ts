@@ -31,8 +31,8 @@ const api = {
       dropListeners.delete(listener);
     };
   },
-  remove: (id: string): Promise<Entry[]> =>
-    ipcRenderer.invoke('library:remove', id),
+  remove: (ids: string[]): Promise<Entry[]> =>
+    ipcRenderer.invoke('library:remove', ids),
   /** Resolves to an error message, or null once the program has started. */
   launch: (id: string): Promise<string | null> =>
     ipcRenderer.invoke('library:launch', id),

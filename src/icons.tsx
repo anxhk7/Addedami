@@ -72,6 +72,12 @@ export const RemoveIcon = () => (
   </Icon>
 );
 
+export const CheckIcon = () => (
+  <Icon>
+    <path d="M5.5 12.5 10 17l8.5-9" />
+  </Icon>
+);
+
 /** A cover facing front between two turned inward. */
 export const CoverFlowIcon = () => (
   <Icon>

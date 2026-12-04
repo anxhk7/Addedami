@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Entry } from './library.ts';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
+import { idsBetween, type Entry } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
-import { AlertIcon, CoverFlowIcon, LibraryIcon } from './icons.tsx';
+import { AlertIcon, CheckIcon, CoverFlowIcon, LibraryIcon } from './icons.tsx';
 
 const VIEW_KEY = 'addedami.libraryView';
 const VIEWS = [
@@ -41,13 +48,59 @@ export function LibrarySection(props: {
   library: Entry[];
   errors: string[];
   onLaunch: (entry: Entry) => void;
-  onRemove: (entry: Entry) => void;
+  onRemove: (ids: string[]) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
   onAdd: () => void;
 }) {
   const { library } = props;
   const [view, setView] = useView();
+  // The ticked entry IDs while selecting, null otherwise.
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  // Where a Shift+click range starts: the last entry ticked or unticked.
+  const anchor = useRef<string | null>(null);
+  const ticked = library.filter((entry) => selection?.has(entry.id));
+
+  function stopSelecting() {
+    setSelection(null);
+    setConfirming(false);
+    anchor.current = null;
+  }
+
+  // Ctrl+click and Shift+click start selecting, as in File Explorer.
+  function onTileClick(entry: Entry, event: MouseEvent) {
+    if (!selection && !event.ctrlKey && !event.shiftKey) {
+      props.onLaunch(entry);
+      return;
+    }
+    const next = new Set(selection);
+    if (event.shiftKey && anchor.current) {
+      idsBetween(library, anchor.current, entry.id).forEach((id) =>
+        next.add(id),
+      );
+    } else {
+      if (!next.delete(entry.id)) next.add(entry.id);
+      anchor.current = entry.id;
+    }
+    setConfirming(false);
+    setSelection(next);
+  }
+
+  function onGridKey(event: KeyboardEvent) {
+    if (!selection) return;
+    if (event.key === 'Escape') {
+      stopSelecting();
+    } else if (event.key === 'a' && event.ctrlKey) {
+      event.preventDefault();
+      setSelection(new Set(library.map((entry) => entry.id)));
+    }
+  }
+
+  function removeTicked() {
+    props.onRemove(ticked.map((entry) => entry.id));
+    stopSelecting();
+  }
   return (
     <>
       <header className="panel-head">
@@ -55,6 +108,18 @@ export function LibrarySection(props: {
         <p>
           {library.length} {library.length === 1 ? 'program' : 'programs'}
         </p>
+        {view === 'grid' && library.length > 0 && (
+          <button
+            className="button plain select-toggle"
+            aria-pressed={selection !== null}
+            title="Select several (or Ctrl+click and Shift+click)"
+            onClick={() =>
+              selection ? stopSelecting() : setSelection(new Set())
+            }
+          >
+            Select
+          </button>
+        )}
         <div className="view-toggle" role="group" aria-label="View">
           {VIEWS.map((option) => (
             <button
@@ -62,7 +127,10 @@ export function LibrarySection(props: {
               aria-pressed={view === option.id}
               aria-label={option.title}
               title={option.title}
-              onClick={() => setView(option.id)}
+              onClick={() => {
+                stopSelecting();
+                setView(option.id);
+              }}
             >
               {option.icon}
             </button>
@@ -86,46 +154,110 @@ export function LibrarySection(props: {
           onLaunch={props.onLaunch}
           onRename={props.onRename}
           onShowInFolder={props.onShowInFolder}
-          onRemove={props.onRemove}
+          onRemove={(entry) => props.onRemove([entry.id])}
         />
       ) : (
-        <ul className="grid">
-          {library.map((entry) => (
-            <Tile
-              key={entry.id}
-              entry={entry}
-              onLaunch={() => props.onLaunch(entry)}
-              onRename={(name) => props.onRename(entry, name)}
-              onShowInFolder={() => props.onShowInFolder(entry)}
-              onRemove={() => props.onRemove(entry)}
-            />
-          ))}
-        </ul>
+        <>
+          <ul className="grid" onKeyDown={onGridKey}>
+            {library.map((entry) => (
+              <Tile
+                key={entry.id}
+                entry={entry}
+                ticked={selection ? selection.has(entry.id) : null}
+                onClick={(event) => onTileClick(entry, event)}
+                onRename={(name) => props.onRename(entry, name)}
+                onShowInFolder={() => props.onShowInFolder(entry)}
+                onRemove={() => props.onRemove([entry.id])}
+              />
+            ))}
+          </ul>
+          {selection && (
+            <div
+              className="select-bar"
+              role="toolbar"
+              aria-label="Selection"
+              onKeyDown={onGridKey}
+            >
+              {/* Keyed, so focus on Remove doesn't carry over to the
+                  confirming Remove and delete on a second press. */}
+              {confirming ? (
+                <Fragment key="confirm">
+                  <p>Remove {ticked.length} from library?</p>
+                  <button
+                    className="button plain"
+                    autoFocus
+                    onClick={() => setConfirming(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button className="button danger" onClick={removeTicked}>
+                    Remove
+                  </button>
+                </Fragment>
+              ) : (
+                <Fragment key="select">
+                  <p aria-live="polite">{ticked.length} selected</p>
+                  <button
+                    className="button plain"
+                    onClick={() =>
+                      setSelection(new Set(library.map((entry) => entry.id)))
+                    }
+                  >
+                    Select all
+                  </button>
+                  <button
+                    className="button danger"
+                    disabled={ticked.length === 0}
+                    onClick={() => setConfirming(true)}
+                  >
+                    Remove
+                  </button>
+                  <button className="button plain" onClick={stopSelecting}>
+                    Cancel
+                  </button>
+                </Fragment>
+              )}
+            </div>
+          )}
+        </>
       )}
     </>
   );
 }
 
-/** A program tile. Its actions sit behind the ⋯ button, in a bar over the tile. */
+/**
+ * A program tile. Its actions sit behind the ⋯ button, in a bar over the tile.
+ * While selecting (`ticked` isn't null) a click ticks it instead of launching.
+ */
 function Tile(props: {
   entry: Entry;
-  onLaunch: () => void;
+  ticked: boolean | null;
+  onClick: (event: MouseEvent) => void;
   onRename: (name: string) => void;
   onShowInFolder: () => void;
   onRemove: () => void;
 }) {
-  const { entry } = props;
+  const { entry, ticked } = props;
   const launch = useRef<HTMLButtonElement>(null);
   const [renaming, setRenaming] = useState(false);
+  const selecting = ticked !== null;
 
   return (
-    <li className={renaming ? 'tile renaming' : 'tile'}>
+    <li
+      className={`tile${renaming ? ' renaming' : ''}${ticked ? ' ticked' : ''}`}
+    >
       <button
         ref={launch}
         className="tile-launch"
-        title={`Launch ${entry.name}`}
-        onClick={props.onLaunch}
+        title={selecting ? `Select ${entry.name}` : `Launch ${entry.name}`}
+        aria-pressed={selecting ? ticked : undefined}
+        onClick={props.onClick}
       >
+        {selecting && (
+          <span className="tile-check" aria-hidden="true">
+            {ticked && <CheckIcon />}
+          </span>
+        )}
         <span className="tile-art">
           {entry.icon ? (
             <img src={entry.icon} alt="" />
@@ -146,13 +278,15 @@ function Tile(props: {
           onClose={() => setRenaming(false)}
         />
       )}
-      <EntryActions
-        entry={entry}
-        placement="tile"
-        onRename={() => setRenaming(true)}
-        onShowInFolder={props.onShowInFolder}
-        onRemove={props.onRemove}
-      />
+      {!selecting && (
+        <EntryActions
+          entry={entry}
+          placement="tile"
+          onRename={() => setRenaming(true)}
+          onShowInFolder={props.onShowInFolder}
+          onRemove={props.onRemove}
+        />
+      )}
     </li>
   );
 }
