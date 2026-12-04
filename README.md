@@ -11,7 +11,11 @@ launch options, and its icon for you.
 - **+ button:** opens on your Desktop. Pick one or many `.exe` files or
   shortcuts; a shortcut's arguments and start folder carry over. Steam game
   shortcuts work too, and launch through Steam.
-- **Drag and drop:** drop programs or shortcuts onto the window to add them.
+- **Emulator games:** set up Dolphin in Settings, then add GameCube and Wii
+  games (`.iso`, `.wbfs`, `.rvz` and more) like programs. They launch straight
+  into the game, and Dolphin closes when the game stops.
+- **Drag and drop:** drop programs, shortcuts or games onto the window to add
+  them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
   program in File Explorer, or removes it from the library after asking; the
   program itself stays installed.
@@ -22,7 +26,8 @@ launch options, and its icon for you.
   removes it. Steam games show the cover art Steam already keeps on your PC.
 - Pick an accent color in Settings; the whole interface re-tints to match.
 
-Your library is saved to `%APPDATA%\Addedami\library.json`.
+Your library is saved to `%APPDATA%\Addedami\library.json`, and your emulator
+settings to `emulators.json` in the same folder.
 
 ## Development
 

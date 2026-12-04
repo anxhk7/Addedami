@@ -1025,6 +1025,46 @@ button.add-orb:active {
   font-weight: 600;
 }
 
+.setting + .setting {
+  margin-top: 32px;
+}
+
+.emulators {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.emulator {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: 640px;
+  padding: 12px 14px 12px 18px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background: var(--gloss), rgb(255 255 255 / 0.6);
+}
+
+.emulator > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.emulator .hint {
+  margin-left: 10px;
+}
+
+.emulator-path {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .swatches {
   display: flex;
   flex-wrap: wrap;

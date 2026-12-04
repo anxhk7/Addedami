@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AddResult, Entry } from './library.ts';
+import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 
 type DropListener = (result: AddResult) => void;
 const dropListeners = new Set<DropListener>();
@@ -40,6 +41,13 @@ const api = {
   /** Opens File Explorer on the program. Resolves to an error message or null. */
   showInFolder: (id: string): Promise<string | null> =>
     ipcRenderer.invoke('library:show', id),
+  emulators: (): Promise<EmulatorInfo[]> =>
+    ipcRenderer.invoke('emulators:list'),
+  /** Asks main to open a file picker for the emulator's .exe. */
+  chooseEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
+    ipcRenderer.invoke('emulators:choose', kind),
+  clearEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
+    ipcRenderer.invoke('emulators:clear', kind),
 };
 
 contextBridge.exposeInMainWorld('addedami', api);

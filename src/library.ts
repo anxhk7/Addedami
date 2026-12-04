@@ -1,9 +1,10 @@
 import path from 'node:path';
+import { gameName, isEmulatorKind, type EmulatorKind } from './emulators.ts';
 
 export type Entry = {
   id: string;
   name: string;
-  /** Absolute path to the .exe. */
+  /** Absolute path to the .exe, or to the game file if `emulator` is set. */
   target: string;
   /** Raw Windows argument string, passed to the program verbatim. */
   args: string;
@@ -12,6 +13,8 @@ export type Entry = {
   icon: string;
   /** Set for Steam games, which Steam launches; target, args and cwd are ''. */
   steamAppId?: string;
+  /** Set for emulator games; the emulator's .exe comes from Settings. */
+  emulator?: EmulatorKind;
 };
 
 export type AddResult = { library: Entry[]; added: number; errors: string[] };
@@ -28,6 +31,13 @@ export function newEntry(
   source: string,
   shortcut?: Shortcut,
 ): Omit<Entry, 'icon'> {
+  const extension = path.win32.extname(source).toLowerCase();
+  if (['.7z', '.rar', '.zip'].includes(extension)) {
+    throw new Error("it's an archive. Extract the game from it first.");
+  }
+  if (!shortcut && extension !== '.exe') {
+    throw new Error(`Addedami can't open ${extension || 'these'} files yet.`);
+  }
   const target = shortcut ? shortcut.target : source;
   // Store app shortcuts have no file target; they launch by app ID.
   if (!target) throw new Error("it doesn't point to a program file.");
@@ -76,6 +86,22 @@ export function newSteamEntry(id: string, source: string, text: string) {
   return { entry, iconFile };
 }
 
+/** Builds a library entry for a game file the given emulator plays. */
+export function newGameEntry(
+  id: string,
+  source: string,
+  emulator: EmulatorKind,
+): Omit<Entry, 'icon'> {
+  return {
+    id,
+    name: gameName(source),
+    target: source,
+    args: '',
+    cwd: path.win32.dirname(source),
+    emulator,
+  };
+}
+
 const FIELDS = ['id', 'name', 'target', 'args', 'cwd', 'icon'] as const;
 
 /** Parses library.json. Throws if the file isn't a list of valid entries. */
@@ -97,7 +123,8 @@ function isEntry(value: unknown): value is Entry {
     // Launching builds a steam:// link from this, so it must be digits only.
     (!('steamAppId' in value) ||
       (typeof value.steamAppId === 'string' &&
-        /^\d{1,20}$/.test(value.steamAppId)))
+        /^\d{1,20}$/.test(value.steamAppId))) &&
+    (!('emulator' in value) || isEmulatorKind(value.emulator))
   );
 }
 

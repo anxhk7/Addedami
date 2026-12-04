@@ -20,12 +20,22 @@ import started from 'electron-squirrel-startup';
 import {
   cleanName,
   newEntry,
+  newGameEntry,
   newSteamEntry,
   parseLibrary,
   type AddResult,
   type Entry,
 } from './library.ts';
 import { findSteamCover, steamPathFromReg } from './steam.ts';
+import {
+  emulatorFor,
+  EMULATORS,
+  isEmulatorKind,
+  parseEmulatorPaths,
+  type EmulatorInfo,
+  type EmulatorKind,
+  type EmulatorPaths,
+} from './emulators.ts';
 
 // Squirrel runs the app with install/uninstall flags to manage shortcuts.
 if (started) {
@@ -76,6 +86,36 @@ function saveLibrary() {
   return saving;
 }
 
+let emulatorPaths: EmulatorPaths = {};
+const emulatorsFile = () =>
+  path.join(app.getPath('userData'), 'emulators.json');
+
+async function loadEmulators() {
+  try {
+    emulatorPaths = parseEmulatorPaths(
+      await fs.readFile(emulatorsFile(), 'utf8'),
+    );
+  } catch {
+    // Missing or unreadable: no emulators set up; they're quick to redo.
+  }
+}
+
+async function saveEmulators() {
+  const file = emulatorsFile();
+  await fs.writeFile(`${file}.tmp`, JSON.stringify(emulatorPaths, null, 2));
+  await fs.rename(`${file}.tmp`, file);
+}
+
+/** What Settings shows: every known emulator and where it is, if set up. */
+function emulatorList(): EmulatorInfo[] {
+  return Object.entries(EMULATORS).map(([kind, emulator]) => ({
+    kind: kind as EmulatorKind,
+    name: emulator.name,
+    plays: emulator.plays,
+    path: emulatorPaths[kind as EmulatorKind] ?? null,
+  }));
+}
+
 async function addFromPaths(paths: string[]): Promise<AddResult> {
   const errors: string[] = [];
   const before = library.length;
@@ -83,6 +123,11 @@ async function addFromPaths(paths: string[]): Promise<AddResult> {
     try {
       if (source.toLowerCase().endsWith('.url')) {
         library.push(await steamFromPath(source));
+        continue;
+      }
+      const emulator = emulatorFor(source);
+      if (emulator) {
+        library.push(await gameFromPath(source, emulator));
         continue;
       }
       const shortcut = source.toLowerCase().endsWith('.lnk')
@@ -100,6 +145,27 @@ async function addFromPaths(paths: string[]): Promise<AddResult> {
   }
   await saveLibrary();
   return { library, added: library.length - before, errors };
+}
+
+async function gameFromPath(
+  source: string,
+  kind: EmulatorKind,
+): Promise<Entry> {
+  const emulator = EMULATORS[kind];
+  const exe = emulatorPaths[kind];
+  if (!exe) {
+    throw new Error(
+      `set up ${emulator.name} in Settings first. It plays ${emulator.plays} games.`,
+    );
+  }
+  const stat = await fs.stat(source).catch(() => null);
+  if (!stat?.isFile()) throw new Error('the game file is missing.');
+  // Until there is cover art, a game wears its emulator's icon.
+  const icon = await app.getFileIcon(exe, { size: 'large' });
+  return {
+    ...newGameEntry(randomUUID(), source, kind),
+    icon: icon.isEmpty() ? '' : icon.toDataURL(),
+  };
 }
 
 async function steamFromPath(source: string): Promise<Entry> {
@@ -131,11 +197,9 @@ async function pickAndAdd(
   return addFromPaths(result.filePaths);
 }
 
-function launch(id: unknown): Promise<string | null> {
+async function launch(id: unknown): Promise<string | null> {
   const entry = library.find((item) => item.id === id);
-  if (!entry) {
-    return Promise.resolve('That program is no longer in your library.');
-  }
+  if (!entry) return 'That program is no longer in your library.';
   if (entry.steamAppId) {
     // The ID was checked to be digits when the library was read.
     return shell.openExternal(`steam://rungameid/${entry.steamAppId}`).then(
@@ -143,29 +207,68 @@ function launch(id: unknown): Promise<string | null> {
       () => `Couldn't start ${entry.name}: Steam didn't open. Is it installed?`,
     );
   }
+  if (entry.emulator) return launchGame(entry, entry.emulator);
+  // No shell: args go to the program as-is, exactly as the shortcut had them.
+  const child = spawn(entry.target, entry.args ? [entry.args] : [], {
+    argv0: `"${entry.target}"`,
+    cwd: entry.cwd,
+    detached: true,
+    stdio: 'ignore',
+    windowsVerbatimArguments: true,
+  });
+  return whenStarted(
+    child,
+    entry.name,
+    'its program file is missing. It may have been moved or uninstalled; remove it and add it again.',
+  );
+}
+
+async function launchGame(entry: Entry, kind: EmulatorKind) {
+  const emulator = EMULATORS[kind];
+  const exe = emulatorPaths[kind];
+  if (!exe) {
+    return `Couldn't start ${entry.name}: set up ${emulator.name} in Settings first.`;
+  }
+  if (
+    !(await fs.stat(entry.target).then(
+      (s) => s.isFile(),
+      () => false,
+    ))
+  ) {
+    return `Couldn't start ${entry.name}: its game file is missing. It may have been moved; remove it and add it again.`;
+  }
+  // No shell, and the game path is its own argument, quoted by Node.
+  const child = spawn(exe, emulator.args(entry.target), {
+    cwd: path.dirname(exe),
+    detached: true,
+    stdio: 'ignore',
+  });
+  return whenStarted(
+    child,
+    entry.name,
+    `${emulator.name} isn't at ${exe} anymore. Choose it again in Settings.`,
+  );
+}
+
+/** Resolves to null once the child is running, or to a message saying why not. */
+function whenStarted(
+  child: ReturnType<typeof spawn>,
+  name: string,
+  missing: string,
+): Promise<string | null> {
   return new Promise((resolve) => {
-    // No shell: args go to the program as-is, exactly as the shortcut had them.
-    const child = spawn(entry.target, entry.args ? [entry.args] : [], {
-      argv0: `"${entry.target}"`,
-      cwd: entry.cwd,
-      detached: true,
-      stdio: 'ignore',
-      windowsVerbatimArguments: true,
-    });
     child.once('spawn', () => {
       child.unref();
       resolve(null);
     });
     child.once('error', (error: NodeJS.ErrnoException) =>
-      resolve(`Couldn't start ${entry.name}: ${launchProblem(error)}`),
+      resolve(`Couldn't start ${name}: ${launchProblem(error, missing)}`),
     );
   });
 }
 
-function launchProblem(error: NodeJS.ErrnoException): string {
-  if (error.code === 'ENOENT') {
-    return 'its program file is missing. It may have been moved or uninstalled; remove it and add it again.';
-  }
+function launchProblem(error: NodeJS.ErrnoException, missing: string): string {
+  if (error.code === 'ENOENT') return missing;
   if (error.code === 'EACCES' || error.code === 'EPERM') {
     return 'Windows denied permission.';
   }
@@ -208,10 +311,46 @@ function registerIpc() {
       defaultPath: app.getPath('desktop'),
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'Programs and shortcuts', extensions: ['exe', 'lnk', 'url'] },
+        {
+          name: 'Programs, shortcuts and games',
+          extensions: [
+            'exe',
+            'lnk',
+            'url',
+            ...Object.values(EMULATORS).flatMap((emulator) =>
+              emulator.extensions.map((extension) => extension.slice(1)),
+            ),
+          ],
+        },
       ],
     }),
   );
+  ipcMain.handle('emulators:list', emulatorList);
+  ipcMain.handle('emulators:choose', async (event, kind: unknown) => {
+    if (!isEmulatorKind(kind)) return emulatorList();
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = {
+      title: `Choose ${EMULATORS[kind].name}`,
+      defaultPath: emulatorPaths[kind] ?? app.getPath('desktop'),
+      properties: ['openFile'],
+      filters: [{ name: 'Programs', extensions: ['exe'] }],
+    };
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options);
+    if (!result.canceled) {
+      emulatorPaths[kind] = result.filePaths[0];
+      await saveEmulators();
+    }
+    return emulatorList();
+  });
+  ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
+    if (isEmulatorKind(kind)) {
+      delete emulatorPaths[kind];
+      await saveEmulators();
+    }
+    return emulatorList();
+  });
   // Paths here come only from the preload's drop handler (real OS drops).
   ipcMain.handle('library:add-dropped', (_event, paths: unknown) => {
     const valid =
@@ -290,6 +429,7 @@ app
       done(false),
     );
     await loadLibrary();
+    await loadEmulators();
     registerIpc();
     protocol.handle('cover', serveCover);
     createWindow();

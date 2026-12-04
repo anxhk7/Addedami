@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Entry } from './library.ts';
+import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
@@ -72,8 +73,8 @@ export function LibrarySection(props: {
       {library.length === 0 ? (
         <div className="empty">
           <p>
-            Your library is empty. Click + to pick programs or shortcuts from
-            your Desktop, or drag them onto this window.
+            Your library is empty. Click + to pick programs, shortcuts or games,
+            or drag them onto this window.
           </p>
           <button className="button glossy-text" onClick={props.onAdd}>
             Add programs
@@ -168,6 +169,9 @@ const PRESETS = [
 export function SettingsSection(props: {
   accent: string;
   onAccent: (color: string) => void;
+  emulators: EmulatorInfo[];
+  onChooseEmulator: (kind: EmulatorKind) => void;
+  onClearEmulator: (kind: EmulatorKind) => void;
 }) {
   const { accent, onAccent } = props;
   const isPreset = PRESETS.some((p) => p.value === accent);
@@ -204,6 +208,41 @@ export function SettingsSection(props: {
             <span className="swatch-name">Custom</span>
           </label>
         </div>
+      </fieldset>
+      <fieldset className="setting">
+        <legend>Emulators</legend>
+        <p className="hint">
+          Choose where an emulator is installed, then add its games with + or by
+          dragging them onto the window.
+        </p>
+        <ul className="emulators">
+          {props.emulators.map((emulator) => (
+            <li key={emulator.kind} className="emulator">
+              <div>
+                <strong>{emulator.name}</strong>
+                <span className="hint">{emulator.plays}</span>
+                <p className="emulator-path" title={emulator.path ?? undefined}>
+                  {emulator.path ?? 'Not set up'}
+                </p>
+              </div>
+              <button
+                className="button plain"
+                onClick={() => props.onChooseEmulator(emulator.kind)}
+              >
+                {emulator.path ? 'Change' : 'Choose'}
+              </button>
+              {emulator.path && (
+                <button
+                  className="button plain"
+                  aria-label={`Remove ${emulator.name}`}
+                  onClick={() => props.onClearEmulator(emulator.kind)}
+                >
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       </fieldset>
     </>
   );
