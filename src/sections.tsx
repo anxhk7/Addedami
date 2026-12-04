@@ -1,13 +1,37 @@
-import { Fragment, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { MAX_NAME, type Entry } from './library.ts';
 import { DEFAULT_ACCENT } from './color.ts';
+import { CoverFlow } from './coverflow.tsx';
 import {
   AlertIcon,
+  CoverFlowIcon,
   FolderIcon,
+  LibraryIcon,
   MoreIcon,
   RemoveIcon,
   RenameIcon,
 } from './icons.tsx';
+
+const VIEW_KEY = 'addedami.libraryView';
+const VIEWS = [
+  { id: 'grid', title: 'Grid', icon: <LibraryIcon /> },
+  { id: 'coverflow', title: 'Cover flow', icon: <CoverFlowIcon /> },
+] as const;
+type View = (typeof VIEWS)[number]['id'];
+
+function useView() {
+  const [view, setView] = useState<View>(() =>
+    localStorage.getItem(VIEW_KEY) === 'coverflow' ? 'coverflow' : 'grid',
+  );
+  useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
+  return [view, setView] as const;
+}
 
 function Notice({ messages }: { messages: string[] }) {
   if (messages.length === 0) return null;
@@ -35,6 +59,7 @@ export function LibrarySection(props: {
   onAdd: () => void;
 }) {
   const { library } = props;
+  const [view, setView] = useView();
   return (
     <>
       <header className="panel-head">
@@ -42,6 +67,19 @@ export function LibrarySection(props: {
         <p>
           {library.length} {library.length === 1 ? 'program' : 'programs'}
         </p>
+        <div className="view-toggle" role="group" aria-label="View">
+          {VIEWS.map((option) => (
+            <button
+              key={option.id}
+              aria-pressed={view === option.id}
+              aria-label={option.title}
+              title={option.title}
+              onClick={() => setView(option.id)}
+            >
+              {option.icon}
+            </button>
+          ))}
+        </div>
       </header>
       <Notice messages={props.errors} />
       {library.length === 0 ? (
@@ -54,6 +92,8 @@ export function LibrarySection(props: {
             Add programs
           </button>
         </div>
+      ) : view === 'coverflow' ? (
+        <CoverFlow library={library} onLaunch={props.onLaunch} />
       ) : (
         <ul className="grid">
           {library.map((entry) => (

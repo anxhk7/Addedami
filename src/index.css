@@ -740,6 +740,204 @@ button.add-orb:active {
   font-size: 1.05rem;
 }
 
+/* Library views */
+
+.view-toggle {
+  display: flex;
+  align-self: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 3px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.55);
+  box-shadow: inset 0 1px 2px var(--shadow);
+}
+
+.view-toggle button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-muted);
+}
+
+.view-toggle button:hover {
+  color: var(--ink);
+}
+
+.view-toggle button[aria-pressed='true'] {
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.22),
+      rgb(255 255 255 / 0.06) 50%,
+      rgb(255 255 255 / 0) 50.5%
+    ),
+    var(--accent-surface);
+  color: var(--on-accent-surface);
+}
+
+.view-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
+/*
+ * Cover flow. Each cover gets --d, its signed distance from the center slot
+ * (fractional mid-glide), --a = |--d| and --s, its sign. Everything else
+ * follows from those: the row spreads sideways, tighter past the first
+ * neighbor because turned cases look narrower, drops along a shallow arch, turns inward and
+ * recedes a little. The stage reaches the blade's edges so the outermost
+ * covers peek in from there.
+ */
+.coverflow {
+  display: grid;
+  flex: 1;
+  grid-template-rows: 1fr auto;
+  min-height: 260px;
+  margin: 0 -30px;
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  container-type: size;
+  perspective: 1500px;
+}
+
+.stage:focus-visible {
+  outline: none;
+}
+
+.cover {
+  /* A 2:3 case, as large as both the width and the height allow. */
+  --w: min(19.5cqw, 44cqh);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--w);
+  aspect-ratio: 2 / 3;
+  margin: calc(var(--w) * -1.05) 0 0 calc(var(--w) / -2);
+  padding: calc(var(--w) * 0.2) calc(var(--w) * 0.08) calc(var(--w) * 0.1)
+    calc(var(--w) * 0.12);
+  container-type: inline-size;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: 4px 7px 7px 4px;
+  background:
+    /* The case hinge down the left edge. */
+    linear-gradient(
+      90deg,
+      rgb(0 0 0 / 0.3),
+      rgb(0 0 0 / 0.12) 4%,
+      rgb(255 255 255 / 0.4) 5%,
+      rgb(255 255 255 / 0) 7.5%
+    ),
+    /* The plastic's diagonal sheen. */
+    linear-gradient(
+        115deg,
+        rgb(255 255 255 / 0.38),
+        rgb(255 255 255 / 0.08) 38%,
+        rgb(255 255 255 / 0) 38.5%
+      ),
+    radial-gradient(
+      ellipse 90% 55% at 50% 32%,
+      oklch(from var(--accent-surface) calc(l + 0.2) c h),
+      var(--accent-surface) 75%
+    );
+  color: var(--on-accent-surface);
+  box-shadow: 0 22px 34px -22px var(--shadow);
+  transform: translateX(
+      calc(
+        var(--s) * (min(var(--a), 1) * 0.8 + max(var(--a) - 1, 0) * 0.58) *
+          var(--w)
+      )
+    )
+    translateY(calc(var(--a) * var(--a) * var(--w) * 0.04))
+    translateZ(calc(min(var(--a), 3) * var(--w) * -0.2))
+    rotateY(calc(clamp(-1.4, var(--d), 1.4) * 26deg))
+    scale(calc(1 - min(var(--a), 3) * 0.02));
+  filter: brightness(calc(1 - min(var(--a), 3) * 0.06));
+  -webkit-box-reflect: below 3px
+    linear-gradient(transparent 70%, rgb(255 255 255 / 0.28));
+}
+
+.stage:focus-visible .cover.current {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.cover-art {
+  display: grid;
+  place-items: center;
+  width: 62cqi;
+  aspect-ratio: 1;
+  border: 1px solid rgb(255 255 255 / 0.8);
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      ellipse 70% 42% at 50% 18%,
+      rgb(255 255 255 / 0.85),
+      rgb(255 255 255 / 0) 100%
+    ),
+    radial-gradient(
+      circle at 50% 75%,
+      oklch(from var(--accent) 0.92 min(c, 0.08) h),
+      oklch(from var(--accent) 0.7 min(c, 0.12) h)
+    );
+  color: var(--ink);
+  box-shadow:
+    inset 0 -3px 8px oklch(from var(--accent) 0.35 min(c, 0.1) h / 0.35),
+    0 6px 14px -6px rgb(0 0 0 / 0.4);
+}
+
+/* Program icons are 48px; past 1.5x they blur. */
+.cover-art img {
+  width: min(58%, 72px);
+}
+
+.cover-art .tile-initial {
+  font-size: 26cqi;
+}
+
+.cover-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: max(9cqi, 0.7rem);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.cover-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 30px 0;
+}
+
+.cover-caption strong {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.cover-caption span {
+  color: var(--ink-muted);
+}
+
 /* Settings */
 
 .setting {
