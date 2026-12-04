@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { AddResult, Entry } from './library.ts';
+import { moveEntry, type AddResult, type Entry } from './library.ts';
 import type { EmulatorInfo } from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
 import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
@@ -108,6 +108,12 @@ function App() {
     setLibrary(await api.remove(ids));
   }
 
+  async function move(id: string, to: number) {
+    // Shown at once, so a dropped game doesn't jump back while main saves.
+    setLibrary((current) => moveEntry(current, id, to));
+    setLibrary(await api.move(id, to));
+  }
+
   async function rename(entry: Entry, name: string) {
     setLibrary(await api.rename(entry.id, name));
   }
@@ -124,6 +130,7 @@ function App() {
         errors={errors}
         onLaunch={launch}
         onRemove={remove}
+        onMove={move}
         onRename={rename}
         onShowInFolder={showInFolder}
         onAdd={() => add(api.addPrograms)}

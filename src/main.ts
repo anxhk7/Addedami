@@ -20,6 +20,7 @@ import started from 'electron-squirrel-startup';
 import { coverUrls, readGameId } from './gametdb.ts';
 import {
   cleanName,
+  moveEntry,
   newEntry,
   newGameEntry,
   newSteamEntry,
@@ -450,6 +451,12 @@ function registerIpc() {
     if (!Array.isArray(ids)) return library;
     const gone = new Set(ids);
     library = library.filter((item) => !gone.has(item.id));
+    await saveLibrary();
+    return library;
+  });
+  ipcMain.handle('library:move', async (_event, id: unknown, to: unknown) => {
+    if (typeof id !== 'string' || !Number.isInteger(to)) return library;
+    library = moveEntry(library, id, to as number);
     await saveLibrary();
     return library;
   });

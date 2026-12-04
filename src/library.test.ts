@@ -4,6 +4,7 @@ import {
   cleanName,
   idsBetween,
   MAX_NAME,
+  moveEntry,
   newEntry,
   newGameEntry,
   newSteamEntry,
@@ -178,4 +179,21 @@ test('a range covers both ends in library order, either direction', () => {
   assert.deepEqual(idsBetween(library, 'd', 'b'), ['b', 'c', 'd']);
   assert.deepEqual(idsBetween(library, 'c', 'c'), ['c']);
   assert.deepEqual(idsBetween(library, 'gone', 'b'), ['b']);
+});
+
+test('moving an entry shifts the ones between, and stays in range', () => {
+  const library = ['a', 'b', 'c', 'd'].map((id) => ({
+    id,
+    name: id,
+    target: '',
+    args: '',
+    cwd: '',
+    icon: '',
+  }));
+  const ids = (moved: typeof library) => moved.map((entry) => entry.id);
+  assert.deepEqual(ids(moveEntry(library, 'a', 2)), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(ids(moveEntry(library, 'd', 0)), ['d', 'a', 'b', 'c']);
+  assert.deepEqual(ids(moveEntry(library, 'b', 99)), ['a', 'c', 'd', 'b']);
+  assert.deepEqual(ids(moveEntry(library, 'c', -5)), ['c', 'a', 'b', 'd']);
+  assert.equal(moveEntry(library, 'gone', 1), library);
 });

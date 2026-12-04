@@ -151,3 +151,15 @@ export function idsBetween(library: Entry[], from: string, to: string) {
     .slice(Math.min(start, end), Math.max(start, end) + 1)
     .map((entry) => entry.id);
 }
+
+/**
+ * The library with one entry moved to the given index (kept in range). An
+ * unknown ID changes nothing.
+ */
+export function moveEntry(library: Entry[], id: string, to: number) {
+  const from = library.findIndex((entry) => entry.id === id);
+  if (from < 0) return library;
+  const rest = library.filter((_, index) => index !== from);
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, library[from]);
+  return rest;
+}
