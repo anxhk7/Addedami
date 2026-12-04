@@ -886,11 +886,11 @@ button.add-orb:active {
     ),
     /* The plastic's diagonal sheen. */
     linear-gradient(
-        115deg,
-        rgb(255 255 255 / 0.38),
-        rgb(255 255 255 / 0.08) 38%,
-        rgb(255 255 255 / 0) 38.5%
-      ),
+      115deg,
+      rgb(255 255 255 / 0.38),
+      rgb(255 255 255 / 0.08) 38%,
+      rgb(255 255 255 / 0) 38.5%
+    ),
     radial-gradient(
       ellipse 90% 55% at 50% 32%,
       oklch(from var(--accent-surface) calc(l + 0.2) c h),
