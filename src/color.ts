@@ -1,0 +1,68 @@
+/** The brand navy, used until the user picks another accent. */
+export const DEFAULT_ACCENT = '#102440';
+
+/** Dark text used on light accents; matches the default ink. */
+export const DARK_TEXT = '#0b1626';
+
+export function isHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+/** White or dark text, whichever reads better on the given accent. */
+export function textOn(accent: string): string {
+  const background = luminance(accent);
+  const onWhite = 1.05 / (background + 0.05);
+  const onDark = (background + 0.05) / (luminance(DARK_TEXT) + 0.05);
+  return onWhite >= onDark ? '#ffffff' : DARK_TEXT;
+}
+
+/** How much white a text surface's sheen can add under its label. */
+export const SHEEN = 0.22;
+
+/**
+ * The accent adjusted for surfaces that carry text: darkened under white
+ * text, lightened under dark text, until the label reaches WCAG AA (4.5:1)
+ * even where the sheen lightens it.
+ */
+export function accentSurface(accent: string): {
+  surface: string;
+  text: string;
+} {
+  const text = textOn(accent);
+  const towards = text === DARK_TEXT ? '#ffffff' : '#000000';
+  for (let step = 0; step <= 50; step++) {
+    const surface = mix(accent, towards, step / 50);
+    const worst = text === DARK_TEXT ? surface : mix(surface, '#ffffff', SHEEN);
+    if (contrast(text, worst) >= 4.5) return { surface, text };
+  }
+  return { surface: towards === '#000000' ? '#000000' : '#ffffff', text };
+}
+
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Linear sRGB mix of two #rrggbb colors; amount 0 is a, 1 is b. */
+export function mix(a: string, b: string, amount: number): string {
+  const channel = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  return (
+    '#' +
+    [1, 3, 5]
+      .map((i) =>
+        Math.round(channel(a, i) + (channel(b, i) - channel(a, i)) * amount)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  );
+}
+
+/** WCAG relative luminance of a #rrggbb color. */
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}

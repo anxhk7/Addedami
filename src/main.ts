@@ -114,10 +114,20 @@ function launch(id: unknown): Promise<string | null> {
       child.unref();
       resolve(null);
     });
-    child.once('error', (error) =>
-      resolve(`Couldn't start ${entry.name}: ${error.message}`),
+    child.once('error', (error: NodeJS.ErrnoException) =>
+      resolve(`Couldn't start ${entry.name}: ${launchProblem(error)}`),
     );
   });
+}
+
+function launchProblem(error: NodeJS.ErrnoException): string {
+  if (error.code === 'ENOENT') {
+    return 'its program file is missing. It may have been moved or uninstalled; remove it and add it again.';
+  }
+  if (error.code === 'EACCES' || error.code === 'EPERM') {
+    return 'Windows denied permission.';
+  }
+  return error.message;
 }
 
 function registerIpc() {
@@ -149,7 +159,9 @@ const createWindow = () => {
   const mainWindow = new BrowserWindow({
     width: 1100,
     height: 720,
-    backgroundColor: '#102440',
+    minWidth: 760,
+    minHeight: 520,
+    backgroundColor: '#d4e1f2',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
     },
