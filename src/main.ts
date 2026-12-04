@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import {
+  cleanName,
   newEntry,
   parseLibrary,
   type AddResult,
@@ -156,6 +157,29 @@ function registerIpc() {
     return library;
   });
   ipcMain.handle('library:launch', (_event, id: unknown) => launch(id));
+  ipcMain.handle(
+    'library:rename',
+    async (_event, id: unknown, name: unknown) => {
+      const clean = cleanName(name);
+      if (!clean) return library;
+      library = library.map((item) =>
+        item.id === id ? { ...item, name: clean } : item,
+      );
+      await saveLibrary();
+      return library;
+    },
+  );
+  ipcMain.handle('library:show', async (_event, id: unknown) => {
+    const entry = library.find((item) => item.id === id);
+    if (!entry) return 'That program is no longer in your library.';
+    try {
+      await fs.access(entry.target);
+    } catch {
+      return `Couldn't find ${entry.name}'s program file. It may have been moved or uninstalled.`;
+    }
+    shell.showItemInFolder(entry.target);
+    return null;
+  });
 }
 
 const createWindow = () => {

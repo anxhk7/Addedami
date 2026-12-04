@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { newEntry, parseLibrary } from './library.ts';
+import { cleanName, MAX_NAME, newEntry, parseLibrary } from './library.ts';
 
 test('an .exe becomes an entry named after the file', () => {
   assert.deepEqual(newEntry('1', 'C:\\Games\\Celeste\\Celeste.exe'), {
@@ -62,4 +62,13 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   assert.throws(() => parseLibrary('{}'));
   assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, args: 1 }])));
   assert.throws(() => parseLibrary('not json'));
+});
+
+test('a typed name is tidied, capped, and never empty', () => {
+  assert.equal(cleanName('  My\tGame\n 2 '), 'My Game 2');
+  assert.equal(cleanName('a'.repeat(MAX_NAME + 20)), 'a'.repeat(MAX_NAME));
+  assert.equal(cleanName('🎮'.repeat(MAX_NAME + 1)), '🎮'.repeat(MAX_NAME));
+  assert.equal(cleanName('   '), null);
+  assert.equal(cleanName('\u0000'), null);
+  assert.equal(cleanName(42), null);
 });

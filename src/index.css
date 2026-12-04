@@ -27,6 +27,8 @@
   );
 
   --radius: 14px;
+  /* Concentric with a --radius pane inset by 6px of padding. */
+  --radius-inner: calc(var(--radius) - 6px);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 
@@ -472,6 +474,8 @@ button.add-orb:active {
 
 .tile {
   position: relative;
+  anchor-name: --tile;
+  anchor-scope: --tile;
 }
 
 .tile-launch {
@@ -562,14 +566,14 @@ button.add-orb:active {
   -webkit-line-clamp: 2;
 }
 
-.tile-remove {
+.tile-more {
   position: absolute;
   top: 7px;
   right: 7px;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 1px solid var(--glass-edge);
   border-radius: 50%;
@@ -582,18 +586,145 @@ button.add-orb:active {
     color 150ms var(--ease);
 }
 
-.tile-remove svg {
-  width: 15px;
-  height: 15px;
+.tile-more svg {
+  width: 18px;
+  height: 18px;
 }
 
-.tile:hover .tile-remove,
-.tile-remove:focus-visible {
+.tile:hover .tile-more,
+.tile-more:focus-visible,
+.tile:has(.tile-actions:popover-open) .tile-more {
   opacity: 1;
 }
 
-.tile-remove:hover {
+.tile-more:hover {
+  color: var(--ink);
+}
+
+/*
+ * The action bar is a popover (top layer), placed over its own tile through
+ * the --tile anchor, which each .tile scopes to itself. Confirming a removal
+ * grows it to cover the tile.
+ */
+.tile-actions {
+  position-anchor: --tile;
+  inset: auto;
+  top: calc(anchor(top) + 7px);
+  left: calc(anchor(left) + 7px);
+  right: calc(anchor(right) + 7px);
+  width: auto;
+  justify-content: space-around;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius);
+  background:
+    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.96), var(--tint));
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 12px 24px -12px var(--shadow);
+}
+
+/* Set only when open: a display value would override the popover's hiding. */
+.tile-actions:popover-open {
+  display: flex;
+}
+
+.tile-actions.confirming {
+  min-height: calc(anchor-size(height) - 14px);
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+}
+
+.tile-actions p {
+  margin: 0 0 2px;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.tile-actions .button {
+  padding: 6px 12px;
+}
+
+.tile-action {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+}
+
+.tile-action svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tile-action:hover,
+.tile-action:focus-visible {
+  background: oklch(from var(--accent) 0.9 min(c, 0.07) h);
+}
+
+.tile-action:focus-visible {
+  outline-offset: -2px;
+}
+
+.tile-action.danger {
   color: var(--danger);
+}
+
+/* The rename field sits exactly where the name is drawn. */
+.tile-rename {
+  position: absolute;
+  top: 101px;
+  left: 8px;
+  right: 8px;
+  padding: 4px 6px;
+  border: 1px solid oklch(from var(--accent) 0.72 min(c, 0.08) h);
+  border-radius: var(--radius-inner);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.tile.renaming .tile-name {
+  visibility: hidden;
+}
+
+.tile.renaming .tile-launch {
+  pointer-events: none;
+}
+
+.tile.renaming .tile-more {
+  display: none;
+}
+
+.button.plain {
+  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  background: var(--gloss), #fff;
+  color: var(--ink);
+}
+
+.button.danger {
+  border: 1px solid oklch(from var(--danger) calc(l - 0.08) c h);
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.22),
+      rgb(255 255 255 / 0.06) 50%,
+      rgb(255 255 255 / 0) 50.5%
+    ),
+    var(--danger);
+  color: #fff;
 }
 
 .empty {

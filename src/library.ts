@@ -68,3 +68,14 @@ function isEntry(value: unknown): value is Entry {
     )
   );
 }
+
+export const MAX_NAME = 100;
+
+/** A name the user typed, tidied for storage, or null if nothing is left. */
+export function cleanName(name: unknown): string | null {
+  if (typeof name !== 'string') return null;
+  // Tabs, newlines and other control characters would print as boxes.
+  const tidy = name.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+  // Array.from counts characters, so the cap never splits an emoji in half.
+  return Array.from(tidy).slice(0, MAX_NAME).join('').trimEnd() || null;
+}

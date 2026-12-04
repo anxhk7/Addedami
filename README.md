@@ -11,7 +11,9 @@ launch options, and its icon for you.
 - **+ button:** opens on your Desktop. Pick one or many `.exe` files or
   shortcuts; a shortcut's arguments and start folder carry over.
 - **Drag and drop:** drop programs or shortcuts onto the window to add them.
-- Launch from a grid of tiles. Remove a tile without touching the program.
+- Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
+  program in File Explorer, or removes it from the library after asking; the
+  program itself stays installed.
 - Pick an accent color in Settings; the whole interface re-tints to match.
 
 Your library is saved to `%APPDATA%\Addedami\library.json`.
