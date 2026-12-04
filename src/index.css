@@ -835,12 +835,13 @@ button.add-orb:active {
 }
 
 /*
- * Cover flow. Each cover gets --d, its signed distance from the center slot
- * (fractional mid-glide), --a = |--d| and --s, its sign. Everything else
- * follows from those: the row spreads sideways, tighter past the first
- * neighbor because turned cases look narrower, dips very slightly, turns
- * inward and recedes a little. The stage reaches the blade's edges so the
- * outermost covers peek in from there.
+ * Cover flow. The stage sets --w, the case width (coverflow-layout.ts), and
+ * the gaps between cases. Each cover gets --d, its signed distance from the
+ * center slot (fractional mid-glide), --a = |--d| and --s, its sign.
+ * Everything else follows from those: the row spreads sideways, tighter past
+ * the first neighbor because turned cases look narrower, dips very slightly,
+ * turns inward and recedes a little. The stage reaches the blade's edges so
+ * the outermost covers peek in from there.
  */
 .coverflow {
   display: grid;
@@ -853,8 +854,6 @@ button.add-orb:active {
 .stage {
   position: relative;
   overflow: hidden;
-  container-type: size;
-  perspective: 1500px;
 }
 
 .stage:focus-visible {
@@ -862,8 +861,6 @@ button.add-orb:active {
 }
 
 .cover {
-  /* A 2:3 case, as large as both the width and the height allow. */
-  --w: min(19.5cqw, 44cqh);
   position: absolute;
   top: 50%;
   left: 50%;
@@ -903,11 +900,15 @@ button.add-orb:active {
   box-shadow: 0 22px 34px -22px var(--shadow);
   transform: translateX(
       calc(
-        var(--s) * (min(var(--a), 1) * 0.8 + max(var(--a) - 1, 0) * 0.58) *
+        var(--s) *
+          (
+            min(var(--a), 1) * var(--first-gap) + max(var(--a) - 1, 0) *
+              var(--gap)
+          ) *
           var(--w)
       )
     )
-    translateY(calc(var(--a) * var(--a) * var(--w) * 0.008))
+    translateY(calc(min(var(--a), 4) * min(var(--a), 4) * var(--w) * 0.008))
     translateZ(calc(min(var(--a), 3) * var(--w) * -0.2))
     rotateY(calc(clamp(-1.4, var(--d), 1.4) * 26deg))
     scale(calc(1 - min(var(--a), 3) * 0.02));
