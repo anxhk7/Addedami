@@ -41,6 +41,13 @@ test('rejects shortcuts that are not to an absolute .exe', () => {
   assert.throws(() => newEntry('4', lnk, { target: 'game.exe' }), /\.exe/);
 });
 
+test('rejects .url shortcuts with a clear reason', () => {
+  assert.throws(
+    () => newEntry('5', 'C:\\Desktop\\Some Game.url'),
+    /\.url\) aren't supported/,
+  );
+});
+
 test('parseLibrary accepts valid entries and rejects anything else', () => {
   const entry = {
     id: '1',

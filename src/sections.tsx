@@ -1,6 +1,6 @@
 import type { Entry } from './library.ts';
 import { DEFAULT_ACCENT } from './color.ts';
-import { AlertIcon, CloseIcon, DesktopIcon, FolderIcon } from './icons.tsx';
+import { AlertIcon, CloseIcon } from './icons.tsx';
 
 function Notice({ messages }: { messages: string[] }) {
   if (messages.length === 0) return null;
@@ -23,7 +23,7 @@ export function LibrarySection(props: {
   errors: string[];
   onLaunch: (entry: Entry) => void;
   onRemove: (entry: Entry) => void;
-  onAddPrograms: () => void;
+  onAdd: () => void;
 }) {
   const { library } = props;
   return (
@@ -38,10 +38,11 @@ export function LibrarySection(props: {
       {library.length === 0 ? (
         <div className="empty">
           <p>
-            Your library is empty. Add programs or import shortcuts from your
-            desktop to see them here.
+            Your library is empty. Click + to add programs or shortcuts, use
+            From Desktop to pick desktop shortcuts, or drag them onto this
+            window.
           </p>
-          <button className="button glossy-text" onClick={props.onAddPrograms}>
+          <button className="button glossy-text" onClick={props.onAdd}>
             Add programs
           </button>
         </div>
@@ -77,43 +78,6 @@ export function LibrarySection(props: {
           ))}
         </ul>
       )}
-    </>
-  );
-}
-
-export function AddSection(props: {
-  errors: string[];
-  onChoose: () => void;
-  onImport: () => void;
-}) {
-  return (
-    <>
-      <header className="panel-head">
-        <h1>Add Programs</h1>
-      </header>
-      <Notice messages={props.errors} />
-      <div className="choices">
-        <button className="choice" onClick={props.onChoose}>
-          <span className="choice-icon glossy">
-            <FolderIcon />
-          </span>
-          <strong>Choose programs</strong>
-          <span>Pick .exe files or shortcuts from any folder.</span>
-        </button>
-        <button className="choice" onClick={props.onImport}>
-          <span className="choice-icon glossy">
-            <DesktopIcon />
-          </span>
-          <strong>Import from Desktop</strong>
-          <span>
-            Select one or many desktop shortcuts. Their launch options and start
-            folders come with them.
-          </span>
-        </button>
-      </div>
-      <p className="hint">
-        Steam desktop shortcuts (.url files) can't be imported yet.
-      </p>
     </>
   );
 }
