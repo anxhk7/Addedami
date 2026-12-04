@@ -136,16 +136,9 @@ function registerIpc() {
   ipcMain.handle('library:add-programs', (event) =>
     pickAndAdd(event, {
       title: 'Add Program',
-      properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Programs and shortcuts', extensions: ['exe', 'lnk'] }],
-    }),
-  );
-  ipcMain.handle('library:import-shortcuts', (event) =>
-    pickAndAdd(event, {
-      title: 'Add from Desktop',
       defaultPath: app.getPath('desktop'),
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Shortcuts', extensions: ['lnk'] }],
+      filters: [{ name: 'Programs and shortcuts', extensions: ['exe', 'lnk'] }],
     }),
   );
   // Paths here come only from the preload's drop handler (real OS drops).

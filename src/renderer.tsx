@@ -10,7 +10,7 @@ import {
 import { createRoot } from 'react-dom/client';
 import type { AddResult, Entry } from './library.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
-import { DesktopIcon, LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
+import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
 import { LibrarySection, SettingsSection } from './sections.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import './index.css';
@@ -143,24 +143,14 @@ function App() {
             aria-label="Addedami"
             style={{ maskImage: `url(${logo})` }}
           />
-          <div className="add-actions">
-            <button
-              className="button glass-button"
-              title="Pick shortcuts from your Desktop"
-              onClick={() => add(api.importShortcuts)}
-            >
-              <DesktopIcon />
-              From Desktop
-            </button>
-            <button
-              className="add-orb glossy-text"
-              aria-label="Add programs"
-              title="Add programs or shortcuts"
-              onClick={() => add(api.addPrograms)}
-            >
-              <PlusIcon />
-            </button>
-          </div>
+          <button
+            className="add-orb glossy-text"
+            aria-label="Add programs"
+            title="Add programs or shortcuts"
+            onClick={() => add(api.addPrograms)}
+          >
+            <PlusIcon />
+          </button>
         </header>
         <main className="blades">
           {BLADES.map((blade, index) => {
