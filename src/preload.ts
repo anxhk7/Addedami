@@ -33,6 +33,9 @@ const api = {
   },
   remove: (ids: string[]): Promise<Entry[]> =>
     ipcRenderer.invoke('library:remove', ids),
+  /** Moves an entry to a new place in the library order. */
+  move: (id: string, to: number): Promise<Entry[]> =>
+    ipcRenderer.invoke('library:move', id, to),
   /** Resolves to an error message, or null once the program has started. */
   launch: (id: string): Promise<string | null> =>
     ipcRenderer.invoke('library:launch', id),

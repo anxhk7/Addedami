@@ -20,6 +20,9 @@ launch options, and its icon for you.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
   program in File Explorer, or removes it from the library after asking; the
   program itself stays installed.
+- **Rearrange:** drag a tile to a new place, or press Alt+Left and Alt+Right.
+  In cover flow, hold a small icon under the cases until it lifts, then drag
+  it.
 - **Select several:** click Select, or Ctrl+click and Shift+click tiles, then
   remove them all at once. Ctrl+A selects all; Esc stops selecting.
 - **Cover flow:** switch the Library to a row of cases on a shallow arch.

@@ -7,7 +7,7 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
-import type { Entry } from './library.ts';
+import { moveEntry, type Entry } from './library.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { coverLayout, FIRST_GAP, GAP } from './coverflow-layout.ts';
 /** How long the pointer rests on a case before it slides to the center. */
@@ -18,6 +18,8 @@ const GLIDE = 65;
 const WHEEL_STEP = 60;
 /** Width of one mini icon's slot in the strip under the cases, in px. */
 const SLOT = 34;
+/** How long a press on a mini icon lasts before it picks the game up. */
+const HOLD = 350;
 
 /**
  * Eases a continuous position toward the target index. Every cover is placed
@@ -56,6 +58,7 @@ export function CoverFlow(props: {
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
   onRemove: (entry: Entry) => void;
+  onMove: (id: string, to: number) => void;
 }) {
   const { library } = props;
   const [selected, setSelected] = useState(0);
@@ -63,7 +66,18 @@ export function CoverFlow(props: {
   // While the icon strip is dragged the row follows it between slots too, so
   // scrubbing glides instead of stepping; letting go settles on a case.
   const [scrub, setScrub] = useState<number | null>(null);
-  const drag = useRef<{ x: number; from: number; index: number } | null>(null);
+  const drag = useRef<{
+    x: number;
+    from: number;
+    index: number;
+    hold: number;
+  } | null>(null);
+  // A game picked up in the strip to move, and the slot it would land in.
+  const [carry, setCarry] = useState<{
+    id: string;
+    from: number;
+    to: number;
+  } | null>(null);
   const target = Math.min(selected, library.length - 1);
   const position = useGlide(scrub ?? target);
   const current = library[target];
@@ -146,34 +160,66 @@ export function CoverFlow(props: {
     event.currentTarget.setPointerCapture(event.pointerId);
     stopHover();
     const icon = (event.target as Element).closest<HTMLElement>('.strip-icon');
+    const index = icon ? Number(icon.dataset.index) : -1;
     drag.current = {
       x: event.clientX,
       from: position,
-      index: icon ? Number(icon.dataset.index) : -1,
+      index,
+      // Holding still on an icon picks it up, Wii Menu style; moving first
+      // scrubs instead.
+      hold:
+        index < 0
+          ? 0
+          : window.setTimeout(
+              () => setCarry({ id: library[index].id, from: index, to: index }),
+              HOLD,
+            ),
     };
   }
 
   function onStripMove(event: PointerEvent<HTMLDivElement>) {
     if (!drag.current) return;
+    const dx = event.clientX - drag.current.x;
+    if (carry) {
+      // shortcut: the strip doesn't scroll while carrying, so one drag moves a
+      // game about half the strip's width; add edge scrolling if that's short.
+      const to = Math.max(
+        0,
+        Math.min(library.length - 1, carry.from + Math.round(dx / SLOT)),
+      );
+      if (to !== carry.to) setCarry({ ...carry, to });
+      return;
+    }
     const at = Math.max(
       0,
-      Math.min(
-        library.length - 1,
-        drag.current.from - (event.clientX - drag.current.x) / SLOT,
-      ),
+      Math.min(library.length - 1, drag.current.from - dx / SLOT),
     );
     // A few pixels of wobble is still a click.
     if (scrub === null && Math.abs(at - drag.current.from) * SLOT < 4) return;
+    clearTimeout(drag.current.hold);
     setScrub(at);
     setSelected(Math.round(at));
   }
 
   function onStripUp() {
-    if (drag.current && scrub === null && drag.current.index >= 0) {
-      setSelected(drag.current.index);
-    }
+    const pressed = drag.current;
     drag.current = null;
     setScrub(null);
+    if (pressed) clearTimeout(pressed.hold);
+    if (carry && carry.to !== carry.from) {
+      setCarry(null);
+      props.onMove(carry.id, carry.to);
+      // The same game stays in the middle, wherever it now sits.
+      setSelected(
+        moveEntry(library, carry.id, carry.to).findIndex(
+          (entry) => entry.id === current.id,
+        ),
+      );
+    } else if (pressed && scrub === null && pressed.index >= 0) {
+      // A click, or a game picked up and put back: go to it.
+      setCarry(null);
+      setSelected(pressed.index);
+    }
   }
 
   return (
@@ -222,7 +268,7 @@ export function CoverFlow(props: {
             >
               <span className="cover-art">
                 {entry.icon ? (
-                  <img src={entry.icon} alt="" />
+                  <img src={entry.icon} alt="" draggable={false} />
                 ) : (
                   <span className="tile-initial">{entry.name.charAt(0)}</span>
                 )}
@@ -232,6 +278,7 @@ export function CoverFlow(props: {
                   className="cover-image"
                   src={`cover://${entry.id}`}
                   alt=""
+                  draggable={false}
                   // No cached art: the generated face underneath stays.
                   onError={(event) => (event.currentTarget.hidden = true)}
                 />
@@ -243,7 +290,7 @@ export function CoverFlow(props: {
       {/* Mouse only: the stage already takes arrow keys, Home and End. The
           current game sits in the frame at the middle, as its case does. */}
       <div
-        className="strip"
+        className={carry ? 'strip carrying' : 'strip'}
         aria-hidden="true"
         onPointerDown={onStripDown}
         onPointerMove={onStripMove}
@@ -254,20 +301,24 @@ export function CoverFlow(props: {
           className="strip-icons"
           style={{ transform: `translateX(${-(position + 0.5) * SLOT}px)` }}
         >
-          {library.map((entry, index) => (
-            <span
-              key={entry.id}
-              data-index={index}
-              className="strip-icon"
-              title={entry.name}
-            >
-              {entry.icon ? (
-                <img src={entry.icon} alt="" draggable={false} />
-              ) : (
-                entry.name.charAt(0)
-              )}
-            </span>
-          ))}
+          {(carry ? moveEntry(library, carry.id, carry.to) : library).map(
+            (entry, index) => (
+              <span
+                key={entry.id}
+                data-index={index}
+                className={
+                  entry.id === carry?.id ? 'strip-icon carried' : 'strip-icon'
+                }
+                title={entry.name}
+              >
+                {entry.icon ? (
+                  <img src={entry.icon} alt="" draggable={false} />
+                ) : (
+                  entry.name.charAt(0)
+                )}
+              </span>
+            ),
+          )}
         </div>
       </div>
       {/* The ⋯ sits on its own line so it never moves with the name. */}

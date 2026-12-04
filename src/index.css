@@ -755,6 +755,11 @@ button.add-orb:active {
   display: none;
 }
 
+/* The space a tile being dragged will drop into. */
+.tile.dragged .tile-launch {
+  opacity: 0.35;
+}
+
 /* Selecting */
 
 /* Shift+click would otherwise select the names' text. */
@@ -944,6 +949,7 @@ button.add-orb:active {
 .stage {
   position: relative;
   overflow: hidden;
+  user-select: none;
 }
 
 .stage:focus-visible {
@@ -1126,6 +1132,18 @@ button.add-orb:active {
 .strip-icon img {
   width: 22px;
   height: 22px;
+}
+
+/* Picked up to move: lifted above its neighbors. */
+.strip-icon.carried {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 6px 10px -4px var(--shadow);
+  transform: translateY(-3px) scale(1.15);
+}
+
+.strip.carrying {
+  cursor: grabbing;
 }
 
 /* The frame stays put; the current icon is whichever slides under it. */

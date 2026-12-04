@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { idsBetween, type Entry } from './library.ts';
+import { idsBetween, moveEntry, type Entry } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
@@ -51,10 +51,15 @@ export function LibrarySection(props: {
   onRemove: (ids: string[]) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
+  onMove: (id: string, to: number) => void;
   onAdd: () => void;
 }) {
   const { library } = props;
   const [view, setView] = useView();
+  // The tile being dragged, and the order shown while it's over the others.
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Entry[] | null>(null);
+  const tiles = preview ?? library;
   // The ticked entry IDs while selecting, null otherwise.
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -155,15 +160,48 @@ export function LibrarySection(props: {
           onRename={props.onRename}
           onShowInFolder={props.onShowInFolder}
           onRemove={(entry) => props.onRemove([entry.id])}
+          onMove={props.onMove}
         />
       ) : (
         <>
-          <ul className="grid" onKeyDown={onGridKey}>
-            {library.map((entry) => (
+          <ul
+            className="grid"
+            onKeyDown={onGridKey}
+            // Both must be canceled for the grid to take the drop.
+            onDragEnter={(event) => {
+              if (dragged) event.preventDefault();
+            }}
+            onDragOver={(event) => {
+              if (dragged) event.preventDefault();
+            }}
+            onDrop={() => {
+              if (dragged) {
+                props.onMove(
+                  dragged,
+                  tiles.findIndex((entry) => entry.id === dragged),
+                );
+              }
+            }}
+          >
+            {tiles.map((entry, index) => (
               <Tile
                 key={entry.id}
                 entry={entry}
                 ticked={selection ? selection.has(entry.id) : null}
+                dragged={entry.id === dragged}
+                onDragStart={() => setDragged(entry.id)}
+                // The others make room as it passes over them.
+                onDragEnter={() => {
+                  if (dragged && dragged !== entry.id) {
+                    setPreview(moveEntry(tiles, dragged, index));
+                  }
+                }}
+                // Dropped outside the grid, or canceled: the order goes back.
+                onDragEnd={() => {
+                  setDragged(null);
+                  setPreview(null);
+                }}
+                onNudge={(step) => props.onMove(entry.id, index + step)}
                 onClick={(event) => onTileClick(entry, event)}
                 onRename={(name) => props.onRename(entry, name)}
                 onShowInFolder={() => props.onShowInFolder(entry)}
@@ -228,10 +266,16 @@ export function LibrarySection(props: {
 /**
  * A program tile. Its actions sit behind the ⋯ button, in a bar over the tile.
  * While selecting (`ticked` isn't null) a click ticks it instead of launching.
+ * Dragging it, or Alt+Left and Alt+Right, moves it in the library.
  */
 function Tile(props: {
   entry: Entry;
   ticked: boolean | null;
+  dragged: boolean;
+  onDragStart: () => void;
+  onDragEnter: () => void;
+  onDragEnd: () => void;
+  onNudge: (step: number) => void;
   onClick: (event: MouseEvent) => void;
   onRename: (name: string) => void;
   onShowInFolder: () => void;
@@ -244,7 +288,14 @@ function Tile(props: {
 
   return (
     <li
-      className={`tile${renaming ? ' renaming' : ''}${ticked ? ' ticked' : ''}`}
+      className={`tile${renaming ? ' renaming' : ''}${ticked ? ' ticked' : ''}${props.dragged ? ' dragged' : ''}`}
+      draggable={!selecting && !renaming}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'move';
+        props.onDragStart();
+      }}
+      onDragEnter={props.onDragEnter}
+      onDragEnd={props.onDragEnd}
     >
       <button
         ref={launch}
@@ -252,6 +303,16 @@ function Tile(props: {
         title={selecting ? `Select ${entry.name}` : `Launch ${entry.name}`}
         aria-pressed={selecting ? ticked : undefined}
         onClick={props.onClick}
+        onKeyDown={(event) => {
+          const step = event.altKey
+            ? { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+            : undefined;
+          if (!step) return;
+          event.preventDefault();
+          props.onNudge(step);
+          // React may move this tile's node, which drops its focus.
+          requestAnimationFrame(() => launch.current?.focus());
+        }}
       >
         {selecting && (
           <span className="tile-check" aria-hidden="true">
@@ -260,7 +321,7 @@ function Tile(props: {
         )}
         <span className="tile-art">
           {entry.icon ? (
-            <img src={entry.icon} alt="" />
+            <img src={entry.icon} alt="" draggable={false} />
           ) : (
             <span className="tile-initial" aria-hidden="true">
               {entry.name.charAt(0)}
