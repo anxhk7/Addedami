@@ -138,3 +138,16 @@ export function cleanName(name: unknown): string | null {
   // Array.from counts characters, so the cap never splits an emoji in half.
   return Array.from(tidy).slice(0, MAX_NAME).join('').trimEnd() || null;
 }
+
+/**
+ * The IDs from one entry to another, both included, in library order, for a
+ * Shift+click range. If the first entry is gone, just the second.
+ */
+export function idsBetween(library: Entry[], from: string, to: string) {
+  const start = library.findIndex((entry) => entry.id === from);
+  const end = library.findIndex((entry) => entry.id === to);
+  if (start < 0 || end < 0) return [to];
+  return library
+    .slice(Math.min(start, end), Math.max(start, end) + 1)
+    .map((entry) => entry.id);
+}

@@ -104,8 +104,8 @@ function App() {
     setErrors(error ? [error] : []);
   }
 
-  async function remove(entry: Entry) {
-    setLibrary(await api.remove(entry.id));
+  async function remove(ids: string[]) {
+    setLibrary(await api.remove(ids));
   }
 
   async function rename(entry: Entry, name: string) {

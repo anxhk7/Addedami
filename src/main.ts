@@ -446,8 +446,10 @@ function registerIpc() {
       return { library, added: 0, errors: ["That drop couldn't be read."] };
     return addFromPaths(paths.slice(0, 200));
   });
-  ipcMain.handle('library:remove', async (_event, id: unknown) => {
-    library = library.filter((item) => item.id !== id);
+  ipcMain.handle('library:remove', async (_event, ids: unknown) => {
+    if (!Array.isArray(ids)) return library;
+    const gone = new Set(ids);
+    library = library.filter((item) => !gone.has(item.id));
     await saveLibrary();
     return library;
   });
