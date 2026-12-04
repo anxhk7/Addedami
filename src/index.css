@@ -593,7 +593,9 @@ button.add-orb:active {
 }
 
 .cover-more {
+  anchor-name: --cover-more;
   display: grid;
+  margin-top: 6px;
   place-items: center;
   width: 30px;
   height: 30px;
@@ -664,14 +666,24 @@ button.add-orb:active {
   min-height: calc(anchor-size(height) - 14px);
 }
 
+/* Beside its ⋯, so the name and count above stay readable. */
 .cover-actions {
-  position-anchor: --caption;
-  position-area: top;
-  margin-bottom: 6px;
+  position-anchor: --cover-more;
+  position-area: right;
+  position-try-fallbacks: flip-inline;
+  margin: 0 8px;
 }
 
+/* One row, the bar's height, so it never covers the name or leaves the panel. */
 .cover-actions.confirming {
-  width: 190px;
+  flex-direction: row;
+  align-items: center;
+  padding: 4px 4px 4px 12px;
+}
+
+.cover-actions.confirming p {
+  margin: 0 4px 0 0;
+  white-space: nowrap;
 }
 
 .entry-actions p {
@@ -948,16 +960,9 @@ button.add-orb:active {
   align-items: center;
   gap: 2px;
   padding: 4px 30px 0;
-  anchor-name: --caption;
 }
 
-.cover-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.cover-title strong,
+.cover-caption strong,
 .cover-rename {
   font-size: 1.1rem;
   font-weight: 600;
@@ -966,6 +971,8 @@ button.add-orb:active {
 /* Renames in place, the same size as the title it replaces. */
 .cover-rename {
   width: min(22rem, 60vw);
+  /* The border and padding would add height; this keeps the row still. */
+  margin-block: -3px;
   padding: 2px 8px;
   border: 1px solid oklch(from var(--accent) 0.72 min(c, 0.08) h);
   border-radius: var(--radius-inner);

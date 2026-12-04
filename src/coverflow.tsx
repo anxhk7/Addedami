@@ -184,35 +184,34 @@ export function CoverFlow(props: {
           );
         })}
       </div>
+      {/* The ⋯ sits on its own line so it never moves with the name. */}
       <div className="cover-caption">
-        <div className="cover-title">
-          {renaming ? (
-            <RenameField
-              key={`rename-${current.id}`}
-              entry={current}
-              className="cover-rename"
-              returnFocus={() => stage.current?.focus()}
-              onRename={(name) => props.onRename(current, name)}
-              onClose={() => setRenaming(false)}
-            />
-          ) : (
-            <strong aria-live="polite">{current.name}</strong>
-          )}
-          <EntryActions
-            key={`actions-${current.id}`}
+        {renaming ? (
+          <RenameField
+            key={`rename-${current.id}`}
             entry={current}
-            placement="cover"
-            onRename={() => {
-              stopHover();
-              setRenaming(true);
-            }}
-            onShowInFolder={() => props.onShowInFolder(current)}
-            onRemove={() => props.onRemove(current)}
+            className="cover-rename"
+            returnFocus={() => stage.current?.focus()}
+            onRename={(name) => props.onRename(current, name)}
+            onClose={() => setRenaming(false)}
           />
-        </div>
+        ) : (
+          <strong aria-live="polite">{current.name}</strong>
+        )}
         <span>
           {target + 1} of {library.length}
         </span>
+        <EntryActions
+          key={`actions-${current.id}`}
+          entry={current}
+          placement="cover"
+          onRename={() => {
+            stopHover();
+            setRenaming(true);
+          }}
+          onShowInFolder={() => props.onShowInFolder(current)}
+          onRemove={() => props.onRemove(current)}
+        />
       </div>
     </div>
   );
