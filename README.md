@@ -15,8 +15,9 @@ launch options, and its icon for you.
   program in File Explorer, or removes it from the library after asking; the
   program itself stays installed.
 - **Cover flow:** switch the Library to a row of cases on a shallow arch.
-  Arrow keys, the mouse wheel or a click move through it; Enter or a click on
-  the center case launches.
+  Hover toward either side to flow that way (faster near the edge), or use the
+  arrow keys, the mouse wheel or a click. Enter or a click on the center case
+  launches; the ⋯ beside its name renames, shows or removes it.
 - Pick an accent color in Settings; the whole interface re-tints to match.
 
 Your library is saved to `%APPDATA%\Addedami\library.json`.

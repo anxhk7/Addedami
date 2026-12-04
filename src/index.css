@@ -586,9 +586,27 @@ button.add-orb:active {
     color 150ms var(--ease);
 }
 
-.tile-more svg {
+.tile-more svg,
+.cover-more svg {
   width: 18px;
   height: 18px;
+}
+
+.cover-more {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--glass-edge);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.9);
+  color: var(--ink-muted);
+  box-shadow: 0 2px 6px -2px var(--shadow);
+}
+
+.cover-more:hover {
+  color: var(--ink);
 }
 
 .tile:hover .tile-more,
@@ -602,17 +620,13 @@ button.add-orb:active {
 }
 
 /*
- * The action bar is a popover (top layer), placed over its own tile through
- * the --tile anchor, which each .tile scopes to itself. Confirming a removal
- * grows it to cover the tile.
+ * A program's action bar, a popover in the top layer. Over a grid tile it
+ * spans the tile through the --tile anchor, which each .tile scopes to itself,
+ * and confirming a removal grows it to cover the tile. In cover flow it sits
+ * above the caption.
  */
-.tile-actions {
-  position-anchor: --tile;
+.entry-actions {
   inset: auto;
-  top: calc(anchor(top) + 7px);
-  left: calc(anchor(left) + 7px);
-  right: calc(anchor(right) + 7px);
-  width: auto;
   justify-content: space-around;
   margin: 0;
   padding: 4px;
@@ -627,30 +641,51 @@ button.add-orb:active {
 }
 
 /* Set only when open: a display value would override the popover's hiding. */
-.tile-actions:popover-open {
+.entry-actions:popover-open {
   display: flex;
 }
 
-.tile-actions.confirming {
-  min-height: calc(anchor-size(height) - 14px);
+.entry-actions.confirming {
   flex-direction: column;
   justify-content: center;
   gap: 8px;
   padding: 10px;
 }
 
-.tile-actions p {
+.tile-actions {
+  position-anchor: --tile;
+  top: calc(anchor(top) + 7px);
+  left: calc(anchor(left) + 7px);
+  right: calc(anchor(right) + 7px);
+  width: auto;
+}
+
+.tile-actions.confirming {
+  min-height: calc(anchor-size(height) - 14px);
+}
+
+.cover-actions {
+  position-anchor: --caption;
+  position-area: top;
+  margin-bottom: 6px;
+}
+
+.cover-actions.confirming {
+  width: 190px;
+}
+
+.entry-actions p {
   margin: 0 0 2px;
   font-size: 0.9rem;
   line-height: 1.35;
   text-align: center;
 }
 
-.tile-actions .button {
+.entry-actions .button {
   padding: 6px 12px;
 }
 
-.tile-action {
+.entry-action {
   display: grid;
   place-items: center;
   width: 36px;
@@ -661,21 +696,21 @@ button.add-orb:active {
   background: none;
 }
 
-.tile-action svg {
+.entry-action svg {
   width: 20px;
   height: 20px;
 }
 
-.tile-action:hover,
-.tile-action:focus-visible {
+.entry-action:hover,
+.entry-action:focus-visible {
   background: oklch(from var(--accent) 0.9 min(c, 0.07) h);
 }
 
-.tile-action:focus-visible {
+.entry-action:focus-visible {
   outline-offset: -2px;
 }
 
-.tile-action.danger {
+.entry-action.danger {
   color: var(--danger);
 }
 
@@ -791,9 +826,9 @@ button.add-orb:active {
  * Cover flow. Each cover gets --d, its signed distance from the center slot
  * (fractional mid-glide), --a = |--d| and --s, its sign. Everything else
  * follows from those: the row spreads sideways, tighter past the first
- * neighbor because turned cases look narrower, drops along a shallow arch, turns inward and
- * recedes a little. The stage reaches the blade's edges so the outermost
- * covers peek in from there.
+ * neighbor because turned cases look narrower, dips very slightly, turns
+ * inward and recedes a little. The stage reaches the blade's edges so the
+ * outermost covers peek in from there.
  */
 .coverflow {
   display: grid;
@@ -821,14 +856,13 @@ button.add-orb:active {
   top: 50%;
   left: 50%;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   width: var(--w);
   aspect-ratio: 2 / 3;
   margin: calc(var(--w) * -1.05) 0 0 calc(var(--w) / -2);
-  padding: calc(var(--w) * 0.2) calc(var(--w) * 0.08) calc(var(--w) * 0.1)
-    calc(var(--w) * 0.12);
+  /* Extra room on the left for the hinge keeps the art optically centered. */
+  padding-left: calc(var(--w) * 0.05);
   container-type: inline-size;
   border: 1px solid rgb(255 255 255 / 0.7);
   border-radius: 4px 7px 7px 4px;
@@ -861,7 +895,7 @@ button.add-orb:active {
           var(--w)
       )
     )
-    translateY(calc(var(--a) * var(--a) * var(--w) * 0.04))
+    translateY(calc(var(--a) * var(--a) * var(--w) * 0.008))
     translateZ(calc(min(var(--a), 3) * var(--w) * -0.2))
     rotateY(calc(clamp(-1.4, var(--d), 1.4) * 26deg))
     scale(calc(1 - min(var(--a), 3) * 0.02));
@@ -908,30 +942,42 @@ button.add-orb:active {
   font-size: 26cqi;
 }
 
-.cover-name {
-  display: -webkit-box;
-  max-width: 100%;
-  overflow: hidden;
-  font-size: max(9cqi, 0.7rem);
-  font-weight: 600;
-  line-height: 1.2;
-  text-align: center;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
 .cover-caption {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  margin: 0;
   padding: 4px 30px 0;
+  anchor-name: --caption;
 }
 
-.cover-caption strong {
+.cover-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cover-title strong,
+.cover-rename {
   font-size: 1.1rem;
   font-weight: 600;
+}
+
+/* Renames in place, the same size as the title it replaces. */
+.cover-rename {
+  width: min(22rem, 60vw);
+  padding: 2px 8px;
+  border: 1px solid oklch(from var(--accent) 0.72 min(c, 0.08) h);
+  border-radius: var(--radius-inner);
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: center;
+}
+
+/* Hover flow would change the program being renamed. */
+.coverflow.renaming .stage {
+  pointer-events: none;
 }
 
 .cover-caption span {

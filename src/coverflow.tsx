@@ -4,9 +4,12 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type PointerEvent,
   type WheelEvent,
 } from 'react';
 import type { Entry } from './library.ts';
+import { EntryActions, RenameField } from './actions.tsx';
+import { hoverSpeed } from './flow.ts';
 
 /** Covers beyond this many slots from the center aren't drawn. */
 const REACH = 4.6;
@@ -49,16 +52,32 @@ function useGlide(target: number) {
 export function CoverFlow(props: {
   library: Entry[];
   onLaunch: (entry: Entry) => void;
+  onRename: (entry: Entry, name: string) => void;
+  onShowInFolder: (entry: Entry) => void;
+  onRemove: (entry: Entry) => void;
 }) {
   const { library } = props;
   const [selected, setSelected] = useState(0);
+  const [renaming, setRenaming] = useState(false);
   const target = Math.min(selected, library.length - 1);
   const position = useGlide(target);
-  const wheel = useRef(0);
   const current = library[target];
+  const stage = useRef<HTMLDivElement>(null);
+  const wheel = useRef(0);
+  const hover = useRef<{ ratio: number; frame: number } | null>(null);
+  // The hover loop outlives renders, so it reads the count from here.
+  const count = useRef(library.length);
+  useEffect(() => {
+    count.current = library.length;
+  });
 
   function move(step: number) {
-    setSelected(Math.max(0, Math.min(library.length - 1, target + step)));
+    setSelected((index) =>
+      Math.max(
+        0,
+        Math.min(count.current - 1, Math.min(index, count.current - 1) + step),
+      ),
+    );
   }
 
   function onKey(event: KeyboardEvent) {
@@ -85,9 +104,44 @@ export function CoverFlow(props: {
     move(steps);
   }
 
+  // Hovering flows the row toward the pointer's side, faster the farther out
+  // it is (see hoverSpeed). Mouse only: a touch has no hover to read.
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== 'mouse') return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const ratio = ((event.clientX - box.left) / box.width) * 2 - 1;
+    if (hover.current) {
+      hover.current.ratio = ratio;
+      return;
+    }
+    const state = { ratio, frame: 0 };
+    hover.current = state;
+    let last = performance.now();
+    let carry = 0;
+    const tick = (now: number) => {
+      carry += (hoverSpeed(state.ratio) * (now - last)) / 1000;
+      last = now;
+      const steps = Math.trunc(carry);
+      if (steps !== 0) {
+        carry -= steps;
+        move(steps);
+      }
+      state.frame = requestAnimationFrame(tick);
+    };
+    state.frame = requestAnimationFrame(tick);
+  }
+
+  function stopHover() {
+    if (hover.current) cancelAnimationFrame(hover.current.frame);
+    hover.current = null;
+  }
+
+  useEffect(() => stopHover, []);
+
   return (
-    <div className="coverflow">
+    <div className={renaming ? 'coverflow renaming' : 'coverflow'}>
       <div
+        ref={stage}
         className="stage"
         tabIndex={0}
         role="group"
@@ -95,6 +149,8 @@ export function CoverFlow(props: {
         aria-label="Library. Left and right arrows choose, Enter launches."
         onKeyDown={onKey}
         onWheel={onWheel}
+        onPointerMove={onPointerMove}
+        onPointerLeave={stopHover}
       >
         {library.map((entry, index) => {
           const offset = index - position;
@@ -124,17 +180,40 @@ export function CoverFlow(props: {
                   <span className="tile-initial">{entry.name.charAt(0)}</span>
                 )}
               </span>
-              <span className="cover-name">{entry.name}</span>
             </button>
           );
         })}
       </div>
-      <p className="cover-caption" aria-live="polite">
-        <strong>{current.name}</strong>
+      <div className="cover-caption">
+        <div className="cover-title">
+          {renaming ? (
+            <RenameField
+              key={`rename-${current.id}`}
+              entry={current}
+              className="cover-rename"
+              returnFocus={() => stage.current?.focus()}
+              onRename={(name) => props.onRename(current, name)}
+              onClose={() => setRenaming(false)}
+            />
+          ) : (
+            <strong aria-live="polite">{current.name}</strong>
+          )}
+          <EntryActions
+            key={`actions-${current.id}`}
+            entry={current}
+            placement="cover"
+            onRename={() => {
+              stopHover();
+              setRenaming(true);
+            }}
+            onShowInFolder={() => props.onShowInFolder(current)}
+            onRemove={() => props.onRemove(current)}
+          />
+        </div>
         <span>
           {target + 1} of {library.length}
         </span>
-      </p>
+      </div>
     </div>
   );
 }
