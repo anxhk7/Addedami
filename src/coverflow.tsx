@@ -185,6 +185,15 @@ export function CoverFlow(props: {
                   <span className="tile-initial">{entry.name.charAt(0)}</span>
                 )}
               </span>
+              {entry.steamAppId && (
+                <img
+                  className="cover-image"
+                  src={`cover://${entry.id}`}
+                  alt=""
+                  // No cached art: the generated face underneath stays.
+                  onError={(event) => (event.currentTarget.hidden = true)}
+                />
+              )}
             </button>
           );
         })}
