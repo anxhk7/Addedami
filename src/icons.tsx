@@ -71,3 +71,11 @@ export const RemoveIcon = () => (
     <path d="M5 7h14M10 7V5h4v2M7 7l.8 11.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7M10.5 11v5M13.5 11v5" />
   </Icon>
 );
+
+/** A cover facing front between two turned inward. */
+export const CoverFlowIcon = () => (
+  <Icon>
+    <rect x="9" y="5" width="6" height="12" rx="1" />
+    <path d="M6.5 7.5 3 9v8l3.5 1.5M17.5 7.5 21 9v8l-3.5 1.5" />
+  </Icon>
+);
