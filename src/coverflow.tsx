@@ -185,7 +185,7 @@ export function CoverFlow(props: {
                   <span className="tile-initial">{entry.name.charAt(0)}</span>
                 )}
               </span>
-              {entry.steamAppId && (
+              {(entry.steamAppId || entry.emulator) && (
                 <img
                   className="cover-image"
                   src={`cover://${entry.id}`}
