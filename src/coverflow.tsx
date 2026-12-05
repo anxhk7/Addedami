@@ -9,7 +9,13 @@ import {
 } from 'react';
 import { moveEntry, type Entry } from './library.ts';
 import { EntryActions, RenameField } from './actions.tsx';
-import { coverLayout, FIRST_GAP, GAP, REFLECTION } from './coverflow-layout.ts';
+import {
+  coverLayout,
+  FIRST_GAP,
+  GAP,
+  MAX_STAGE,
+  REFLECTION,
+} from './coverflow-layout.ts';
 import { CheckIcon, EntryIcon, PlayIcon } from './icons.tsx';
 import type { Launching } from './sections.tsx';
 
@@ -238,7 +244,10 @@ export function CoverFlow(props: {
   }
 
   return (
-    <div className={renaming ? 'coverflow renaming' : 'coverflow'}>
+    <div
+      className={renaming ? 'coverflow renaming' : 'coverflow'}
+      style={{ '--stage-max': `${MAX_STAGE}px` } as CSSProperties}
+    >
       <div
         ref={stage}
         className="stage"
