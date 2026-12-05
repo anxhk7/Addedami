@@ -42,6 +42,7 @@ import {
   wiiTitleFolder,
   type Icon,
 } from './saveicons.ts';
+import { parseSettings, withSetting, type Settings } from './settings.ts';
 import { findSteamCover, steamPathFromReg } from './steam.ts';
 import {
   chooseEmulators,
@@ -130,6 +131,32 @@ async function saveEmulators() {
   const file = emulatorsFile();
   await fs.writeFile(`${file}.tmp`, JSON.stringify(emulatorPaths, null, 2));
   await fs.rename(`${file}.tmp`, file);
+}
+
+// Null until settings.json exists; the page then brings over what it kept in
+// localStorage, where settings lived before.
+let settings: Settings | null = null;
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+
+async function loadSettings() {
+  try {
+    settings = parseSettings(await fs.readFile(settingsFile(), 'utf8'));
+  } catch {
+    // Missing or unreadable: the page starts from localStorage or defaults.
+  }
+}
+
+let savingSettings = Promise.resolve();
+function saveSettings() {
+  const json = JSON.stringify(settings, null, 2);
+  const file = settingsFile();
+  savingSettings = savingSettings
+    .catch(() => {})
+    .then(async () => {
+      await fs.writeFile(`${file}.tmp`, json);
+      await fs.rename(`${file}.tmp`, file);
+    });
+  return savingSettings;
 }
 
 /**
@@ -626,6 +653,13 @@ async function downloadGameTdbCover(gameId: string): Promise<string | null> {
 }
 
 function registerIpc() {
+  ipcMain.handle('settings:get', () => settings);
+  ipcMain.handle('settings:set', (_event, key: unknown, value: unknown) => {
+    const changed = withSetting(settings, key, value);
+    if (!changed) return;
+    settings = changed;
+    return saveSettings();
+  });
   ipcMain.handle('library:list', () => library);
   // Steam games come as the .url shortcuts Steam puts on the desktop.
   ipcMain.handle('library:add-programs', (event, source: unknown) =>
@@ -844,6 +878,7 @@ app
     );
     await loadLibrary();
     await loadEmulators();
+    await loadSettings();
     registerIpc();
     protocol.handle('cover', serveCover);
     createWindow();

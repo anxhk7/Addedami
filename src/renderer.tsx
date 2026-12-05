@@ -34,6 +34,7 @@ import {
 } from './pages.ts';
 import { PageIconView, PageMoveContext } from './pages-ui.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
+import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
 import './index.css';
 
 const api = window.addedami;
@@ -51,19 +52,14 @@ type Tab = { id: string; title: string; icon: ReactNode; page?: Page };
 const STARTED_FOR = 1500;
 
 function usePages() {
-  const [pages, setPages] = useState(() =>
-    parsePages(localStorage.getItem(PAGES_KEY)),
-  );
-  useEffect(
-    () => localStorage.setItem(PAGES_KEY, JSON.stringify(pages)),
-    [pages],
-  );
+  const [pages, setPages] = useState(() => parsePages(getSetting(PAGES_KEY)));
+  useEffect(() => setSetting(PAGES_KEY, JSON.stringify(pages)), [pages]);
   return [pages, setPages] as const;
 }
 
 function useAccent() {
   const [accent, setAccent] = useState(() => {
-    const saved = localStorage.getItem(ACCENT_KEY);
+    const saved = getSetting(ACCENT_KEY);
     return isHexColor(saved) ? saved : DEFAULT_ACCENT;
   });
   // Layout effect so a saved accent is applied before the first paint.
@@ -74,16 +70,14 @@ function useAccent() {
     const { surface, text } = accentSurface(accent);
     root.setProperty('--accent-surface', surface);
     root.setProperty('--on-accent-surface', text);
-    localStorage.setItem(ACCENT_KEY, accent);
+    setSetting(ACCENT_KEY, accent);
   }, [accent]);
   return [accent, setAccent] as const;
 }
 
 function App() {
   const [library, setLibrary] = useState<Entry[]>([]);
-  const [active, setActive] = useState(
-    () => localStorage.getItem(OPEN_KEY) ?? 'library',
-  );
+  const [active, setActive] = useState(() => getSetting(OPEN_KEY) ?? 'library');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [launching, setLaunching] = useState<Launching | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -108,7 +102,7 @@ function App() {
   // The next start opens the last library page; Settings is never where a
   // launcher should open.
   useEffect(() => {
-    if (activeId !== 'settings') localStorage.setItem(OPEN_KEY, activeId);
+    if (activeId !== 'settings') setSetting(OPEN_KEY, activeId);
   }, [activeId]);
 
   // Drops arrive through a listener set up once; it reads the latest state.
@@ -524,8 +518,12 @@ function Aurora() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// Settings come first so the first render already has them. If they can't
+// be loaded, the app still opens with the defaults.
+loadSettings().finally(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );
