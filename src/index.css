@@ -1225,6 +1225,27 @@ button.add-orb:active {
   font-weight: 600;
 }
 
+/* The panel's width, not the window's, decides: the blades take some of it. */
+.panel:has(> .settings-columns) {
+  container-type: inline-size;
+}
+
+.settings-columns {
+  display: grid;
+  gap: 32px 56px;
+  align-items: start;
+}
+
+.settings-column {
+  min-width: 0;
+}
+
+@container (min-width: 1100px) {
+  .settings-columns {
+    /* Wide enough for the seven accent swatches on one row. */
+    grid-template-columns: minmax(580px, 1fr) minmax(0, 1.35fr);
+  }
+}
 .setting + .setting {
   margin-top: 32px;
 }
