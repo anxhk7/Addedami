@@ -84,6 +84,56 @@ export function pageOf(entry: Entry, pages: Pages): string {
 }
 
 /**
+ * What a page holds, from where Settings sends games and programs: the page
+ * games go to holds games, the one programs go to holds apps, and any other
+ * page, or the whole library (`null`), holds both.
+ */
+export type PageKind = 'games' | 'apps' | 'items';
+
+export function pageKind(pages: Pages, id: string | null): PageKind {
+  if (id !== null && id === pages.games && id !== pages.apps) return 'games';
+  if (id !== null && id === pages.apps && id !== pages.games) return 'apps';
+  return 'items';
+}
+
+const NOUNS: Record<PageKind, [string, string]> = {
+  games: ['game', 'games'],
+  apps: ['app', 'apps'],
+  items: ['item', 'items'],
+};
+
+/** "1 game", "27 games". */
+export const countOf = (count: number, kind: PageKind) =>
+  `${count} ${NOUNS[kind][count === 1 ? 0 : 1]}`;
+
+/** "Add game", "Add app", "Add item". */
+export const addLabel = (kind: PageKind) => `Add ${NOUNS[kind][0]}`;
+
+/**
+ * The line reporting an add: "8 games added · 2 already in your library",
+ * naming the pages they went to when that isn't the page shown. Null when
+ * nothing was added or skipped.
+ */
+export function addedSummary(
+  added: number,
+  skipped: number,
+  kind: PageKind,
+  elsewhere: string[] = [],
+): string | null {
+  const parts: string[] = [];
+  if (added > 0) {
+    const to = elsewhere.length > 0 ? ` to ${elsewhere.join(' and ')}` : '';
+    parts.push(`${countOf(added, kind)} added${to}`);
+  }
+  if (skipped > 0) {
+    parts.push(
+      `${added > 0 ? skipped : countOf(skipped, kind)} already in your library`,
+    );
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/**
  * The pages without one; what went to it goes to the first page left. The
  * last page can't be removed.
  */

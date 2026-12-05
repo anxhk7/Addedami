@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coverLayout, FIRST_GAP, GAP } from './coverflow-layout.ts';
+import { coverLayout, FIRST_GAP, GAP, REFLECTION } from './coverflow-layout.ts';
 
 test('cases are sized by height, within limits', () => {
-  assert.equal(coverLayout(1000, 500).caseWidth, 220);
-  assert.equal(coverLayout(1000, 100).caseWidth, 80);
+  const { caseWidth } = coverLayout(1000, 400);
+  assert.ok(caseWidth * (1.5 + REFLECTION) < 400, 'case and reflection fit');
+  assert.ok(caseWidth * (1.5 + REFLECTION) > 380, 'with little to spare');
+  assert.equal(coverLayout(1000, 50).caseWidth, 60);
   assert.equal(coverLayout(1000, 2000).caseWidth, 300);
   assert.equal(
     coverLayout(800, 500).caseWidth,

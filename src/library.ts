@@ -22,7 +22,22 @@ export type Entry = {
 /** Page IDs: short, and safe inside an element ID. */
 export const PAGE_ID = /^[\w-]{1,64}$/;
 
-export type AddResult = { library: Entry[]; added: number; errors: string[] };
+/** `skipped` counts files that were already in the library. */
+export type AddResult = {
+  library: Entry[];
+  added: number;
+  skipped: number;
+  errors: string[];
+};
+
+/**
+ * Why a launch failed. `locate` says which file went missing, so the page can
+ * offer to find it: the game file, the emulator, or the program itself.
+ */
+export type LaunchProblem = {
+  message: string;
+  locate?: 'game' | 'emulator' | 'program';
+};
 
 /** The fields of Electron's ShortcutDetails that Addedami uses. */
 export type Shortcut = { target: string; args?: string; cwd?: string };
@@ -132,6 +147,23 @@ function isEntry(value: unknown): value is Entry {
     (!('emulator' in value) || isEmulatorKind(value.emulator)) &&
     (!('page' in value) ||
       (typeof value.page === 'string' && PAGE_ID.test(value.page)))
+  );
+}
+
+/**
+ * Whether the library already launches the same thing: the same Steam game,
+ * or the same file (Windows paths ignore case) with the same arguments.
+ */
+export function isInLibrary(
+  library: Entry[],
+  entry: Pick<Entry, 'target' | 'args' | 'steamAppId'>,
+): boolean {
+  return library.some((item) =>
+    entry.steamAppId
+      ? item.steamAppId === entry.steamAppId
+      : !item.steamAppId &&
+        item.target.toLowerCase() === entry.target.toLowerCase() &&
+        item.args === entry.args,
   );
 }
 

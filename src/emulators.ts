@@ -159,6 +159,17 @@ export function plays(kind: EmulatorKind, file: string): boolean {
   return systemsOf(kind).some((id) => takes(id, file));
 }
 
+/** The file extensions of the emulator's games, without dots, for a picker. */
+export function gameExtensions(kind: EmulatorKind): string[] {
+  const all = systemsOf(kind).flatMap((id) => {
+    const system: System = SYSTEMS[id];
+    return system.fileName
+      ? [path.win32.extname(system.fileName)]
+      : system.extensions;
+  });
+  return [...new Set(all)].map((extension) => extension.slice(1));
+}
+
 /** The arguments that start a game in the emulator. */
 export function launchArgs(kind: EmulatorKind, game: string): string[] {
   const emulator: Emulator = EMULATORS[kind];

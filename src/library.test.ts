@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   cleanName,
   idsBetween,
+  isInLibrary,
   MAX_NAME,
   moveEntry,
   newEntry,
@@ -196,4 +197,33 @@ test('moving an entry shifts the ones between, and stays in range', () => {
   assert.deepEqual(ids(moveEntry(library, 'b', 99)), ['a', 'c', 'd', 'b']);
   assert.deepEqual(ids(moveEntry(library, 'c', -5)), ['c', 'a', 'b', 'd']);
   assert.equal(moveEntry(library, 'gone', 1), library);
+});
+
+test('the same file, arguments or Steam game is already in the library', () => {
+  const library = [
+    {
+      ...newGameEntry('g', 'D:\\Games\\Sonic Heroes.iso', 'dolphin'),
+      icon: '',
+    },
+    {
+      ...newEntry('p', 'C:\\Tools\\app.lnk', {
+        target: 'C:\\Tools\\app.exe',
+        args: '--safe',
+      }),
+      icon: '',
+    },
+    {
+      ...newSteamEntry('s', 'x.url', 'URL=steam://rungameid/220').entry,
+      icon: '',
+    },
+  ];
+  const has = (target: string, args = '', steamAppId?: string) =>
+    isInLibrary(library, { target, args, steamAppId });
+  assert.ok(has('d:\\games\\SONIC HEROES.iso'));
+  assert.ok(has('C:\\Tools\\app.exe', '--safe'));
+  assert.ok(!has('C:\\Tools\\app.exe'));
+  assert.ok(has('', '', '220'));
+  assert.ok(!has('', '', '221'));
+  // A Steam game's empty target never matches a program's.
+  assert.ok(!has(''));
 });

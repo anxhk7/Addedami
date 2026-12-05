@@ -7,6 +7,7 @@ import {
   chooseEmulators,
   emulatorsFor,
   findGames,
+  gameExtensions,
   gameName,
   isEmulatorKind,
   launchArgs,
@@ -95,6 +96,15 @@ test('a shared extension goes to the console the disc is for', () => {
   assert.deepEqual(chooseEmulators('game.iso', iso, 'ps2', 'dolphin', none), [
     'pcsx2',
   ]);
+});
+
+test('a picker offers every extension the emulator plays, once', () => {
+  const dolphin = gameExtensions('dolphin');
+  for (const extension of ['iso', 'gcm', 'rvz', 'wbfs', 'wad']) {
+    assert.ok(dolphin.includes(extension), extension);
+  }
+  assert.equal(dolphin.filter((extension) => extension === 'iso').length, 1);
+  assert.deepEqual(gameExtensions('rpcs3'), ['bin']);
 });
 
 test('game names drop the dump tags', () => {

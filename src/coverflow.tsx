@@ -9,8 +9,10 @@ import {
 } from 'react';
 import { moveEntry, type Entry } from './library.ts';
 import { EntryActions, RenameField } from './actions.tsx';
-import { coverLayout, FIRST_GAP, GAP } from './coverflow-layout.ts';
-import { EntryIcon } from './icons.tsx';
+import { coverLayout, FIRST_GAP, GAP, REFLECTION } from './coverflow-layout.ts';
+import { CheckIcon, EntryIcon, PlayIcon } from './icons.tsx';
+import type { Launching } from './sections.tsx';
+
 /** How long the pointer rests on a case before it slides to the center. */
 const DWELL = 120;
 /** Glide time constant in ms: quick, never floaty. */
@@ -54,7 +56,12 @@ function useGlide(target: number) {
 }
 
 export function CoverFlow(props: {
+  /** The page's name, for the carousel's label. */
+  label: string;
   library: Entry[];
+  launching: Launching | null;
+  /** The Play button's word for an entry: Play, or Open for a program. */
+  verb: (entry: Entry) => string;
   onLaunch: (entry: Entry) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
@@ -82,6 +89,12 @@ export function CoverFlow(props: {
   const target = Math.min(selected, library.length - 1);
   const position = useGlide(scrub ?? target);
   const current = library[target];
+  const state =
+    props.launching?.id === current.id
+      ? props.launching.started
+        ? 'started'
+        : 'starting'
+      : null;
   const stage = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => coverLayout(0, 0));
   const wheel = useRef(0);
@@ -119,7 +132,8 @@ export function CoverFlow(props: {
       move(steps[event.key]);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      props.onLaunch(current);
+      // A held Enter repeats; only the press launches.
+      if (!event.repeat) props.onLaunch(current);
     }
   }
 
@@ -231,7 +245,7 @@ export function CoverFlow(props: {
         tabIndex={0}
         role="group"
         aria-roledescription="carousel"
-        aria-label="Library. Left and right arrows choose, Enter launches."
+        aria-label={`${props.label}. Left and right arrows choose, Enter starts the one in the middle.`}
         onKeyDown={onKey}
         onWheel={onWheel}
         onPointerMove={onPointerMove}
@@ -242,6 +256,7 @@ export function CoverFlow(props: {
             perspective: `${layout.perspective}px`,
             '--first-gap': FIRST_GAP,
             '--gap': GAP,
+            '--reflection': REFLECTION,
           } as CSSProperties
         }
       >
@@ -288,41 +303,8 @@ export function CoverFlow(props: {
           );
         })}
       </div>
-      {/* Mouse only: the stage already takes arrow keys, Home and End. The
-          current game sits in the frame at the middle, as its case does. */}
-      <div
-        className={carry ? 'strip carrying' : 'strip'}
-        aria-hidden="true"
-        onPointerDown={onStripDown}
-        onPointerMove={onStripMove}
-        onLostPointerCapture={onStripUp}
-        onWheel={onWheel}
-      >
-        <div
-          className="strip-icons"
-          style={{ transform: `translateX(${-(position + 0.5) * SLOT}px)` }}
-        >
-          {(carry ? moveEntry(library, carry.id, carry.to) : library).map(
-            (entry, index) => (
-              <span
-                key={entry.id}
-                data-index={index}
-                className={
-                  entry.id === carry?.id ? 'strip-icon carried' : 'strip-icon'
-                }
-                title={entry.name}
-              >
-                {entry.icon ? (
-                  <EntryIcon entry={entry} />
-                ) : (
-                  entry.name.charAt(0)
-                )}
-              </span>
-            ),
-          )}
-        </div>
-      </div>
-      {/* The ⋯ sits on its own line so it never moves with the name. */}
+      {/* The name, Play and ⋯ sit right under the center case, as one unit.
+          The ⋯ is beside Play, so neither moves with the length of the name. */}
       <div className="cover-caption">
         {renaming ? (
           <RenameField
@@ -334,22 +316,74 @@ export function CoverFlow(props: {
             onClose={() => setRenaming(false)}
           />
         ) : (
-          <strong aria-live="polite">{current.name}</strong>
+          <strong className="cover-title" aria-live="polite">
+            {current.name}
+          </strong>
         )}
-        <span>
+        <div className="cover-play">
+          <button
+            className="button glossy-text play"
+            aria-disabled={state !== null}
+            onClick={() => props.onLaunch(current)}
+          >
+            {state === 'started' ? <CheckIcon /> : <PlayIcon />}
+            {state === 'starting'
+              ? 'Starting…'
+              : state === 'started'
+                ? 'Started'
+                : props.verb(current)}
+          </button>
+          <EntryActions
+            key={`actions-${current.id}`}
+            entry={current}
+            placement="cover"
+            onRename={() => {
+              stopHover();
+              setRenaming(true);
+            }}
+            onShowInFolder={() => props.onShowInFolder(current)}
+            onRemove={() => props.onRemove(current)}
+          />
+        </div>
+      </div>
+      {/* Mouse only: the stage already takes arrow keys, Home and End. The
+          current game sits in the frame at the middle, as its case does. */}
+      <div className="cover-foot">
+        <div
+          className={carry ? 'strip carrying' : 'strip'}
+          aria-hidden="true"
+          onPointerDown={onStripDown}
+          onPointerMove={onStripMove}
+          onLostPointerCapture={onStripUp}
+          onWheel={onWheel}
+        >
+          <div
+            className="strip-icons"
+            style={{ transform: `translateX(${-(position + 0.5) * SLOT}px)` }}
+          >
+            {(carry ? moveEntry(library, carry.id, carry.to) : library).map(
+              (entry, index) => (
+                <span
+                  key={entry.id}
+                  data-index={index}
+                  className={
+                    entry.id === carry?.id ? 'strip-icon carried' : 'strip-icon'
+                  }
+                  title={entry.name}
+                >
+                  {entry.icon ? (
+                    <EntryIcon entry={entry} />
+                  ) : (
+                    entry.name.charAt(0)
+                  )}
+                </span>
+              ),
+            )}
+          </div>
+        </div>
+        <span className="cover-position">
           {target + 1} of {library.length}
         </span>
-        <EntryActions
-          key={`actions-${current.id}`}
-          entry={current}
-          placement="cover"
-          onRename={() => {
-            stopHover();
-            setRenaming(true);
-          }}
-          onShowInFolder={() => props.onShowInFolder(current)}
-          onRemove={() => props.onRemove(current)}
-        />
       </div>
     </div>
   );

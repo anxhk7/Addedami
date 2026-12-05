@@ -2,16 +2,24 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type Ref,
 } from 'react';
 import { idsBetween, moveEntry, type Entry } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
+import {
+  AddEmulatedGame,
+  ConsoleGrid,
+  SystemLogos,
+  systemNames,
+} from './emulators-ui.tsx';
 import {
   AlertIcon,
   CheckIcon,
@@ -21,8 +29,13 @@ import {
   LibraryIcon,
   PlusIcon,
 } from './icons.tsx';
-import { LOGOS } from './logos.ts';
-import type { Pages } from './pages.ts';
+import {
+  addLabel,
+  countOf,
+  isGame,
+  type PageKind,
+  type Pages,
+} from './pages.ts';
 import { PageMoveContext, PagesSettings } from './pages-ui.tsx';
 
 /** The whole library's view; each page keeps its own under its ID. */
@@ -41,38 +54,210 @@ function useView(key: string) {
   return [view, setView] as const;
 }
 
-function Notice({ messages }: { messages: string[] }) {
-  if (messages.length === 0) return null;
+/** A result or a problem to show on a page, with ways to act on it. */
+export type Notice = {
+  /** The tab or Settings it was raised on; it shows only there. */
+  at: string;
+  tone: 'info' | 'error';
+  messages: string[];
+  actions?: { label: string; run: () => void }[];
+};
+
+/** The entry being started, and whether it has started yet. */
+export type Launching = { id: string; started: boolean };
+
+function NoticeView(props: { notice: Notice | null; onDismiss: () => void }) {
+  const { notice } = props;
+  if (!notice) return null;
+  const error = notice.tone === 'error';
   return (
-    <div className="notice" role="alert">
+    <div
+      className={error ? 'notice' : 'notice info'}
+      role={error ? 'alert' : 'status'}
+    >
       <span className="notice-orb">
-        <AlertIcon />
+        {error ? <AlertIcon /> : <CheckIcon />}
       </span>
       <div>
-        {messages.map((message, i) => (
+        {notice.messages.map((message, i) => (
           <p key={i}>{message}</p>
         ))}
+        {notice.actions && (
+          <div className="notice-actions">
+            {notice.actions.map((action, i) => (
+              <button
+                key={action.label}
+                className={i === 0 ? 'button glossy-text' : 'button plain'}
+                onClick={action.run}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+      <button
+        className="picker-icon"
+        aria-label="Dismiss"
+        title="Dismiss"
+        onClick={props.onDismiss}
+      >
+        <CloseIcon />
+      </button>
     </div>
+  );
+}
+
+/** Where something is added from, as the Add menu offers it. */
+type Source = 'emulated' | 'steam' | 'programs';
+
+const SOURCES: Record<
+  Exclude<PageKind, 'apps'>,
+  { source: Source; title: string; detail: string }[]
+> = {
+  games: [
+    {
+      source: 'emulated',
+      title: 'Emulated game',
+      detail: 'A disc or cartridge, played in an emulator',
+    },
+    {
+      source: 'steam',
+      title: 'Steam game',
+      detail: 'Its shortcut from your desktop',
+    },
+    {
+      source: 'programs',
+      title: 'PC game',
+      detail: 'Its .exe or a shortcut to it',
+    },
+  ],
+  items: [
+    {
+      source: 'programs',
+      title: 'App or program',
+      detail: 'Its .exe or a shortcut to it',
+    },
+    {
+      source: 'emulated',
+      title: 'Emulated game',
+      detail: 'A disc or cartridge, played in an emulator',
+    },
+    {
+      source: 'steam',
+      title: 'Steam game',
+      detail: 'Its shortcut from your desktop',
+    },
+  ],
+};
+
+/**
+ * The page's Add button. On Apps it picks programs at once; elsewhere it
+ * drops down the kinds of thing that can be added.
+ */
+function AddButton(props: {
+  kind: PageKind;
+  ref: Ref<HTMLButtonElement>;
+  onPick: (source: Source) => void;
+}) {
+  const id = `add-menu-${useId()}`;
+  const menu = useRef<HTMLDivElement>(null);
+  const label = addLabel(props.kind);
+  if (props.kind === 'apps') {
+    return (
+      <button
+        ref={props.ref}
+        className="button plain add-button"
+        onClick={() => props.onPick('programs')}
+      >
+        <PlusIcon />
+        {label}
+      </button>
+    );
+  }
+  return (
+    <span className="add-anchor">
+      <button
+        ref={props.ref}
+        className="button plain add-button"
+        popoverTarget={id}
+        aria-haspopup="menu"
+      >
+        <PlusIcon />
+        {label}
+      </button>
+      <div
+        id={id}
+        ref={menu}
+        popover="auto"
+        className="add-menu"
+        role="menu"
+        aria-label={label}
+        onToggle={(event) => {
+          if (event.newState === 'open') {
+            event.currentTarget.querySelector('button')?.focus();
+          }
+        }}
+        onKeyDown={(event) => {
+          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+          if (!step) return;
+          event.preventDefault();
+          const items = Array.from(
+            event.currentTarget.querySelectorAll('button'),
+          );
+          const at = items.indexOf(document.activeElement as HTMLButtonElement);
+          items[(at + step + items.length) % items.length].focus();
+        }}
+      >
+        {SOURCES[props.kind].map((item) => (
+          <button
+            key={item.source}
+            className="add-menu-item"
+            role="menuitem"
+            onClick={() => {
+              menu.current?.hidePopover();
+              props.onPick(item.source);
+            }}
+          >
+            <strong>{item.title}</strong>
+            <span>{item.detail}</span>
+          </button>
+        ))}
+      </div>
+    </span>
   );
 }
 
 export function LibrarySection(props: {
   title: string;
+  kind: PageKind;
   viewKey: string;
   /** The page shown, or null for the whole library. */
   pageId: string | null;
   library: Entry[];
-  errors: string[];
+  notice: Notice | null;
+  onDismissNotice: () => void;
+  launching: Launching | null;
   onLaunch: (entry: Entry) => void;
   onRemove: (ids: string[]) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
   onMove: (id: string, to: number) => void;
-  onAdd: () => void;
+  onAdd: (source: 'programs' | 'steam') => void;
+  emulators: EmulatorInfo[];
+  onChooseEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
+  onAddEmulated: (
+    how: 'file' | 'folder',
+    kind: EmulatorKind,
+  ) => Promise<boolean>;
 }) {
-  const { library, pageId } = props;
+  const { library, pageId, kind } = props;
   const [view, setView] = useView(props.viewKey);
+  const [addingGame, setAddingGame] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  // Games are played; anything else, or a program on a mixed page, is opened.
+  const verb = (entry: Entry) =>
+    kind === 'games' || (kind === 'items' && isGame(entry)) ? 'Play' : 'Open';
   const pageMove = useContext(PageMoveContext);
   // The tile being dragged, and the order shown while it's over the others.
   const [dragged, setDragged] = useState<string | null>(null);
@@ -127,19 +312,9 @@ export function LibrarySection(props: {
   }
   return (
     <>
-      <header className="panel-head">
-        <h1>{props.title}</h1>
-        <p>
-          {library.length} {library.length === 1 ? 'program' : 'programs'}
-        </p>
-        <button
-          className="add-orb glossy-text"
-          aria-label="Add programs"
-          title="Add programs, shortcuts or games"
-          onClick={props.onAdd}
-        >
-          <PlusIcon />
-        </button>
+      <header className="toolbar">
+        <h1 className="visually-hidden">{props.title}</h1>
+        <p className="count">{countOf(library.length, kind)}</p>
         {view === 'grid' && library.length > 0 && (
           <button
             className="button plain select-toggle"
@@ -152,6 +327,13 @@ export function LibrarySection(props: {
             Select
           </button>
         )}
+        <AddButton
+          kind={kind}
+          ref={addButton}
+          onPick={(source) =>
+            source === 'emulated' ? setAddingGame(true) : props.onAdd(source)
+          }
+        />
         <div className="view-toggle" role="group" aria-label="View">
           {VIEWS.map((option) => (
             <button
@@ -169,21 +351,32 @@ export function LibrarySection(props: {
           ))}
         </div>
       </header>
-      <Notice messages={props.errors} />
+      <NoticeView notice={props.notice} onDismiss={props.onDismissNotice} />
+      {addingGame && (
+        <AddEmulatedGame
+          emulators={props.emulators}
+          onChooseEmulator={props.onChooseEmulator}
+          onAdd={props.onAddEmulated}
+          onClose={() => {
+            setAddingGame(false);
+            addButton.current?.focus();
+          }}
+        />
+      )}
       {library.length === 0 ? (
         <div className="empty">
           <p>
             {pageId
-              ? 'Nothing on this page yet. Click + or drag programs, shortcuts or games onto the window to add them here, or move one here with its ⋯ menu.'
-              : 'Your library is empty. Click + to pick programs, shortcuts or games, or drag them onto this window.'}
+              ? `Nothing on this page yet. Use ${addLabel(kind)} above or drag files onto the window to add them here, or move something here with its ⋯ menu.`
+              : `Your library is empty. Use ${addLabel(kind)} above, or drag programs, shortcuts or games onto this window.`}
           </p>
-          <button className="button glossy-text" onClick={props.onAdd}>
-            Add programs
-          </button>
         </div>
       ) : view === 'coverflow' ? (
         <CoverFlow
+          label={props.title}
           library={library}
+          launching={props.launching}
+          verb={verb}
           onLaunch={props.onLaunch}
           onRename={props.onRename}
           onShowInFolder={props.onShowInFolder}
@@ -217,6 +410,7 @@ export function LibrarySection(props: {
                 entry={entry}
                 ticked={selection ? selection.has(entry.id) : null}
                 dragged={entry.id === dragged}
+                launching={props.launching?.id === entry.id}
                 onDragStart={() => setDragged(entry.id)}
                 // The others make room as it passes over them.
                 onDragEnter={() => {
@@ -330,6 +524,7 @@ function Tile(props: {
   entry: Entry;
   ticked: boolean | null;
   dragged: boolean;
+  launching: boolean;
   onDragStart: () => void;
   onDragEnter: () => void;
   onDragEnd: () => void;
@@ -346,7 +541,7 @@ function Tile(props: {
 
   return (
     <li
-      className={`tile${renaming ? ' renaming' : ''}${ticked ? ' ticked' : ''}${props.dragged ? ' dragged' : ''}`}
+      className={`tile${renaming ? ' renaming' : ''}${ticked ? ' ticked' : ''}${props.dragged ? ' dragged' : ''}${props.launching ? ' launching' : ''}`}
       draggable={!selecting && !renaming}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = 'move';
@@ -360,6 +555,7 @@ function Tile(props: {
         className="tile-launch"
         title={selecting ? `Select ${entry.name}` : `Launch ${entry.name}`}
         aria-pressed={selecting ? ticked : undefined}
+        aria-busy={props.launching}
         onClick={props.onClick}
         onKeyDown={(event) => {
           const step = event.altKey
@@ -428,15 +624,18 @@ export function SettingsSection(props: {
   onChooseEmulator: (kind: EmulatorKind) => void;
   onAddGamesFolder: (kind: EmulatorKind) => void;
   onClearEmulator: (kind: EmulatorKind) => void;
+  notice: Notice | null;
+  onDismissNotice: () => void;
 }) {
   const { accent, onAccent } = props;
   const isPreset = PRESETS.some((p) => p.value === accent);
   const added = props.emulators.filter((emulator) => emulator.path);
   return (
     <>
-      <header className="panel-head">
+      <header className="toolbar">
         <h1>Settings</h1>
       </header>
+      <NoticeView notice={props.notice} onDismiss={props.onDismissNotice} />
       <div className="settings-columns">
         {/* Two columns when there's room: looks, then emulators. */}
         <div className="settings-column">
@@ -475,8 +674,8 @@ export function SettingsSection(props: {
           <fieldset className="setting">
             <legend>Emulators</legend>
             <p className="hint">
-              Add an emulator, then a folder of its games, or single games with
-              + or by dragging them onto the window.
+              Add an emulator here. Add its games with Add games folder, with
+              Add game on the Games page, or by dragging them onto the window.
             </p>
             <ul className="emulators">
               {added.map((emulator) => (
@@ -485,6 +684,7 @@ export function SettingsSection(props: {
                     <strong>{emulator.name}</strong>
                     <SystemLogos systems={emulator.systems} />
                   </div>
+                  <p className="hint">Plays {systemNames(emulator.systems)}</p>
                   <p
                     className="emulator-path"
                     title={emulator.path ?? undefined}
@@ -502,7 +702,7 @@ export function SettingsSection(props: {
                       className="button plain"
                       onClick={() => props.onChooseEmulator(emulator.kind)}
                     >
-                      Change
+                      Change executable
                     </button>
                     <button
                       className="button plain"
@@ -526,26 +726,6 @@ export function SettingsSection(props: {
   );
 }
 
-type System = EmulatorInfo['systems'][number];
-
-function SystemLogos({ systems }: { systems: System[] }) {
-  return systems.map((system) =>
-    LOGOS[system.id] ? (
-      <img
-        key={system.id}
-        className="system-logo"
-        src={LOGOS[system.id]}
-        alt={system.name}
-        title={system.name}
-      />
-    ) : (
-      <span key={system.id} className="hint">
-        {system.name}
-      </span>
-    ),
-  );
-}
-
 /**
  * The Add emulator tile. It opens in place into every console; a console
  * drops down its emulators, and picking one asks where it's installed.
@@ -557,11 +737,6 @@ function AddEmulator(props: {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const reopen = useRef(false);
-  const consoles = [
-    ...new Map(
-      props.emulators.flatMap((e) => e.systems).map((s) => [s.id, s]),
-    ).values(),
-  ];
 
   // Back on the tile after closing, so the keyboard isn't lost.
   useEffect(() => {
@@ -613,95 +788,14 @@ function AddEmulator(props: {
           <CloseIcon />
         </button>
       </div>
-      <ul className="console-grid">
-        {consoles.map((system, i) => (
-          <ConsoleTile
-            key={system.id}
-            system={system}
-            emulators={props.emulators.filter((e) =>
-              e.systems.some((s) => s.id === system.id),
-            )}
-            first={i === 0}
-            onPick={(kind) => {
-              close();
-              props.onPick(kind);
-            }}
-          />
-        ))}
-      </ul>
-    </li>
-  );
-}
-
-/** A console, and the menu of its emulators that drops down from it. */
-function ConsoleTile(props: {
-  system: System;
-  emulators: EmulatorInfo[];
-  first: boolean;
-  onPick: (kind: EmulatorKind) => void;
-}) {
-  const { system } = props;
-  const menu = useRef<HTMLDivElement>(null);
-  const id = `console-menu-${system.id}`;
-  return (
-    <li>
-      <button
-        className="console-tile"
-        popoverTarget={id}
-        autoFocus={props.first}
-      >
-        <span className="console-logo">
-          {LOGOS[system.id] ? (
-            <img src={LOGOS[system.id]} alt="" />
-          ) : (
-            <strong>{system.name}</strong>
-          )}
-        </span>
-        {LOGOS[system.id] && system.name}
-      </button>
-      <div
-        id={id}
-        ref={menu}
-        popover="auto"
-        className="console-menu"
-        role="menu"
-        aria-label={`${system.name} emulators`}
-        onToggle={(event) => {
-          if (event.newState === 'open') {
-            event.currentTarget
-              .querySelector<HTMLButtonElement>('button:enabled')
-              ?.focus();
-          }
+      <ConsoleGrid
+        emulators={props.emulators}
+        allowAdded={false}
+        onPick={(kind) => {
+          close();
+          props.onPick(kind);
         }}
-        onKeyDown={(event) => {
-          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-          if (!step) return;
-          event.preventDefault();
-          const items = Array.from(
-            event.currentTarget.querySelectorAll<HTMLButtonElement>(
-              'button:enabled',
-            ),
-          );
-          const at = items.indexOf(document.activeElement as HTMLButtonElement);
-          items[(at + step + items.length) % items.length]?.focus();
-        }}
-      >
-        {props.emulators.map((emulator) => (
-          <button
-            key={emulator.kind}
-            className="console-menu-item"
-            role="menuitem"
-            disabled={Boolean(emulator.path)}
-            onClick={() => {
-              menu.current?.hidePopover();
-              props.onPick(emulator.kind);
-            }}
-          >
-            {emulator.name}
-            {emulator.path && <span className="hint">Added</span>}
-          </button>
-        ))}
-      </div>
+      />
     </li>
   );
 }

@@ -8,17 +8,25 @@ launch options, and its icon for you.
 
 ## Features
 
-- **Pages:** the library starts as two pages, each a blade of its own:
-  Games (emulator and Steam games) and Apps (everything else). In Settings,
-  add, rename and remove pages, give each an icon, choose where games and
-  programs go, or turn pages off for one Library. Anything added while a
-  page is open goes on that page; move one with its ⋯ menu, or several with
-  Select. Each page keeps its own grid or cover flow view.
-- **+ button** (in each page's header): opens on your Desktop. Pick one or many `.exe` files or
-  shortcuts; a shortcut's arguments and start folder carry over. Steam game
-  shortcuts work too, and launch through Steam.
-- **Emulator games:** set up an emulator in Settings, then add a whole games
-  folder at once, or single games like programs. They launch straight into
+- **Pages:** the library starts as two pages, each a tab at the top left:
+  Games (emulator and Steam games) and Apps (everything else). Settings is
+  the gear at the top right. In Settings, add, rename and remove pages, give
+  each an icon, choose where games and programs go, or turn pages off for
+  one Library. Anything added while a page is open goes on that page; move
+  one with its ⋯ menu, or several with Select. Each page keeps its own grid
+  or cover flow view, and the game it had selected and where it was
+  scrolled while you're on another page.
+- **Add** (in each page's toolbar, beside the count): on Games, choose an
+  emulated game, a Steam game (its desktop shortcut) or a PC game (its
+  `.exe` or shortcut); on Apps, pick programs and shortcuts, opening on your
+  Desktop; other pages offer all of these. A shortcut's arguments and start
+  folder carry over. Anything already in the library isn't added twice, and
+  the result says how many were added and how many were already there.
+- **Emulator games:** Add game, Emulated game offers a game file or a games
+  folder for the emulator set up, with a choice when there are several. The
+  first time, it asks for the console and where its emulator is installed.
+  Emulators can also be set up in Settings, which shows each one's consoles
+  and path and adds a whole games folder at once. Games launch straight into
   the game; Dolphin closes when the game stops. A GameCube or Wii game you've
   saved in Dolphin shows its own save icon, read from Dolphin's save data;
   until then it shows Dolphin's icon.
@@ -40,13 +48,15 @@ launch options, and its icon for you.
   When several emulators play a system, a game goes to the first one set up
   in that order. A disc image that several consoles use, like an `.iso`, goes
   to the console the disc says it's for. A `.chd` can't be read that way, so
-  add those with Add games folder on the right emulator. CD-i isn't supported.
+  add those as a games folder of the right emulator. CD-i isn't supported.
 
 - **Drag and drop:** drop programs, shortcuts or games onto the window to add
   them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
   program in File Explorer, moves it to another page, or removes it from the
-  library after asking; the program itself stays installed.
+  library after asking; the program itself stays installed. A double-click or
+  a held Enter starts it once. If a program, game file or emulator has moved,
+  the error offers to locate it, then starts it again.
 - **Rearrange:** drag a tile to a new place, or press Alt+Left and Alt+Right.
   In cover flow, hold a small icon under the cases until it lifts, then drag
   it.
@@ -57,9 +67,9 @@ launch options, and its icon for you.
   Rest the mouse on a case to bring it to the center, or use the arrow keys,
   the mouse wheel or a click. A strip of small icons under the cases shows
   the whole library: click one to jump to it, or drag the strip to scrub.
-  A wider window shows more cases. Enter or a
-  click on the center case launches; the ⋯ under its name renames, shows or
-  removes it. Steam games show the cover art Steam already keeps on your PC;
+  A wider window shows more cases. The name, Play and ⋯ sit right under the
+  center case: Enter, Play or a click on the center case launches; ⋯ renames,
+  shows or removes it. Steam games show the cover art Steam already keeps on your PC;
   GameCube and Wii games get theirs from GameTDB, downloaded once and kept.
 - Pick an accent color in Settings; the whole interface re-tints to match.
 
