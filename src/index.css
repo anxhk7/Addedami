@@ -128,11 +128,10 @@ button {
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  min-height: 40px;
 }
 
-/* The primary action: a glossy orb with a plus, top right of every view. */
+/* The primary action: a glossy orb with a plus, in the Library header. */
 .add-orb {
   display: grid;
   place-items: center;
@@ -800,12 +799,24 @@ button.add-orb:active {
     0 10px 20px -12px var(--shadow);
 }
 
+.panel-head .add-orb {
+  align-self: center;
+  width: 38px;
+  height: 38px;
+  margin-left: auto;
+}
+
+.panel-head .add-orb svg {
+  width: 20px;
+  height: 20px;
+}
+
 .select-toggle {
   align-self: center;
-  margin-left: auto;
   padding: 6px 16px;
 }
 
+.panel-head .add-orb + .view-toggle,
 .select-toggle + .view-toggle {
   margin-left: 0;
 }

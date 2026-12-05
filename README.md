@@ -8,7 +8,7 @@ launch options, and its icon for you.
 
 ## Features
 
-- **+ button:** opens on your Desktop. Pick one or many `.exe` files or
+- **+ button** (in the Library header): opens on your Desktop. Pick one or many `.exe` files or
   shortcuts; a shortcut's arguments and start folder carry over. Steam game
   shortcuts work too, and launch through Steam.
 - **Emulator games:** set up Dolphin in Settings, then add a whole games

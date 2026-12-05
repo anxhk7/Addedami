@@ -177,14 +177,6 @@ function App() {
             aria-label="Addedami"
             style={{ maskImage: `url(${logo})` }}
           />
-          <button
-            className="add-orb glossy-text"
-            aria-label="Add programs"
-            title="Add programs, shortcuts or games"
-            onClick={() => add(api.addPrograms)}
-          >
-            <PlusIcon />
-          </button>
         </header>
         <main className="blades">
           {BLADES.map((blade, index) => {
