@@ -54,7 +54,8 @@ launch options, and its icon for you.
 - **Drag and drop:** drop programs, shortcuts or games onto the window to add
   them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
-  program in File Explorer, moves it to another page, or removes it from the
+  program in File Explorer (for a Steam game, the folder Steam installed it
+  in), moves it to another page, or removes it from the
   library after asking; the program itself stays installed. A double-click or
   a held Enter starts it once. If a program, game file or emulator has moved,
   the error offers to locate it, then starts it again.

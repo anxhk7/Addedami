@@ -44,7 +44,11 @@ import {
   type Icon,
 } from './saveicons.ts';
 import { parseSettings, withSetting, type Settings } from './settings.ts';
-import { findSteamCover, steamPathFromReg } from './steam.ts';
+import {
+  findSteamCover,
+  findSteamGameFolder,
+  steamPathFromReg,
+} from './steam.ts';
 import {
   chooseEmulators,
   EMULATORS,
@@ -830,8 +834,17 @@ function registerIpc() {
   ipcMain.handle('library:show', async (_event, id: unknown) => {
     const entry = library.find((item) => item.id === id);
     if (!entry) return 'That program is no longer in your library.';
-    if (entry.steamAppId)
-      return `${entry.name} is a Steam game; Steam knows its folder.`;
+    if (entry.steamAppId) {
+      const steam = await steamPath;
+      const folder =
+        steam && (await findSteamGameFolder(steam, entry.steamAppId));
+      if (!folder) {
+        return `Couldn't find where Steam installed ${entry.name}. It may not be installed.`;
+      }
+      // A checked folder, so opening it shows it in File Explorer.
+      const error = await shell.openPath(folder);
+      return error || null;
+    }
     try {
       await fs.access(entry.target);
     } catch {

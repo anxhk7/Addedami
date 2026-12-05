@@ -131,17 +131,14 @@ export function EntryActions(props: {
             >
               <RenameIcon />
             </button>
-            {/* A Steam game has no program file of its own to show. */}
-            {!entry.steamAppId && (
-              <button
-                className="entry-action"
-                aria-label="Show in folder"
-                title="Show in folder"
-                onClick={() => closeBar(props.onShowInFolder)}
-              >
-                <FolderIcon />
-              </button>
-            )}
+            <button
+              className="entry-action"
+              aria-label="Show in folder"
+              title="Show in folder"
+              onClick={() => closeBar(props.onShowInFolder)}
+            >
+              <FolderIcon />
+            </button>
             {others.length > 0 && (
               <button
                 className="entry-action"

@@ -3,7 +3,87 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findSteamCover, steamPathFromReg } from './steam.ts';
+import {
+  findSteamCover,
+  findSteamGameFolder,
+  installDirFromAcf,
+  libraryFoldersFromVdf,
+  steamPathFromReg,
+} from './steam.ts';
+
+// As Steam writes them, trimmed.
+const vdf = (...folders: string[]) =>
+  [
+    '"libraryfolders"',
+    '{',
+    ...folders.flatMap((folder, i) => [
+      `\t"${i}"`,
+      '\t{',
+      `\t\t"path"\t\t"${folder.replaceAll('\\', '\\\\')}"`,
+      '\t\t"label"\t\t""',
+      '\t}',
+    ]),
+    '}',
+  ].join('\n');
+const acf = (dir: string) =>
+  `"AppState"\n{\n\t"appid"\t\t"1"\n\t"installdir"\t\t"${dir}"\n}\n`;
+
+test('reads library folders and install folders from Steam files', () => {
+  assert.deepEqual(
+    libraryFoldersFromVdf(
+      vdf('C:\\Program Files (x86)\\Steam', 'D:\\SteamLibrary', 'relative'),
+    ),
+    ['C:\\Program Files (x86)\\Steam', 'D:\\SteamLibrary'],
+  );
+  assert.deepEqual(libraryFoldersFromVdf('not vdf'), []);
+  assert.equal(
+    installDirFromAcf(acf('Sonic Generations')),
+    'Sonic Generations',
+  );
+  for (const dir of ['..', '.', '..\\\\..\\\\Windows', 'a/b', 'C:x', ' ']) {
+    assert.equal(installDirFromAcf(acf(dir)), null, dir);
+  }
+  assert.equal(installDirFromAcf('"AppState" {}'), null);
+});
+
+test('finds an installed Steam game in any library', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'steam-'));
+  const steam = path.join(root, 'Steam');
+  const other = path.join(root, 'SteamLibrary');
+  const write = async (file: string, text: string) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, text);
+  };
+  await write(path.join(steam, 'steamapps', 'libraryfolders.vdf'), vdf(other));
+  await write(path.join(steam, 'steamapps', 'appmanifest_10.acf'), acf('Here'));
+  await fs.mkdir(path.join(steam, 'steamapps', 'common', 'Here'), {
+    recursive: true,
+  });
+  await write(
+    path.join(other, 'steamapps', 'appmanifest_20.acf'),
+    acf('There'),
+  );
+  await fs.mkdir(path.join(other, 'steamapps', 'common', 'There'), {
+    recursive: true,
+  });
+  // Listed but its folder is gone, as after a manual delete.
+  await write(path.join(other, 'steamapps', 'appmanifest_30.acf'), acf('Gone'));
+  try {
+    assert.equal(
+      await findSteamGameFolder(steam, '10'),
+      path.join(steam, 'steamapps', 'common', 'Here'),
+    );
+    assert.equal(
+      await findSteamGameFolder(steam, '20'),
+      path.join(other, 'steamapps', 'common', 'There'),
+    );
+    assert.equal(await findSteamGameFolder(steam, '30'), null);
+    assert.equal(await findSteamGameFolder(steam, '40'), null);
+    assert.equal(await findSteamGameFolder(steam, '..'), null);
+  } finally {
+    await fs.rm(root, { recursive: true });
+  }
+});
 
 test('reads the Steam folder from reg query output', () => {
   const output = [
