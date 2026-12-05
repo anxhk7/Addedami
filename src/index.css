@@ -266,18 +266,50 @@ button.add-orb:active {
   margin: -5px;
   overflow-x: auto;
   overflow-y: hidden;
-  /* Tabs that don't fit fade out at the right instead of showing a scrollbar;
-     the wheel and the arrow keys scroll them. The scroll padding, and the
-     spacer after the last tab, keep the open tab clear of the fade. */
+  /* Tabs that don't fit fade out at the edge they continue past instead of
+     showing a scrollbar; the wheel and the arrow keys scroll them. The
+     scroll padding keeps the open tab clear of the fades. */
   scrollbar-width: none;
-  scroll-padding-inline-end: 28px;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  scroll-padding-inline: 28px;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+  /* Inactive, and so no fades, while the tabs fit. */
+  animation: tab-fades linear both;
+  animation-timeline: scroll(self inline);
 }
 
-.tabs::after {
-  flex: none;
-  width: 24px;
-  content: '';
+@property --fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Each fade comes in over the first or last tenth of the scroll. */
+@keyframes tab-fades {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 28px;
+  }
+  10%,
+  90% {
+    --fade-start: 28px;
+    --fade-end: 28px;
+  }
+  100% {
+    --fade-start: 28px;
+    --fade-end: 0px;
+  }
 }
 
 .tab,
@@ -1808,6 +1840,11 @@ button.add-orb:active {
   *::after {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
+  }
+
+  /* Follows the scroll, so it isn't motion; a 0ms one would never run. */
+  .tabs {
+    animation-duration: auto !important;
   }
 }
 
