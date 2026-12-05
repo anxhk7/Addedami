@@ -392,6 +392,8 @@ export function SettingsSection(props: {
 }) {
   const { accent, onAccent } = props;
   const isPreset = PRESETS.some((p) => p.value === accent);
+  const added = props.emulators.filter((emulator) => emulator.path);
+  const available = props.emulators.filter((emulator) => !emulator.path);
   return (
     <>
       <header className="panel-head">
@@ -426,64 +428,165 @@ export function SettingsSection(props: {
       <fieldset className="setting">
         <legend>Emulators</legend>
         <p className="hint">
-          Choose where an emulator is installed, then add a folder of its games,
-          or single games with + or by dragging them onto the window.
+          Add an emulator, then a folder of its games, or single games with + or
+          by dragging them onto the window.
         </p>
         <ul className="emulators">
-          {props.emulators.map((emulator) => (
+          {added.map((emulator) => (
             <li key={emulator.kind} className="emulator">
               <div className="emulator-info">
                 <div className="emulator-title">
                   <strong>{emulator.name}</strong>
-                  {emulator.systems.map((system) =>
-                    LOGOS[system.id] ? (
-                      <img
-                        key={system.id}
-                        className="system-logo"
-                        src={LOGOS[system.id]}
-                        alt={system.name}
-                        title={system.name}
-                      />
-                    ) : (
-                      <span key={system.id} className="hint">
-                        {system.name}
-                      </span>
-                    ),
-                  )}
+                  <SystemLogos emulator={emulator} />
                 </div>
                 <p className="emulator-path" title={emulator.path ?? undefined}>
-                  {emulator.path ?? 'Not set up'}
+                  {emulator.path}
                 </p>
               </div>
               <div className="emulator-actions">
-                {emulator.path && (
-                  <button
-                    className="button glossy-text"
-                    onClick={() => props.onAddGamesFolder(emulator.kind)}
-                  >
-                    Add games folder
-                  </button>
-                )}
+                <button
+                  className="button glossy-text"
+                  onClick={() => props.onAddGamesFolder(emulator.kind)}
+                >
+                  Add games folder
+                </button>
                 <button
                   className="button plain"
                   onClick={() => props.onChooseEmulator(emulator.kind)}
                 >
-                  {emulator.path ? 'Change' : 'Choose'}
+                  Change
                 </button>
-                {emulator.path && (
-                  <button
-                    className="button plain"
-                    aria-label={`Remove ${emulator.name}`}
-                    onClick={() => props.onClearEmulator(emulator.kind)}
-                  >
-                    Remove
-                  </button>
-                )}
+                <button
+                  className="button plain"
+                  aria-label={`Remove ${emulator.name}`}
+                  onClick={() => props.onClearEmulator(emulator.kind)}
+                >
+                  Remove
+                </button>
               </div>
             </li>
           ))}
         </ul>
+        {available.length > 0 && (
+          <EmulatorPicker
+            emulators={available}
+            onPick={props.onChooseEmulator}
+          />
+        )}
       </fieldset>
+    </>
+  );
+}
+
+function SystemLogos({ emulator }: { emulator: EmulatorInfo }) {
+  return emulator.systems.map((system) =>
+    LOGOS[system.id] ? (
+      <img
+        key={system.id}
+        className="system-logo"
+        src={LOGOS[system.id]}
+        alt={system.name}
+        title={system.name}
+      />
+    ) : (
+      <span key={system.id} className="hint">
+        {system.name}
+      </span>
+    ),
+  );
+}
+
+/**
+ * An Add emulator button and the searchable list it opens of the emulators
+ * not set up yet. Picking one asks where it's installed.
+ */
+function EmulatorPicker(props: {
+  emulators: EmulatorInfo[];
+  onPick: (kind: EmulatorKind) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // Every word has to match the name or a console, so "ps2" or "pcsx" works.
+  const shown = props.emulators.filter((emulator) => {
+    const text = [
+      emulator.name,
+      ...emulator.systems.flatMap((s) => [s.id, s.name]),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+
+  function pick(kind: EmulatorKind) {
+    dialog.current?.close();
+    props.onPick(kind);
+  }
+
+  return (
+    <>
+      <button
+        className="button plain add-emulator"
+        onClick={() => {
+          setQuery('');
+          dialog.current?.showModal();
+          search.current?.focus();
+        }}
+      >
+        <PlusIcon />
+        Add emulator
+      </button>
+      <dialog
+        ref={dialog}
+        className="picker"
+        aria-labelledby="picker-title"
+        // A click on the backdrop lands on the dialog itself.
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+      >
+        <header className="picker-head">
+          <h2 id="picker-title">Add emulator</h2>
+          <button
+            className="button plain"
+            onClick={() => dialog.current?.close()}
+          >
+            Close
+          </button>
+        </header>
+        <input
+          className="picker-search"
+          type="text"
+          aria-label="Search emulators or consoles"
+          placeholder="Search emulators or consoles"
+          ref={search}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && shown.length > 0) {
+              event.preventDefault();
+              pick(shown[0].kind);
+            }
+          }}
+        />
+        <ul className="picker-list">
+          {shown.map((emulator) => (
+            <li key={emulator.kind}>
+              <button
+                className="picker-item"
+                onClick={() => pick(emulator.kind)}
+              >
+                <strong>{emulator.name}</strong>
+                <SystemLogos emulator={emulator} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        {shown.length === 0 && (
+          <p className="hint">No emulator matches “{query}”.</p>
+        )}
+      </dialog>
     </>
   );
 }
