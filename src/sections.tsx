@@ -37,6 +37,7 @@ import {
   type Pages,
 } from './pages.ts';
 import { PageMoveContext, PagesSettings } from './pages-ui.tsx';
+import { getSetting, setSetting } from './renderer-settings.ts';
 
 /** The whole library's view; each page keeps its own under its ID. */
 export const VIEW_KEY = 'addedami.libraryView';
@@ -48,9 +49,9 @@ type View = (typeof VIEWS)[number]['id'];
 
 function useView(key: string) {
   const [view, setView] = useState<View>(() =>
-    localStorage.getItem(key) === 'coverflow' ? 'coverflow' : 'grid',
+    getSetting(key) === 'coverflow' ? 'coverflow' : 'grid',
   );
-  useEffect(() => localStorage.setItem(key, view), [key, view]);
+  useEffect(() => setSetting(key, view), [key, view]);
   return [view, setView] as const;
 }
 

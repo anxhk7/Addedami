@@ -74,8 +74,9 @@ launch options, and its icon for you.
   GameCube and Wii games get theirs from GameTDB, downloaded once and kept.
 - Pick an accent color in Settings; the whole interface re-tints to match.
 
-Your library is saved to `%APPDATA%\Addedami\library.json`, and your emulator
-settings to `emulators.json` in the same folder.
+Your library is saved to `%APPDATA%\Addedami\library.json`, your emulator
+settings to `emulators.json` in the same folder, and the rest (accent, pages,
+views and the open page) to `settings.json`.
 
 ## Development
 

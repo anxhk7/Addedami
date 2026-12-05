@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AddResult, Entry, LaunchProblem } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
+import type { Settings } from './settings.ts';
 
 type DropListener = (result: AddResult) => void;
 const dropListeners = new Set<DropListener>();
@@ -21,6 +22,11 @@ window.addEventListener('drop', (event) => {
 
 // The renderer's only way to reach the system. Keep it small.
 const api = {
+  /** Null until settings have been saved once. */
+  settings: (): Promise<Settings | null> => ipcRenderer.invoke('settings:get'),
+  /** Resolves once the setting is on disk. */
+  setSetting: (key: string, value: string): Promise<void> =>
+    ipcRenderer.invoke('settings:set', key, value),
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
   /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */
   addPrograms: (source: 'programs' | 'steam'): Promise<AddResult> =>
