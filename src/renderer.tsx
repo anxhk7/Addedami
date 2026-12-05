@@ -14,7 +14,7 @@ import {
   type Entry,
   type LaunchProblem,
 } from './library.ts';
-import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
+import { SYSTEMS, type EmulatorInfo, type EmulatorKind } from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
 import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
 import {
@@ -35,6 +35,7 @@ import {
 } from './pages.ts';
 import { PageIconView, PageMoveContext } from './pages-ui.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
+import { LOGOS } from './logos.ts';
 import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
 import './index.css';
 
@@ -44,7 +45,14 @@ const PAGES_KEY = 'addedami.pages';
 const OPEN_KEY = 'addedami.open';
 
 /** A tab: one library page, or the whole library when pages are off. */
-type Tab = { id: string; title: string; icon: ReactNode; page?: Page };
+type Tab = {
+  id: string;
+  title: string;
+  icon: ReactNode;
+  /** A console page under its console's name: the logo reads as the name. */
+  logoOnly?: boolean;
+  page?: Page;
+};
 
 /**
  * How long a started program stays marked as started. Launching it again is
@@ -89,12 +97,21 @@ function App() {
   const starting = useRef(new Set<string>());
 
   const tabs: Tab[] = pages.split
-    ? pages.list.map((page) => ({
-        id: `page-${page.id}`,
-        title: page.name,
-        icon: <PageIconView icon={page.icon} />,
-        page,
-      }))
+    ? pages.list.map((page) => {
+        const consoleLogo = page.system && LOGOS[page.system];
+        return {
+          id: `page-${page.id}`,
+          title: page.name,
+          icon: consoleLogo ? (
+            <img className="tab-logo" src={consoleLogo} alt="" />
+          ) : (
+            <PageIconView icon={page.icon} />
+          ),
+          logoOnly:
+            Boolean(consoleLogo) && page.name === SYSTEMS[page.system!].name,
+          page,
+        };
+      })
     : [{ id: 'library', title: 'Library', icon: <LibraryIcon /> }];
   const destinations = [...tabs.map((tab) => tab.id), 'settings'];
   // A removed page, or pages turned on or off: the first tab opens.
@@ -439,7 +456,7 @@ function App() {
               <button
                 key={tab.id}
                 id={`${tab.id}-tab`}
-                className="tab"
+                className={tab.logoOnly ? 'tab logo-only' : 'tab'}
                 aria-current={tab.id === activeId ? 'page' : undefined}
                 aria-controls={`${tab.id}-panel`}
                 title={tab.title}
@@ -447,7 +464,9 @@ function App() {
                 onKeyDown={(event) => onNavKey(event, tab.id)}
               >
                 {tab.icon}
-                <span>{tab.title}</span>
+                <span className={tab.logoOnly ? 'visually-hidden' : undefined}>
+                  {tab.title}
+                </span>
               </button>
             ))}
           </nav>

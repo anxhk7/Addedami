@@ -14,7 +14,9 @@ launch options, and its icon for you.
   pages, give each an icon, choose where games and programs go, or turn pages off for
   one Library. Add console page makes a page for one console, such as
   GameCube or Wii, that holds that console's emulator games, including ones
-  added later; Addedami reads each disc to tell GameCube from Wii. Anything
+  added later; Addedami reads each disc to tell GameCube from Wii. Its tab
+  shows the console's logo, with the page's name beside it if you rename
+  it. Anything
   else added while a page is open goes on that page; move
   one with its ⋯ menu, or several with Select. Each page keeps its own grid
   or cover flow view, and the game it had selected and where it was
