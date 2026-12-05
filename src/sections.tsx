@@ -438,78 +438,91 @@ export function SettingsSection(props: {
       <header className="panel-head">
         <h1>Settings</h1>
       </header>
-      <fieldset className="setting">
-        <legend>Accent color</legend>
-        <div className="swatches">
-          {PRESETS.map((preset) => (
-            <label key={preset.value} className="swatch">
-              <input
-                type="radio"
-                name="accent"
-                value={preset.value}
-                checked={accent === preset.value}
-                onChange={() => onAccent(preset.value)}
-              />
-              <span className="orb" style={{ backgroundColor: preset.value }} />
-              <span className="swatch-name">{preset.name}</span>
-            </label>
-          ))}
-          <label className={isPreset ? 'swatch' : 'swatch selected'}>
-            <input
-              type="color"
-              value={accent}
-              onChange={(event) => onAccent(event.target.value)}
-            />
-            <span className="swatch-name">Custom</span>
-          </label>
+      <div className="settings-columns">
+        {/* Two columns when there's room: looks, then emulators. */}
+        <div className="settings-column">
+          <fieldset className="setting">
+            <legend>Accent color</legend>
+            <div className="swatches">
+              {PRESETS.map((preset) => (
+                <label key={preset.value} className="swatch">
+                  <input
+                    type="radio"
+                    name="accent"
+                    value={preset.value}
+                    checked={accent === preset.value}
+                    onChange={() => onAccent(preset.value)}
+                  />
+                  <span
+                    className="orb"
+                    style={{ backgroundColor: preset.value }}
+                  />
+                  <span className="swatch-name">{preset.name}</span>
+                </label>
+              ))}
+              <label className={isPreset ? 'swatch' : 'swatch selected'}>
+                <input
+                  type="color"
+                  value={accent}
+                  onChange={(event) => onAccent(event.target.value)}
+                />
+                <span className="swatch-name">Custom</span>
+              </label>
+            </div>
+          </fieldset>
+          <PagesSettings pages={props.pages} onChange={props.onPages} />
         </div>
-      </fieldset>
-      <PagesSettings pages={props.pages} onChange={props.onPages} />
-      <fieldset className="setting">
-        <legend>Emulators</legend>
-        <p className="hint">
-          Add an emulator, then a folder of its games, or single games with + or
-          by dragging them onto the window.
-        </p>
-        <ul className="emulators">
-          {added.map((emulator) => (
-            <li key={emulator.kind} className="emulator">
-              <div className="emulator-title">
-                <strong>{emulator.name}</strong>
-                <SystemLogos systems={emulator.systems} />
-              </div>
-              <p className="emulator-path" title={emulator.path ?? undefined}>
-                {emulator.path}
-              </p>
-              <div className="emulator-actions">
-                <button
-                  className="button glossy-text"
-                  onClick={() => props.onAddGamesFolder(emulator.kind)}
-                >
-                  Add games folder
-                </button>
-                <button
-                  className="button plain"
-                  onClick={() => props.onChooseEmulator(emulator.kind)}
-                >
-                  Change
-                </button>
-                <button
-                  className="button plain"
-                  aria-label={`Remove ${emulator.name}`}
-                  onClick={() => props.onClearEmulator(emulator.kind)}
-                >
-                  Remove
-                </button>
-              </div>
-            </li>
-          ))}
-          <AddEmulator
-            emulators={props.emulators}
-            onPick={props.onChooseEmulator}
-          />
-        </ul>
-      </fieldset>
+        <div className="settings-column">
+          <fieldset className="setting">
+            <legend>Emulators</legend>
+            <p className="hint">
+              Add an emulator, then a folder of its games, or single games with
+              + or by dragging them onto the window.
+            </p>
+            <ul className="emulators">
+              {added.map((emulator) => (
+                <li key={emulator.kind} className="emulator">
+                  <div className="emulator-title">
+                    <strong>{emulator.name}</strong>
+                    <SystemLogos systems={emulator.systems} />
+                  </div>
+                  <p
+                    className="emulator-path"
+                    title={emulator.path ?? undefined}
+                  >
+                    {emulator.path}
+                  </p>
+                  <div className="emulator-actions">
+                    <button
+                      className="button glossy-text"
+                      onClick={() => props.onAddGamesFolder(emulator.kind)}
+                    >
+                      Add games folder
+                    </button>
+                    <button
+                      className="button plain"
+                      onClick={() => props.onChooseEmulator(emulator.kind)}
+                    >
+                      Change
+                    </button>
+                    <button
+                      className="button plain"
+                      aria-label={`Remove ${emulator.name}`}
+                      onClick={() => props.onClearEmulator(emulator.kind)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              ))}
+              <AddEmulator
+                emulators={props.emulators}
+                onPick={props.onChooseEmulator}
+              />
+            </ul>
+          </fieldset>
+        </div>
+      </div>
     </>
   );
 }
