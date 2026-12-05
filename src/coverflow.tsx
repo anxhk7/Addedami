@@ -10,6 +10,7 @@ import {
 import { moveEntry, type Entry } from './library.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { coverLayout, FIRST_GAP, GAP } from './coverflow-layout.ts';
+import { EntryIcon } from './icons.tsx';
 /** How long the pointer rests on a case before it slides to the center. */
 const DWELL = 120;
 /** Glide time constant in ms: quick, never floaty. */
@@ -312,7 +313,7 @@ export function CoverFlow(props: {
                 title={entry.name}
               >
                 {entry.icon ? (
-                  <img src={entry.icon} alt="" draggable={false} />
+                  <EntryIcon entry={entry} />
                 ) : (
                   entry.name.charAt(0)
                 )}
