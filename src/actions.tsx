@@ -1,10 +1,23 @@
-import { Fragment, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  useContext,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { MAX_NAME, type Entry } from './library.ts';
-import { FolderIcon, MoreIcon, RemoveIcon, RenameIcon } from './icons.tsx';
+import {
+  FolderIcon,
+  MoreIcon,
+  MoveIcon,
+  RemoveIcon,
+  RenameIcon,
+} from './icons.tsx';
+import { PageIconView, PageMoveContext } from './pages-ui.tsx';
 
 /**
  * A program's ⋯ button and the icon bar it opens: rename, show in folder,
- * remove. Nothing destructive is one stray click away; removing asks first.
+ * move to another page, remove. Nothing destructive is one stray click away; removing asks first.
  * The bar is a popover, so Esc or an outside click closes it. `placement`
  * picks where it sits: over a grid tile, or above the cover flow caption.
  */
@@ -17,7 +30,12 @@ export function EntryActions(props: {
 }) {
   const { entry, placement } = props;
   const bar = useRef<HTMLDivElement>(null);
-  const [confirming, setConfirming] = useState(false);
+  // The bar's view: its icons, the pages to move to, or confirming removal.
+  const [mode, setMode] = useState<'actions' | 'move' | 'confirm'>('actions');
+  const move = useContext(PageMoveContext);
+  const others = move
+    ? move.pages.filter((page) => page.id !== move.pageOf(entry))
+    : [];
   const id = `actions-${placement}-${entry.id}`;
 
   function closeBar(then: () => void) {
@@ -51,7 +69,7 @@ export function EntryActions(props: {
         id={id}
         ref={bar}
         popover="auto"
-        className={`entry-actions ${placement}-actions${confirming ? ' confirming' : ''}`}
+        className={`entry-actions ${placement}-actions${mode === 'actions' ? '' : ' confirming'}`}
         role="group"
         aria-label={`Options for ${entry.name}`}
         onKeyDown={onBarKey}
@@ -59,20 +77,38 @@ export function EntryActions(props: {
           if (event.newState === 'open') {
             event.currentTarget.querySelector('button')?.focus();
           } else {
-            setConfirming(false);
+            setMode('actions');
           }
         }}
       >
         {/* Keyed views, so React mounts fresh buttons: reusing the trash
             button for Remove would carry its focus and make a second press
             remove without reading the question. */}
-        {confirming ? (
+        {mode === 'move' && move ? (
+          <Fragment key="move">
+            <p>Move to</p>
+            {others.map((page, i) => (
+              <button
+                key={page.id}
+                className="page-choice"
+                autoFocus={i === 0}
+                onClick={() => closeBar(() => move.onMove([entry.id], page.id))}
+              >
+                <PageIconView icon={page.icon} />
+                {page.name}
+              </button>
+            ))}
+            <button className="button plain" onClick={() => setMode('actions')}>
+              Cancel
+            </button>
+          </Fragment>
+        ) : mode === 'confirm' ? (
           <Fragment key="confirm">
             <p>Remove from library?</p>
             <button
               className="button plain"
               autoFocus
-              onClick={() => setConfirming(false)}
+              onClick={() => setMode('actions')}
             >
               Cancel
             </button>
@@ -105,11 +141,21 @@ export function EntryActions(props: {
                 <FolderIcon />
               </button>
             )}
+            {others.length > 0 && (
+              <button
+                className="entry-action"
+                aria-label="Move to another page"
+                title="Move to another page"
+                onClick={() => setMode('move')}
+              >
+                <MoveIcon />
+              </button>
+            )}
             <button
               className="entry-action danger"
               aria-label="Remove from library"
               title="Remove from library"
-              onClick={() => setConfirming(true)}
+              onClick={() => setMode('confirm')}
             >
               <RemoveIcon />
             </button>

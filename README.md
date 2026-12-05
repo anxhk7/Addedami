@@ -8,7 +8,13 @@ launch options, and its icon for you.
 
 ## Features
 
-- **+ button** (in the Library header): opens on your Desktop. Pick one or many `.exe` files or
+- **Pages:** the library starts as two pages, each a blade of its own:
+  Games (emulator and Steam games) and Apps (everything else). In Settings,
+  add, rename and remove pages, give each an icon, choose where games and
+  programs go, or turn pages off for one Library. Anything added while a
+  page is open goes on that page; move one with its ⋯ menu, or several with
+  Select. Each page keeps its own grid or cover flow view.
+- **+ button** (in each page's header): opens on your Desktop. Pick one or many `.exe` files or
   shortcuts; a shortcut's arguments and start folder carry over. Steam game
   shortcuts work too, and launch through Steam.
 - **Emulator games:** set up an emulator in Settings, then add a whole games
@@ -39,13 +45,14 @@ launch options, and its icon for you.
 - **Drag and drop:** drop programs, shortcuts or games onto the window to add
   them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
-  program in File Explorer, or removes it from the library after asking; the
-  program itself stays installed.
+  program in File Explorer, moves it to another page, or removes it from the
+  library after asking; the program itself stays installed.
 - **Rearrange:** drag a tile to a new place, or press Alt+Left and Alt+Right.
   In cover flow, hold a small icon under the cases until it lifts, then drag
   it.
 - **Select several:** click Select, or Ctrl+click and Shift+click tiles, then
-  remove them all at once. Ctrl+A selects all; Esc stops selecting.
+  move them to another page or remove them all at once. Ctrl+A selects all;
+  Esc stops selecting.
 - **Cover flow:** switch the Library to a row of cases on a shallow arch.
   Rest the mouse on a case to bring it to the center, or use the arrow keys,
   the mouse wheel or a click. A strip of small icons under the cases shows

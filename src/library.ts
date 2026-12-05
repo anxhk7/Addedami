@@ -15,7 +15,12 @@ export type Entry = {
   steamAppId?: string;
   /** Set for emulator games; the emulator's .exe comes from Settings. */
   emulator?: EmulatorKind;
+  /** The library page it was put on by hand; otherwise it's sorted. */
+  page?: string;
 };
+
+/** Page IDs: short, and safe inside an element ID. */
+export const PAGE_ID = /^[\w-]{1,64}$/;
 
 export type AddResult = { library: Entry[]; added: number; errors: string[] };
 
@@ -124,7 +129,9 @@ function isEntry(value: unknown): value is Entry {
     (!('steamAppId' in value) ||
       (typeof value.steamAppId === 'string' &&
         /^\d{1,20}$/.test(value.steamAppId))) &&
-    (!('emulator' in value) || isEmulatorKind(value.emulator))
+    (!('emulator' in value) || isEmulatorKind(value.emulator)) &&
+    (!('page' in value) ||
+      (typeof value.page === 'string' && PAGE_ID.test(value.page)))
   );
 }
 

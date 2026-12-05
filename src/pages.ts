@@ -1,0 +1,117 @@
+import { MAX_NAME, moveEntry, PAGE_ID, type Entry } from './library.ts';
+
+export const PAGE_ICONS = [
+  'library',
+  'games',
+  'apps',
+  'work',
+  'star',
+  'music',
+  'film',
+  'code',
+] as const;
+export type PageIcon = (typeof PAGE_ICONS)[number];
+
+export type Page = { id: string; name: string; icon: PageIcon };
+
+/**
+ * How the library is split into pages. `games` and `apps` are the pages that
+ * games and other programs go to unless one was put on a page by hand.
+ */
+export type Pages = {
+  split: boolean;
+  list: Page[];
+  games: string;
+  apps: string;
+};
+
+export const DEFAULT_PAGES: Pages = {
+  split: true,
+  list: [
+    { id: 'games', name: 'Games', icon: 'games' },
+    { id: 'apps', name: 'Apps', icon: 'apps' },
+  ],
+  games: 'games',
+  apps: 'apps',
+};
+
+/** Saved pages, or the defaults if there are none or they don't parse. */
+export function parsePages(text: string | null): Pages {
+  let data: Partial<Record<keyof Pages, unknown>>;
+  try {
+    data = JSON.parse(text ?? '');
+  } catch {
+    return DEFAULT_PAGES;
+  }
+  if (typeof data !== 'object' || data === null) return DEFAULT_PAGES;
+  const list: Page[] = [];
+  for (const page of Array.isArray(data.list) ? data.list : []) {
+    if (isPage(page) && !list.some((p) => p.id === page.id)) list.push(page);
+  }
+  if (list.length === 0) return DEFAULT_PAGES;
+  const target = (id: unknown) =>
+    list.some((page) => page.id === id) ? (id as string) : list[0].id;
+  return {
+    split: data.split !== false,
+    list,
+    games: target(data.games),
+    apps: target(data.apps),
+  };
+}
+
+function isPage(value: unknown): value is Page {
+  if (typeof value !== 'object' || value === null) return false;
+  const { id, name, icon } = value as Record<string, unknown>;
+  return (
+    typeof id === 'string' &&
+    PAGE_ID.test(id) &&
+    typeof name === 'string' &&
+    name.trim() !== '' &&
+    Array.from(name).length <= MAX_NAME &&
+    PAGE_ICONS.includes(icon as PageIcon)
+  );
+}
+
+export const isGame = (entry: Entry) =>
+  Boolean(entry.emulator || entry.steamAppId);
+
+/** The page an entry shows on: the one it was put on, else by its kind. */
+export function pageOf(entry: Entry, pages: Pages): string {
+  if (entry.page && pages.list.some((page) => page.id === entry.page)) {
+    return entry.page;
+  }
+  return isGame(entry) ? pages.games : pages.apps;
+}
+
+/**
+ * The pages without one; what went to it goes to the first page left. The
+ * last page can't be removed.
+ */
+export function removePage(pages: Pages, id: string): Pages {
+  const list = pages.list.filter((page) => page.id !== id);
+  if (list.length === 0) return pages;
+  const keep = (target: string) => (target === id ? list[0].id : target);
+  return { ...pages, list, games: keep(pages.games), apps: keep(pages.apps) };
+}
+
+/**
+ * Moving an entry to `to` among those `shown` on a page, as an index in the
+ * whole library for moveEntry: just before the entry it now precedes on the
+ * page, or just after the one it follows.
+ */
+export function libraryIndex(
+  library: Entry[],
+  shown: Entry[],
+  id: string,
+  to: number,
+): number {
+  const order = moveEntry(shown, id, to);
+  const at = order.findIndex((entry) => entry.id === id);
+  const rest = library.filter((entry) => entry.id !== id);
+  const next = order[at + 1];
+  if (next) return rest.findIndex((entry) => entry.id === next.id);
+  const previous = order[at - 1];
+  return previous
+    ? rest.findIndex((entry) => entry.id === previous.id) + 1
+    : rest.length;
+}
