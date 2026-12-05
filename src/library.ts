@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isHexColor } from './color.ts';
 import {
   gameName,
   isEmulatorKind,
@@ -30,6 +31,8 @@ export type Entry = {
    * from the image cache. The image itself is kept by main.
    */
   cover?: string;
+  /** A program's case color: the main color of its icon, as #rrggbb. */
+  iconColor?: string;
 };
 
 /** Page IDs: short, and safe inside an element ID. */
@@ -164,7 +167,9 @@ function isEntry(value: unknown): value is Entry {
     (!('page' in value) ||
       (typeof value.page === 'string' && PAGE_ID.test(value.page))) &&
     (!('cover' in value) ||
-      (typeof value.cover === 'string' && /^\d{1,20}$/.test(value.cover)))
+      (typeof value.cover === 'string' && /^\d{1,20}$/.test(value.cover))) &&
+    // It goes into the page's CSS.
+    (!('iconColor' in value) || isHexColor(value.iconColor))
   );
 }
 

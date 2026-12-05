@@ -66,3 +66,55 @@ function luminance(hex: string): number {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
+/**
+ * An icon's main color from its BGRA pixels: the most common hue among its
+ * colored pixels, averaged, so a red mark on white reads as red, not pink,
+ * and red beside blue isn't mixed to purple. An icon with little color gives
+ * its plain average, a gray. Null when no pixel is opaque.
+ */
+export function mainColor(bgra: Uint8Array): string | null {
+  const HUES = 12;
+  const sums = Array.from({ length: HUES + 1 }, () => [0, 0, 0, 0]);
+  let opaque = 0;
+  for (let at = 0; at + 3 < bgra.length; at += 4) {
+    // Edge pixels blend into whatever is behind the icon.
+    if (bgra[at + 3] < 230) continue;
+    const [b, g, r] = [bgra[at], bgra[at + 1], bgra[at + 2]];
+    const max = Math.max(r, g, b);
+    const chroma = max - Math.min(r, g, b);
+    opaque++;
+    const plain = sums[HUES];
+    plain[0] += r;
+    plain[1] += g;
+    plain[2] += b;
+    plain[3] += 1;
+    if (chroma < 40) continue;
+    const hue =
+      max === r
+        ? ((g - b) / chroma + 6) % 6
+        : max === g
+          ? (b - r) / chroma + 2
+          : (r - g) / chroma + 4;
+    const bucket = sums[Math.floor((hue / 6) * HUES) % HUES];
+    bucket[0] += r * chroma;
+    bucket[1] += g * chroma;
+    bucket[2] += b * chroma;
+    bucket[3] += chroma;
+  }
+  if (!opaque) return null;
+  const hues = sums.slice(0, HUES);
+  const top = hues.reduce((a, b) => (b[3] > a[3] ? b : a));
+  // Under a twentieth of the icon in full color: call it gray.
+  const [r, g, b, weight] = top[3] >= opaque * 255 * 0.05 ? top : sums[HUES];
+  return (
+    '#' +
+    [r, g, b]
+      .map((sum) =>
+        Math.round(sum / weight)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  );
+}

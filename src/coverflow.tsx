@@ -277,11 +277,18 @@ export function CoverFlow(props: {
             <button
               key={entry.id}
               data-index={index}
-              className={index === target ? 'cover current' : 'cover'}
+              className={[
+                'cover',
+                index === target && 'current',
+                entry.iconColor && 'colored',
+              ]
+                .filter(Boolean)
+                .join(' ')}
               tabIndex={-1}
               aria-hidden="true"
               style={
                 {
+                  '--icon-color': entry.iconColor,
                   '--d': offset,
                   '--a': Math.abs(offset),
                   '--s': Math.sign(offset),
@@ -294,7 +301,7 @@ export function CoverFlow(props: {
             >
               <span className="cover-art">
                 {entry.icon ? (
-                  <img src={entry.icon} alt="" draggable={false} />
+                  <EntryIcon entry={entry} />
                 ) : (
                   <span className="tile-initial">{entry.name.charAt(0)}</span>
                 )}

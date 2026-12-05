@@ -6,14 +6,20 @@ import type { PageIcon } from './pages.ts';
  * An entry's small icon. An emulator game shows its save icon once it has a
  * save, and its emulator's icon until then.
  */
+/**
+ * A game's save icon or a program's large icon, served by main, else the
+ * small icon kept in the library. A program's large icon is 256px, so it's
+ * marked for cases to show it bigger.
+ */
 export function EntryIcon({ entry }: { entry: Entry }) {
-  const [saveIcon, setSaveIcon] = useState(Boolean(entry.emulator));
+  const [served, setServed] = useState(!entry.steamAppId);
   return (
     <img
-      src={saveIcon ? `cover://${entry.id}/icon` : entry.icon}
+      src={served ? `cover://${entry.id}/icon` : entry.icon}
+      className={served && !entry.emulator ? 'large' : undefined}
       alt=""
       draggable={false}
-      onError={() => setSaveIcon(false)}
+      onError={() => setServed(false)}
     />
   );
 }

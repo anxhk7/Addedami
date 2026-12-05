@@ -67,7 +67,9 @@ import {
   type EmulatorPaths,
   type SystemId,
 } from './emulators.ts';
-import { cueDataFile, discSystem } from './discs.ts';
+import { cueDataFile, discSystem, type Read } from './discs.ts';
+import { mainColor } from './color.ts';
+import { largestIcon } from './peicon.ts';
 
 // Squirrel runs the app with install/uninstall flags to manage shortcuts.
 if (started) {
@@ -193,10 +195,18 @@ async function detectSystem(file: string): Promise<SystemId | null> {
     if (!track) return null;
     target = path.join(path.dirname(file), track);
   }
-  const handle = await fs.open(target, 'r').catch(() => null);
+  return readFrom(target, discSystem);
+}
+
+/** Runs `use` with reads from the file; null if it can't be opened. */
+async function readFrom<T>(
+  file: string,
+  use: (read: Read) => Promise<T>,
+): Promise<T | null> {
+  const handle = await fs.open(file, 'r').catch(() => null);
   if (!handle) return null;
   try {
-    return await discSystem(async (offset, length) => {
+    return await use(async (offset, length) => {
       const bytes = Buffer.alloc(length);
       const { bytesRead } = await handle.read(bytes, 0, length, offset);
       return bytes.subarray(0, bytesRead);
@@ -204,6 +214,45 @@ async function detectSystem(file: string): Promise<SystemId | null> {
   } finally {
     await handle.close();
   }
+}
+
+/** Each program's large icon, read from its .exe once per run. */
+const largeIcons = new Map<string, Promise<Buffer | null>>();
+
+function largeIcon(exe: string): Promise<Buffer | null> {
+  let icon = largeIcons.get(exe);
+  if (!icon) {
+    icon = readFrom(exe, largestIcon)
+      .then((png) =>
+        png && !nativeImage.createFromBuffer(png).isEmpty() ? png : null,
+      )
+      .catch(() => null);
+    largeIcons.set(exe, icon);
+  }
+  return icon;
+}
+
+/** A program's case color, from its large icon, else its small one. */
+async function iconColorOf(entry: Entry): Promise<string | undefined> {
+  const png = await largeIcon(entry.target);
+  const image = png
+    ? nativeImage.createFromBuffer(png)
+    : nativeImage.createFromDataURL(entry.icon);
+  return (image.isEmpty() ? null : mainColor(image.toBitmap())) ?? undefined;
+}
+
+/** Programs added before cases took their icon's color get it. */
+async function recordIconColors() {
+  let changed = false;
+  for (const [index, entry] of library.entries()) {
+    if (entry.emulator || entry.steamAppId || entry.iconColor) continue;
+    const iconColor = await iconColorOf(entry);
+    if (iconColor) {
+      library[index] = { ...entry, iconColor };
+      changed = true;
+    }
+  }
+  if (changed) await saveLibrary();
 }
 
 /**
@@ -294,7 +343,12 @@ async function addFromPaths(
       const stat = await fs.stat(entry.target).catch(() => null);
       if (!stat?.isFile()) throw new Error('the program file is missing.');
       const icon = await app.getFileIcon(entry.target, { size: 'large' });
-      library.push({ ...entry, icon: icon.isEmpty() ? '' : icon.toDataURL() });
+      const program = {
+        ...entry,
+        icon: icon.isEmpty() ? '' : icon.toDataURL(),
+      };
+      const iconColor = await iconColorOf(program);
+      library.push(iconColor ? { ...program, iconColor } : program);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       errors.push(`Couldn't add ${path.basename(source)}: ${reason}`);
@@ -503,7 +557,9 @@ async function serveCover(request: Request): Promise<Response> {
     const png =
       entry?.emulator === 'dolphin'
         ? await saveIconPng(entry).catch(() => null)
-        : null;
+        : entry && !entry.emulator && !entry.steamAppId
+          ? await largeIcon(entry.target)
+          : null;
     return png
       ? new Response(new Uint8Array(png), {
           headers: { 'content-type': 'image/png' },
@@ -1033,6 +1089,7 @@ app
     );
     await loadLibrary();
     await recordConsoles();
+    await recordIconColors();
     await loadEmulators();
     await loadSettings();
     // Electron's default menu brings Reload and DevTools shortcuts. A
