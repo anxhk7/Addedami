@@ -9,6 +9,66 @@ export function steamPathFromReg(output: string): string | null {
     : null;
 }
 
+/** A quoted value in Steam's VDF/ACF text, with its \\ and \" unescaped. */
+function vdfValues(text: string, key: string): string[] {
+  const pattern = new RegExp(`^\\s*"${key}"\\s+"((?:[^"\\\\]|\\\\.)*)"`, 'gm');
+  return Array.from(text.matchAll(pattern), (match) =>
+    match[1].replace(/\\(.)/g, '$1'),
+  );
+}
+
+/** The library folders in Steam's `steamapps\libraryfolders.vdf`. */
+export const libraryFoldersFromVdf = (text: string): string[] =>
+  vdfValues(text, 'path')
+    .filter((folder) => path.win32.isAbsolute(folder))
+    .map((folder) => path.win32.normalize(folder));
+
+/** A game's folder name under `steamapps\common`, from its appmanifest. */
+export function installDirFromAcf(text: string): string | null {
+  const dir = vdfValues(text, 'installdir')[0]?.trim();
+  // Joined onto steamapps\common, so it must be one folder name, not a path.
+  return dir && !/[\\/:]/.test(dir) && dir !== '.' && dir !== '..' ? dir : null;
+}
+
+/**
+ * The folder a Steam game is installed in, or null if it isn't installed.
+ * Steam's own folder is always a library, even if libraryfolders.vdf is
+ * missing; every library lists its games as appmanifest_<id>.acf.
+ */
+export async function findSteamGameFolder(
+  steamPath: string,
+  appId: string,
+): Promise<string | null> {
+  if (!/^\d{1,20}$/.test(appId)) return null;
+  const vdf = await fs
+    .readFile(path.join(steamPath, 'steamapps', 'libraryfolders.vdf'), 'utf8')
+    .catch(() => '');
+  const libraries = new Map(
+    [steamPath, ...libraryFoldersFromVdf(vdf)].map((folder) => [
+      path.win32.normalize(folder).toLowerCase(),
+      folder,
+    ]),
+  );
+  for (const library of libraries.values()) {
+    const manifest = await fs
+      .readFile(
+        path.join(library, 'steamapps', `appmanifest_${appId}.acf`),
+        'utf8',
+      )
+      .catch(() => null);
+    if (manifest === null) continue;
+    const dir = installDirFromAcf(manifest);
+    if (!dir) return null;
+    const folder = path.join(library, 'steamapps', 'common', dir);
+    const isFolder = await fs.stat(folder).then(
+      (s) => s.isDirectory(),
+      () => false,
+    );
+    return isFolder ? folder : null;
+  }
+  return null;
+}
+
 /**
  * The portrait cover Steam cached for a game, or null if it has none. Steam
  * keeps it in the game's library cache folder, either directly or, in newer
