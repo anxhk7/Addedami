@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cueDataFile, discSystem, type Read } from './discs.ts';
+
+/** A disc made of byte runs at offsets, zeros elsewhere, of a given size. */
+function disc(size: number, runs: [number, Buffer | string][]): Read {
+  return async (offset, length) => {
+    const end = Math.min(offset + length, size);
+    const bytes = Buffer.alloc(Math.max(end - offset, 0));
+    for (const [at, run] of runs) {
+      const data = typeof run === 'string' ? Buffer.from(run, 'latin1') : run;
+      for (let i = 0; i < data.length; i++) {
+        const to = at + i - offset;
+        if (to >= 0 && to < bytes.length) bytes[to] = data[i];
+      }
+    }
+    return bytes;
+  };
+}
+
+const u32le = (value: number) => {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32LE(value);
+  return bytes;
+};
+
+/** An ISO 9660 disc whose top folder holds one file with the given text. */
+function iso(system: string, file?: [string, string], raw = false) {
+  const runs: [number, Buffer | string][] = [];
+  // Logical sector n's data: 2048 bytes, or past a 24-byte header when raw.
+  const at = (n: number) => (raw ? n * 2352 + 24 : n * 2048);
+  if (raw) {
+    runs.push([0, Buffer.from('00ffffffffffffffffffff00000000', 'hex')]);
+    runs.push([15, Buffer.from([2])]);
+  }
+  runs.push([at(16) + 1, 'CD001'], [at(16) + 8, system.padEnd(32)]);
+  runs.push([at(16) + 156 + 2, u32le(20)], [at(16) + 156 + 10, u32le(2048)]);
+  if (file) {
+    const [name, text] = file;
+    const record = Buffer.alloc(34 + name.length);
+    record[0] = record.length;
+    record.writeUInt32LE(21, 2);
+    record.writeUInt32LE(text.length, 10);
+    record[32] = name.length;
+    record.write(name, 33, 'latin1');
+    runs.push([at(20), record], [at(21), text]);
+  }
+  return disc(at(24), runs);
+}
+
+test('tells PlayStation 1 and 2 discs apart by SYSTEM.CNF', async () => {
+  const ps1 = 'BOOT = cdrom:\\SLUS_005.94;1\r\nTCB = 4\r\n';
+  const ps2 = 'BOOT2 = cdrom0:\\SLUS_203.12;1\r\nVER = 1.00\r\n';
+  assert.equal(
+    await discSystem(iso('PLAYSTATION', ['SYSTEM.CNF;1', ps1])),
+    'ps1',
+  );
+  assert.equal(
+    await discSystem(iso('PLAYSTATION', ['SYSTEM.CNF;1', ps2])),
+    'ps2',
+  );
+  // A raw .bin, with each sector's header, and a PS1 disc with no SYSTEM.CNF.
+  assert.equal(
+    await discSystem(iso('PLAYSTATION', ['SYSTEM.CNF;1', ps1], true)),
+    'ps1',
+  );
+  assert.equal(await discSystem(iso('PLAYSTATION')), 'ps1');
+});
+
+test('knows PSP, Saturn, Dreamcast and Nintendo discs by their marks', async () => {
+  assert.equal(await discSystem(iso('PSP GAME')), 'psp');
+  assert.equal(
+    await discSystem(disc(0x10000, [[0, 'SEGA SEGASATURN SEGA ']])),
+    'saturn',
+  );
+  assert.equal(
+    await discSystem(disc(0x10000, [[0, 'SEGA SEGAKATANA SEGA ']])),
+    'dreamcast',
+  );
+  const magic = (at: number, value: number) => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32BE(value);
+    return disc(0x10000, [[at, bytes]]);
+  };
+  assert.equal(await discSystem(magic(0x1c, 0xc2339f3d)), 'gamecube');
+  assert.equal(await discSystem(magic(0x18, 0x5d1c9ea3)), 'wii');
+});
+
+test('tells Xbox from Xbox 360 by the program in the top folder', async () => {
+  const xdvdfs = (base: number, program: string) =>
+    disc(base + 0x30000, [
+      [base + 0x10000, 'MICROSOFT*XBOX*MEDIA'],
+      [base + 0x10000 + 20, u32le(40)],
+      [base + 0x10000 + 24, u32le(2048)],
+      [base + 40 * 2048 + 14, program],
+    ]);
+  assert.equal(await discSystem(xdvdfs(0, 'default.xbe')), 'xbox');
+  assert.equal(await discSystem(xdvdfs(0x2080000, 'default.xex')), 'xbox360');
+});
+
+test('PSP packages hold either a PSP game or a PlayStation one', async () => {
+  const pbp = (data: string) =>
+    disc(0x200, [
+      [0, '\0PBP'],
+      [0x24, u32le(0x100)],
+      [0x100, data],
+    ]);
+  assert.equal(await discSystem(pbp('PSISOIMG0000')), 'ps1');
+  assert.equal(await discSystem(pbp('NPUMDIMG')), 'psp');
+});
+
+test('unknown or tiny files are no console', async () => {
+  assert.equal(await discSystem(disc(0x40000, [])), null);
+  assert.equal(await discSystem(disc(4, [])), null);
+});
+
+test('a cue sheet names its first track, never a path elsewhere', () => {
+  assert.equal(
+    cueDataFile(
+      'FILE "Crash (USA) (Track 1).bin" BINARY\r\n  TRACK 01 MODE2/2352',
+    ),
+    'Crash (USA) (Track 1).bin',
+  );
+  assert.equal(cueDataFile('REM x\nfile game.bin binary\n'), 'game.bin');
+  assert.equal(cueDataFile('FILE "..\\..\\Windows\\a.bin" BINARY'), 'a.bin');
+  assert.equal(cueDataFile('TRACK 01 AUDIO'), null);
+});
