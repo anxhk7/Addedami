@@ -17,7 +17,8 @@ import { PageIconView, PageMoveContext } from './pages-ui.tsx';
 
 /**
  * A program's ⋯ button and the icon bar it opens: rename, show in folder,
- * move to another page, remove. Nothing destructive is one stray click away; removing asks first.
+ * move to another page, remove. Nothing destructive is one stray click away;
+ * removing asks first.
  * The bar is a popover, so Esc or an outside click closes it. `placement`
  * picks where it sits: over a grid tile, or above the cover flow caption.
  */
@@ -60,8 +61,8 @@ export function EntryActions(props: {
       <button
         className={`${placement}-more`}
         popoverTarget={id}
-        aria-label={`Options for ${entry.name}`}
-        title="Options"
+        aria-label={`More actions for ${entry.name}`}
+        title="More actions"
       >
         <MoreIcon />
       </button>
@@ -71,7 +72,7 @@ export function EntryActions(props: {
         popover="auto"
         className={`entry-actions ${placement}-actions${mode === 'actions' ? '' : ' confirming'}`}
         role="group"
-        aria-label={`Options for ${entry.name}`}
+        aria-label={`More actions for ${entry.name}`}
         onKeyDown={onBarKey}
         onToggle={(event) => {
           if (event.newState === 'open') {

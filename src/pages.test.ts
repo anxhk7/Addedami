@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { moveEntry, parseLibrary, type Entry } from './library.ts';
 import {
+  addedSummary,
+  addLabel,
+  countOf,
   DEFAULT_PAGES,
   libraryIndex,
+  pageKind,
   pageOf,
   parsePages,
   removePage,
@@ -88,4 +92,40 @@ test('moving on a page keeps the other pages in place', () => {
   assert.deepEqual(order('a3', 0), ['a3', 'a1', 'b1', 'a2', 'b2']);
   assert.deepEqual(order('a1', 2), ['b1', 'a2', 'b2', 'a3', 'a1']);
   assert.deepEqual(order('a1', 1), ['b1', 'a2', 'b2', 'a1', 'a3']);
+});
+
+test('a page holds games, apps or both, by where Settings sends them', () => {
+  assert.equal(pageKind(three, 'games'), 'games');
+  assert.equal(pageKind(three, 'apps'), 'apps');
+  assert.equal(pageKind(three, 'work'), 'items');
+  assert.equal(pageKind(three, null), 'items');
+  assert.equal(pageKind({ ...three, apps: 'games' }, 'games'), 'items');
+});
+
+test('counts and add labels use the page noun, singular for one', () => {
+  assert.equal(countOf(27, 'games'), '27 games');
+  assert.equal(countOf(1, 'games'), '1 game');
+  assert.equal(countOf(0, 'apps'), '0 apps');
+  assert.equal(countOf(1, 'items'), '1 item');
+  assert.equal(addLabel('games'), 'Add game');
+  assert.equal(addLabel('apps'), 'Add app');
+  assert.equal(addLabel('items'), 'Add item');
+});
+
+test('an add reports what was added, what was there, and where it went', () => {
+  assert.equal(
+    addedSummary(8, 2, 'games'),
+    '8 games added · 2 already in your library',
+  );
+  assert.equal(addedSummary(1, 0, 'games'), '1 game added');
+  assert.equal(addedSummary(0, 1, 'games'), '1 game already in your library');
+  assert.equal(
+    addedSummary(3, 0, 'items', ['Games']),
+    '3 items added to Games',
+  );
+  assert.equal(
+    addedSummary(2, 0, 'items', ['Games', 'Apps']),
+    '2 items added to Games and Apps',
+  );
+  assert.equal(addedSummary(0, 0, 'games'), null);
 });

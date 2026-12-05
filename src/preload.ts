@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { AddResult, Entry } from './library.ts';
+import type { AddResult, Entry, LaunchProblem } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 
 type DropListener = (result: AddResult) => void;
@@ -22,8 +22,9 @@ window.addEventListener('drop', (event) => {
 // The renderer's only way to reach the system. Keep it small.
 const api = {
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
-  addPrograms: (): Promise<AddResult> =>
-    ipcRenderer.invoke('library:add-programs'),
+  /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */
+  addPrograms: (source: 'programs' | 'steam'): Promise<AddResult> =>
+    ipcRenderer.invoke('library:add-programs', source),
   /** Calls back with the result of each drop. Returns an unsubscribe. */
   onDrop: (listener: DropListener) => {
     dropListeners.add(listener);
@@ -39,9 +40,12 @@ const api = {
   /** Puts entries on a library page by hand. */
   setPage: (ids: string[], page: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:set-page', ids, page),
-  /** Resolves to an error message, or null once the program has started. */
-  launch: (id: string): Promise<string | null> =>
+  /** Resolves to what went wrong, or null once the program has started. */
+  launch: (id: string): Promise<LaunchProblem | null> =>
     ipcRenderer.invoke('library:launch', id),
+  /** Asks main to pick the moved program or game file. Null if canceled. */
+  locate: (id: string): Promise<Entry[] | null> =>
+    ipcRenderer.invoke('library:locate', id),
   rename: (id: string, name: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:rename', id, name),
   /** Opens File Explorer on the program. Resolves to an error message or null. */
@@ -52,6 +56,9 @@ const api = {
   /** Asks main to open a file picker for the emulator's .exe. */
   chooseEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:choose', kind),
+  /** Asks main to pick game files and add them, played by this emulator. */
+  addGameFiles: (kind: EmulatorKind): Promise<AddResult> =>
+    ipcRenderer.invoke('emulators:add-files', kind),
   /** Asks main to pick a folder and add the emulator's games found in it. */
   addGamesFolder: (kind: EmulatorKind): Promise<AddResult> =>
     ipcRenderer.invoke('emulators:add-folder', kind),

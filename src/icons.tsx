@@ -43,11 +43,18 @@ export const LibraryIcon = () => (
   </Icon>
 );
 
+/** A gear: eight teeth around a hub. */
 export const SettingsIcon = () => (
   <Icon>
-    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-    <circle cx="15" cy="7" r="2" />
-    <circle cx="9" cy="17" r="2" />
+    <path d="M10.3 3.5h3.4l.5 2.4 1.6.9 2.3-.8 1.7 2.9-1.8 1.6v1.9l1.8 1.6-1.7 2.9-2.3-.8-1.6.9-.5 2.4h-3.4l-.5-2.4-1.6-.9-2.3.8-1.7-2.9 1.8-1.6v-1.9L4.2 8.9l1.7-2.9 2.3.8 1.6-.9z" />
+    <circle cx="12" cy="12" r="2.75" />
+  </Icon>
+);
+
+/** Filled, so it reads at button size. */
+export const PlayIcon = () => (
+  <Icon fill="currentColor">
+    <path d="M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.8-6.2a.8.8 0 0 0 0-1.4L9.2 5.1a.8.8 0 0 0-1.2.7z" />
   </Icon>
 );
 

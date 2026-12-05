@@ -119,10 +119,19 @@ button {
 .app {
   position: relative;
   display: grid;
-  grid-template-rows: 1fr auto;
-  gap: 14px;
+  grid-template-rows: auto 1fr auto;
+  gap: 12px;
   height: 100%;
-  padding: 24px 24px 16px;
+  padding: 14px 24px 12px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .brand {
@@ -237,34 +246,132 @@ button.add-orb:active {
     0 6px 14px -6px var(--shadow);
 }
 
-/* Blades */
+/* Navigation: the pages as glass tabs at the top left, Settings as a gear at
+   the top right. The open one takes the accent, as an accent button does. */
 
-.blades {
+.topbar {
   display: flex;
-  min-height: 0;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
 }
 
-.blade {
-  position: relative;
+.tabs {
   display: flex;
-  flex: 0 0 64px;
+  flex: 1;
+  gap: 8px;
   min-width: 0;
-  margin-left: -18px;
+  /* Room for the focus ring and the hover glow inside the scroll box. */
+  padding: 5px;
+  margin: -5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Tabs that don't fit fade out at the right instead of showing a scrollbar;
+     the wheel and the arrow keys scroll them. The scroll padding, and the
+     spacer after the last tab, keep the open tab clear of the fade. */
+  scrollbar-width: none;
+  scroll-padding-inline-end: 28px;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+}
+
+.tabs::after {
+  flex: none;
+  width: 24px;
+  content: '';
+}
+
+.tab,
+.gear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid var(--glass-edge);
+  background: var(--gloss), rgb(255 255 255 / 0.45);
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 14px -10px var(--shadow);
+  backdrop-filter: blur(16px) saturate(1.4);
+  transition: background-color 150ms var(--ease);
+}
+
+.tab {
+  gap: 8px;
+  max-width: 15rem;
+  height: 44px;
+  padding: 0 20px 0 16px;
+  border-radius: 999px;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gear {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.tab svg,
+.gear svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.tab:hover,
+.gear:hover {
+  background-color: rgb(255 255 255 / 0.75);
+}
+
+.tab[aria-current='page'],
+.gear[aria-current='page'] {
+  border-color: oklch(from var(--accent-surface) calc(l - 0.06) c h);
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.22),
+      rgb(255 255 255 / 0.06) 50%,
+      rgb(255 255 255 / 0) 50.5%
+    ),
+    var(--accent-surface);
+  color: var(--on-accent-surface);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(0 0 0 / 0.14),
+    0 6px 14px -6px var(--shadow);
+}
+
+/* One glass pane holds every page; only the open one shows. Hidden pages
+   stay laid out (visibility, not display), so they keep their scroll. */
+.panels {
+  position: relative;
+  display: grid;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius);
-  background: rgb(255 255 255 / calc(0.5 - var(--depth, 0) * 0.1));
-  backdrop-filter: blur(22px) saturate(1.5);
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.66),
+    rgb(255 255 255 / 0.5) 45%,
+    rgb(255 255 255 / 0.26)
+  );
   box-shadow:
     inset 0 1px 0 #fff,
-    calc(var(--side, 0) * 10px) 12px 26px -10px var(--shadow);
-  transition:
-    flex-grow 220ms var(--ease),
-    background-color 220ms var(--ease);
+    0 14px 30px -12px var(--shadow);
+  backdrop-filter: blur(22px) saturate(1.5);
 }
 
-/* Aero glass reflection: two diagonal streaks across every pane. */
-.blade::before {
+/* Aero glass reflection: two diagonal streaks across the pane. */
+.panels::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -280,116 +387,55 @@ button.add-orb:active {
   pointer-events: none;
 }
 
-.spine,
 .panel {
   position: relative;
-}
-
-.blade:first-child {
-  margin-left: 0;
-}
-
-.blade.open {
-  flex-grow: 1;
-  background: linear-gradient(
-    180deg,
-    rgb(255 255 255 / 0.66),
-    rgb(255 255 255 / 0.5) 45%,
-    rgb(255 255 255 / 0.26)
-  );
-  box-shadow:
-    inset 0 1px 0 #fff,
-    -12px 14px 30px -12px var(--shadow),
-    12px 14px 30px -12px var(--shadow);
-}
-
-.spine {
   display: flex;
-  flex: 0 0 64px;
+  grid-area: 1 / 1;
   flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  padding: 20px 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  transition: background-color 150ms var(--ease);
-}
-
-.spine:hover {
-  background-color: rgb(255 255 255 / 0.55);
-}
-
-.spine:focus-visible {
-  outline-offset: -4px;
-  border-radius: var(--radius);
-}
-
-.spine svg {
-  width: 22px;
-  height: 22px;
-  flex: none;
-}
-
-.spine span {
+  min-width: 0;
   min-height: 0;
-  overflow: hidden;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-size: 1.05rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The open spine is a glass rod: sheen down its left half. */
-.blade.open > .spine {
-  background:
-    linear-gradient(
-      90deg,
-      rgb(0 0 0 / 0.12),
-      rgb(255 255 255 / 0) 12%,
-      rgb(255 255 255 / 0.36) 24%,
-      rgb(255 255 255 / 0) 36%,
-      rgb(255 255 255 / 0) 86%,
-      rgb(0 0 0 / 0.14)
-    ),
-    var(--accent-surface);
-  color: var(--on-accent-surface);
-  box-shadow: inset -1px 0 0 rgb(0 0 0 / 0.12);
-}
-
-.blade.open > .spine:focus-visible {
-  outline-color: var(--on-accent-surface);
-}
-
-.panel {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 420px;
-  padding: 26px 30px 30px;
+  padding: 16px 30px 20px;
   overflow-y: auto;
 }
 
-.panel-head {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  margin-bottom: 22px;
+.panel:not(.open) {
+  visibility: hidden;
 }
 
-.panel-head h1 {
+.panel.open {
+  animation: panel-in 180ms var(--ease);
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* The same toolbar on every page: the count at the left, then Select, Add
+   and the view switch at the right, so the switch never moves. */
+.toolbar {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+
+.toolbar h1 {
   margin: 0;
   font-size: 1.75rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.panel-head p {
-  margin: 0;
+.count {
+  margin: 0 auto 0 4px;
   color: var(--ink-muted);
+  font-size: 1.05rem;
+  font-weight: 600;
 }
 
 .hint {
@@ -399,11 +445,12 @@ button.add-orb:active {
 
 .notice {
   display: grid;
-  grid-template-columns: 34px 1fr;
+  flex: none;
+  grid-template-columns: 34px 1fr auto;
   gap: 14px;
   align-items: start;
-  margin-bottom: 20px;
-  padding: 12px 18px 12px 12px;
+  margin-bottom: 12px;
+  padding: 12px 12px 12px 12px;
   border: 1px solid var(--glass-edge);
   border-radius: 16px;
   background:
@@ -435,6 +482,40 @@ button.add-orb:active {
 
 .notice p {
   margin: 6px 0;
+}
+
+.notice .picker-icon {
+  color: inherit;
+}
+
+/* A result rather than a problem: the accent instead of signal red. */
+.notice.info {
+  background:
+    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.92), var(--tint));
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 10px 22px -12px var(--shadow);
+}
+
+.notice.info .notice-orb {
+  background:
+    var(--gloss), linear-gradient(180deg, var(--accent-light), var(--accent));
+  color: var(--on-accent);
+  box-shadow:
+    inset 0 -1px 0 rgb(0 0 0 / 0.2),
+    0 3px 8px -3px var(--shadow);
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.notice-actions .button {
+  padding: 7px 16px;
 }
 
 /* Buttons */
@@ -587,25 +668,29 @@ button.add-orb:active {
     color 150ms var(--ease);
 }
 
-.tile-more svg,
-.cover-more svg {
+.tile-more svg {
   width: 18px;
   height: 18px;
 }
 
+/* Quieter than Play beside it: white glass and muted ink. */
 .cover-more {
   anchor-name: --cover-more;
   display: grid;
-  margin-top: 6px;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: 1px solid var(--glass-edge);
+  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.9);
+  background: var(--gloss), #fff;
   color: var(--ink-muted);
-  box-shadow: 0 2px 6px -2px var(--shadow);
+  box-shadow: 0 4px 10px -6px var(--shadow);
+}
+
+.cover-more svg {
+  width: 22px;
+  height: 22px;
 }
 
 .cover-more:hover {
@@ -756,6 +841,14 @@ button.add-orb:active {
   display: none;
 }
 
+/* Started, or starting: ringed until the launch settles. */
+.tile.launching .tile-launch {
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 3px var(--accent-surface),
+    0 10px 20px -12px var(--shadow);
+}
+
 /* The space a tile being dragged will drop into. */
 .tile.dragged .tile-launch {
   opacity: 0.35;
@@ -801,26 +894,78 @@ button.add-orb:active {
     0 10px 20px -12px var(--shadow);
 }
 
-.panel-head .add-orb {
-  align-self: center;
-  width: 38px;
-  height: 38px;
-  margin-left: auto;
+.select-toggle,
+.add-button {
+  padding: 8px 18px;
 }
 
-.panel-head .add-orb svg {
-  width: 20px;
-  height: 20px;
+.add-button {
+  gap: 8px;
+  padding-left: 14px;
 }
 
-.select-toggle {
-  align-self: center;
-  padding: 6px 16px;
+.add-button svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.25;
 }
 
-.panel-head .add-orb + .view-toggle,
-.select-toggle + .view-toggle {
-  margin-left: 0;
+/* The Add menu drops from its button, right-aligned under it. */
+.add-anchor {
+  display: inline-flex;
+  anchor-scope: --add;
+}
+
+.add-button {
+  anchor-name: --add;
+}
+
+.add-menu {
+  position-anchor: --add;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block;
+  width: 20rem;
+  margin: 6px 0;
+  padding: 6px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius);
+  background:
+    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.97), var(--tint));
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 14px 28px -14px var(--shadow);
+}
+
+/* Set only when open: a display value would override the popover's hiding. */
+.add-menu:popover-open {
+  display: grid;
+  gap: 2px;
+}
+
+.add-menu-item {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  text-align: left;
+}
+
+.add-menu-item strong {
+  font-weight: 600;
+}
+
+.add-menu-item span {
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+
+.add-menu-item:hover,
+.add-menu-item:focus-visible {
+  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  outline: none;
 }
 
 .select-toggle[aria-pressed='true'] {
@@ -899,9 +1044,7 @@ button.add-orb:active {
 
 .view-toggle {
   display: flex;
-  align-self: center;
   gap: 2px;
-  margin-left: auto;
   padding: 3px;
   border: 1px solid var(--glass-edge);
   border-radius: 999px;
@@ -948,14 +1091,17 @@ button.add-orb:active {
  * center slot (fractional mid-glide), --a = |--d| and --s, its sign.
  * Everything else follows from those: the row spreads sideways, tighter past
  * the first neighbor because turned cases look narrower, dips very slightly,
- * turns inward and recedes a little. The stage reaches the blade's edges so
- * the outermost covers peek in from there.
+ * turns inward and recedes a little. The stage reaches the pane's edges so
+ * the outermost covers peek in from there. Cases stand on the stage's floor
+ * with only their reflection (--reflection case widths) below, so the name
+ * and Play button under the stage sit right under the center case; spare
+ * height goes above the cases.
  */
 .coverflow {
   display: grid;
   flex: 1;
   grid-template-rows: 1fr auto auto;
-  min-height: 260px;
+  min-height: 240px;
   margin: 0 -30px;
 }
 
@@ -963,6 +1109,8 @@ button.add-orb:active {
   position: relative;
   overflow: hidden;
   user-select: none;
+  /* The center case's middle, so the turned cases recede toward it. */
+  perspective-origin: 50% calc(100% - var(--w) * (var(--reflection) + 0.75));
 }
 
 .stage:focus-visible {
@@ -971,14 +1119,14 @@ button.add-orb:active {
 
 .cover {
   position: absolute;
-  top: 50%;
+  bottom: calc(var(--w) * var(--reflection));
   left: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   width: var(--w);
   aspect-ratio: 2 / 3;
-  margin: calc(var(--w) * -1.05) 0 0 calc(var(--w) / -2);
+  margin-left: calc(var(--w) / -2);
   /* Extra room on the left for the hinge keeps the art optically centered. */
   padding-left: calc(var(--w) * 0.05);
   container-type: inline-size;
@@ -1006,8 +1154,9 @@ button.add-orb:active {
     rotateY(calc(clamp(-1.4, var(--d), 1.4) * 26deg))
     scale(calc(1 - min(var(--a), 3) * 0.02));
   filter: brightness(calc(1 - min(var(--a), 3) * 0.06));
-  -webkit-box-reflect: below 3px
-    linear-gradient(transparent 70%, rgb(255 255 255 / 0.28));
+  /* The bottom tenth of the case, 0.15 case widths: within --reflection. */
+  -webkit-box-reflect: below 2px
+    linear-gradient(transparent 90%, rgb(255 255 255 / 0.3));
 }
 
 /* The case's plastic, laid over the face or the art alike. */
@@ -1090,10 +1239,8 @@ button.add-orb:active {
   /* SLOT in coverflow.tsx: a 28px icon and its 3px margins. */
   --slot: 34px;
   position: relative;
-  justify-self: center;
-  width: min(680px, 80%);
+  grid-column: 2;
   height: 44px;
-  margin-bottom: 4px;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -1174,17 +1321,63 @@ button.add-orb:active {
 }
 
 .cover-caption {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 30px 0;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 30px;
 }
 
-.cover-caption strong,
+.cover-title,
 .cover-rename {
-  font-size: 1.1rem;
+  font-size: 1.3rem;
   font-weight: 600;
+}
+
+.cover-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-play {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+/* The page's primary action: the strongest contrast on screen. Wide enough
+   for "Starting…", so the ⋯ beside it doesn't shift. */
+.play {
+  gap: 8px;
+  min-width: 9.5rem;
+  padding: 10px 26px 10px 22px;
+  font-size: 1.1rem;
+}
+
+.play svg {
+  width: 18px;
+  height: 18px;
+}
+
+.play[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* The strip in the middle, the position quietly beside it. */
+.cover-foot {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(0, 640px) minmax(5rem, 1fr);
+  align-items: center;
+  margin-top: 6px;
+}
+
+.cover-position {
+  grid-column: 3;
+  padding-left: 14px;
+  color: var(--ink-muted);
+  font-size: 0.85rem;
 }
 
 /* Renames in place, the same size as the title it replaces. */
@@ -1204,10 +1397,6 @@ button.add-orb:active {
 /* Hover flow would change the program being renamed. */
 .coverflow.renaming .stage {
   pointer-events: none;
-}
-
-.cover-caption span {
-  color: var(--ink-muted);
 }
 
 /* Settings */
@@ -1616,6 +1805,7 @@ button.add-orb:active {
   *::before,
   *::after {
     transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
   }
 }
 
@@ -1846,4 +2036,79 @@ button.add-orb:active {
 
 .move-select:disabled {
   opacity: 0.45;
+}
+
+/* Add emulated game */
+
+.add-game {
+  width: min(660px, calc(100vw - 48px));
+  padding: 16px 22px 22px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 18px;
+  background:
+    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.97), var(--tint));
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 24px 48px -20px var(--shadow);
+}
+
+.add-game[open] {
+  animation: unfold 220ms var(--ease);
+}
+
+.add-game::backdrop {
+  background: oklch(from var(--accent) 0.85 min(c, 0.08) h / 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.add-game-step {
+  margin-bottom: 12px;
+}
+
+.add-game-back {
+  margin-top: 14px;
+  padding: 7px 16px;
+}
+
+.played-with {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  font-size: 1.1rem;
+}
+
+.played-with select {
+  padding: 6px 10px;
+  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  border-radius: var(--radius-inner);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+
+.add-game .emulator-path {
+  margin: 4px 0 18px;
+}
+
+.add-game-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.link-button {
+  margin-top: 16px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link-button:hover {
+  color: var(--ink);
 }

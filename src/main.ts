@@ -20,6 +20,7 @@ import started from 'electron-squirrel-startup';
 import { coverUrls, readGameId } from './gametdb.ts';
 import {
   cleanName,
+  isInLibrary,
   moveEntry,
   newEntry,
   newGameEntry,
@@ -28,6 +29,7 @@ import {
   parseLibrary,
   type AddResult,
   type Entry,
+  type LaunchProblem,
 } from './library.ts';
 import {
   BLOCK,
@@ -46,9 +48,11 @@ import {
   EMULATORS,
   emulatorsFor,
   findGames,
+  gameExtensions,
   isEmulatorKind,
   launchArgs,
   parseEmulatorPaths,
+  plays,
   SYSTEMS,
   systemsOf,
   type EmulatorInfo,
@@ -180,14 +184,21 @@ async function addFromPaths(
 ): Promise<AddResult> {
   const errors: string[] = [];
   const before = library.length;
+  let skipped = 0;
   for (const source of paths) {
     try {
       if (source.toLowerCase().endsWith('.url')) {
-        library.push(await steamFromPath(source));
+        const entry = await steamFromPath(source);
+        if (isInLibrary(library, entry)) skipped++;
+        else library.push(entry);
         continue;
       }
       const kinds = emulatorsFor(source);
       if (kinds.length > 0) {
+        if (isInLibrary(library, { target: source, args: '' })) {
+          skipped++;
+          continue;
+        }
         const consoles = new Set(kinds.flatMap(systemsOf));
         const system = consoles.size > 1 ? await detectSystem(source) : null;
         library.push(
@@ -204,6 +215,10 @@ async function addFromPaths(
         ? shell.readShortcutLink(source)
         : undefined;
       const entry = newEntry(randomUUID(), source, shortcut);
+      if (isInLibrary(library, entry)) {
+        skipped++;
+        continue;
+      }
       const stat = await fs.stat(entry.target).catch(() => null);
       if (!stat?.isFile()) throw new Error('the program file is missing.');
       const icon = await app.getFileIcon(entry.target, { size: 'large' });
@@ -214,7 +229,7 @@ async function addFromPaths(
     }
   }
   await saveLibrary();
-  return { library, added: library.length - before, errors };
+  return { library, added: library.length - before, skipped, errors };
 }
 
 /** A library entry for a game, played by the first of `kinds` set up. */
@@ -259,29 +274,62 @@ async function steamFromPath(source: string): Promise<Entry> {
   return { ...entry, icon: icon.isEmpty() ? '' : icon.toDataURL() };
 }
 
+/** A file dialog over the window that asked for it. */
+function openDialog(event: IpcMainInvokeEvent, options: OpenDialogOptions) {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return window
+    ? dialog.showOpenDialog(window, options)
+    : dialog.showOpenDialog(options);
+}
+
+const nothingAdded = (errors: string[] = []): AddResult => ({
+  library,
+  added: 0,
+  skipped: 0,
+  errors,
+});
+
 async function pickAndAdd(
   event: IpcMainInvokeEvent,
   options: OpenDialogOptions,
+  prefer?: EmulatorKind,
 ): Promise<AddResult> {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  const result = window
-    ? await dialog.showOpenDialog(window, options)
-    : await dialog.showOpenDialog(options);
-  if (result.canceled) return { library, added: 0, errors: [] };
-  return addFromPaths(result.filePaths);
+  const result = await openDialog(event, options);
+  if (result.canceled) return nothingAdded();
+  return addFromPaths(result.filePaths, prefer);
 }
 
-async function launch(id: unknown): Promise<string | null> {
+/** The picker filter for an emulator's games. */
+const gameFilter = (kind: EmulatorKind) => ({
+  name: `${EMULATORS[kind].name} games`,
+  extensions: gameExtensions(kind),
+});
+
+const isFile = (file: string) =>
+  fs.stat(file).then(
+    (stat) => stat.isFile(),
+    () => false,
+  );
+
+async function launch(id: unknown): Promise<LaunchProblem | null> {
   const entry = library.find((item) => item.id === id);
-  if (!entry) return 'That program is no longer in your library.';
+  if (!entry) return { message: 'That program is no longer in your library.' };
   if (entry.steamAppId) {
     // The ID was checked to be digits when the library was read.
     return shell.openExternal(`steam://rungameid/${entry.steamAppId}`).then(
       () => null,
-      () => `Couldn't start ${entry.name}: Steam didn't open. Is it installed?`,
+      () => ({
+        message: `Couldn't start ${entry.name}: Steam didn't open. Is it installed?`,
+      }),
     );
   }
   if (entry.emulator) return launchGame(entry, entry.emulator);
+  if (!(await isFile(entry.target))) {
+    return {
+      message: `Couldn't start ${entry.name}: its program isn't at ${entry.target} anymore. It may have been moved or uninstalled.`,
+      locate: 'program',
+    };
+  }
   // No shell: args go to the program as-is, exactly as the shortcut had them.
   const child = spawn(entry.target, entry.args ? [entry.args] : [], {
     argv0: `"${entry.target}"`,
@@ -290,26 +338,33 @@ async function launch(id: unknown): Promise<string | null> {
     stdio: 'ignore',
     windowsVerbatimArguments: true,
   });
-  return whenStarted(
-    child,
-    entry.name,
-    'its program file is missing. It may have been moved or uninstalled; remove it and add it again.',
-  );
+  // ENOENT here, with the program found above, means its start folder is gone.
+  return whenStarted(child, entry.name, {
+    message: `its start folder ${entry.cwd} is missing.`,
+    locate: 'program',
+  });
 }
 
-async function launchGame(entry: Entry, kind: EmulatorKind) {
+/** Checks the emulator, then the game, so the page can offer to find either. */
+async function launchGame(
+  entry: Entry,
+  kind: EmulatorKind,
+): Promise<LaunchProblem | null> {
   const emulator = EMULATORS[kind];
   const exe = emulatorPaths[kind];
-  if (!exe) {
-    return `Couldn't start ${entry.name}: set up ${emulator.name} in Settings first.`;
+  if (!exe || !(await isFile(exe))) {
+    return {
+      message: exe
+        ? `Couldn't start ${entry.name}: ${emulator.name} isn't at ${exe} anymore.`
+        : `Couldn't start ${entry.name}: ${emulator.name} isn't set up yet.`,
+      locate: 'emulator',
+    };
   }
-  if (
-    !(await fs.stat(entry.target).then(
-      (s) => s.isFile(),
-      () => false,
-    ))
-  ) {
-    return `Couldn't start ${entry.name}: its game file is missing. It may have been moved; remove it and add it again.`;
+  if (!(await isFile(entry.target))) {
+    return {
+      message: `Couldn't start ${entry.name}: its game file isn't at ${entry.target} anymore.`,
+      locate: 'game',
+    };
   }
   // No shell, and the game path is its own argument, quoted by Node.
   const child = spawn(exe, launchArgs(kind, entry.target), {
@@ -317,36 +372,41 @@ async function launchGame(entry: Entry, kind: EmulatorKind) {
     detached: true,
     stdio: 'ignore',
   });
-  return whenStarted(
-    child,
-    entry.name,
-    `${emulator.name} isn't at ${exe} anymore. Choose it again in Settings.`,
-  );
+  return whenStarted(child, entry.name, {
+    message: `${emulator.name} isn't at ${exe} anymore.`,
+    locate: 'emulator',
+  });
 }
 
-/** Resolves to null once the child is running, or to a message saying why not. */
+/**
+ * Resolves to null once the child is running, or to the problem that stopped
+ * it. `missing` is what an ENOENT means for this launch.
+ */
 function whenStarted(
   child: ReturnType<typeof spawn>,
   name: string,
-  missing: string,
-): Promise<string | null> {
+  missing: LaunchProblem,
+): Promise<LaunchProblem | null> {
   return new Promise((resolve) => {
     child.once('spawn', () => {
       child.unref();
       resolve(null);
     });
-    child.once('error', (error: NodeJS.ErrnoException) =>
-      resolve(`Couldn't start ${name}: ${launchProblem(error, missing)}`),
-    );
+    child.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        resolve({
+          ...missing,
+          message: `Couldn't start ${name}: ${missing.message}`,
+        });
+      } else {
+        const reason =
+          error.code === 'EACCES' || error.code === 'EPERM'
+            ? 'Windows denied permission.'
+            : error.message;
+        resolve({ message: `Couldn't start ${name}: ${reason}` });
+      }
+    });
   });
-}
-
-function launchProblem(error: NodeJS.ErrnoException, missing: string): string {
-  if (error.code === 'ENOENT') return missing;
-  if (error.code === 'EACCES' || error.code === 'EPERM') {
-    return 'Windows denied permission.';
-  }
-  return error.message;
 }
 
 /** Steam's install folder, or null if Steam isn't installed. Read once. */
@@ -567,73 +627,74 @@ async function downloadGameTdbCover(gameId: string): Promise<string | null> {
 
 function registerIpc() {
   ipcMain.handle('library:list', () => library);
-  ipcMain.handle('library:add-programs', (event) =>
-    pickAndAdd(event, {
-      title: 'Add Program',
-      defaultPath: app.getPath('desktop'),
-      properties: ['openFile', 'multiSelections'],
-      filters: [
-        {
-          name: 'Programs, shortcuts and games',
-          extensions: [
-            'exe',
-            'lnk',
-            'url',
-            ...new Set(
-              Object.values(SYSTEMS).flatMap((system) =>
-                system.extensions.map((extension) => extension.slice(1)),
-              ),
-            ),
-          ],
-        },
-      ],
-    }),
+  // Steam games come as the .url shortcuts Steam puts on the desktop.
+  ipcMain.handle('library:add-programs', (event, source: unknown) =>
+    pickAndAdd(
+      event,
+      source === 'steam'
+        ? {
+            title: 'Add a Steam game',
+            defaultPath: app.getPath('desktop'),
+            properties: ['openFile', 'multiSelections'],
+            filters: [{ name: 'Steam game shortcuts', extensions: ['url'] }],
+          }
+        : {
+            title: 'Add a program',
+            defaultPath: app.getPath('desktop'),
+            properties: ['openFile', 'multiSelections'],
+            filters: [
+              { name: 'Programs and shortcuts', extensions: ['exe', 'lnk'] },
+            ],
+          },
+    ),
   );
   ipcMain.handle('emulators:list', emulatorList);
   ipcMain.handle('emulators:choose', async (event, kind: unknown) => {
     if (!isEmulatorKind(kind)) return emulatorList();
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const options: OpenDialogOptions = {
+    const result = await openDialog(event, {
       title: `Choose ${EMULATORS[kind].name}`,
       defaultPath: emulatorPaths[kind] ?? app.getPath('desktop'),
       properties: ['openFile'],
       filters: [{ name: 'Programs', extensions: ['exe'] }],
-    };
-    const result = window
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options);
+    });
     if (!result.canceled) {
       emulatorPaths[kind] = result.filePaths[0];
       await saveEmulators();
     }
     return emulatorList();
   });
+  ipcMain.handle('emulators:add-files', (event, kind: unknown) => {
+    if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
+      return nothingAdded(['Set up the emulator first.']);
+    }
+    // Where the last of its games was added from, likely where the rest are.
+    const last = library.findLast((item) => item.emulator === kind);
+    return pickAndAdd(
+      event,
+      {
+        title: `Add ${EMULATORS[kind].name} games`,
+        defaultPath: last?.cwd ?? path.dirname(emulatorPaths[kind]),
+        properties: ['openFile', 'multiSelections'],
+        filters: [gameFilter(kind)],
+      },
+      kind,
+    );
+  });
   ipcMain.handle('emulators:add-folder', async (event, kind: unknown) => {
     if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
-      return { library, added: 0, errors: ['Set up the emulator first.'] };
+      return nothingAdded(['Set up the emulator first.']);
     }
     const { name } = EMULATORS[kind];
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const options: OpenDialogOptions = {
+    const result = await openDialog(event, {
       title: `Add a folder of ${name} games`,
       defaultPath: path.dirname(emulatorPaths[kind]),
       properties: ['openDirectory'],
-    };
-    const result = window
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options);
-    if (result.canceled) return { library, added: 0, errors: [] };
+    });
+    if (result.canceled) return nothingAdded();
     const folder = result.filePaths[0];
-    const have = new Set(library.map((item) => item.target.toLowerCase()));
-    const games = (await findGames(folder, kind)).filter(
-      (game) => !have.has(game.toLowerCase()),
-    );
+    const games = await findGames(folder, kind);
     if (games.length === 0) {
-      return {
-        library,
-        added: 0,
-        errors: [`No ${name} games in ${folder} that aren't already added.`],
-      };
+      return nothingAdded([`No ${name} games in ${folder}.`]);
     }
     return addFromPaths(games, kind);
   });
@@ -649,9 +710,44 @@ function registerIpc() {
     const valid =
       Array.isArray(paths) &&
       paths.every((p) => typeof p === 'string' && path.win32.isAbsolute(p));
-    if (!valid)
-      return { library, added: 0, errors: ["That drop couldn't be read."] };
+    if (!valid) return nothingAdded(["That drop couldn't be read."]);
     return addFromPaths(paths.slice(0, 200));
+  });
+  // Finds a program or game file that moved. Resolves to the library, or null
+  // if the picker was canceled.
+  ipcMain.handle('library:locate', async (event, id: unknown) => {
+    const entry = library.find((item) => item.id === id);
+    if (!entry || entry.steamAppId) return null;
+    const kind = entry.emulator;
+    const result = await openDialog(event, {
+      title: `Locate ${entry.name}`,
+      defaultPath: entry.target,
+      properties: ['openFile'],
+      filters: [
+        kind ? gameFilter(kind) : { name: 'Programs', extensions: ['exe'] },
+      ],
+    });
+    const file = result.filePaths[0];
+    if (
+      result.canceled ||
+      !path.win32.isAbsolute(file) ||
+      (kind ? !plays(kind, file) : path.extname(file).toLowerCase() !== '.exe')
+    ) {
+      return null;
+    }
+    // A start folder that was the program's own folder moves with it.
+    const movesCwd = kind || entry.cwd === path.dirname(entry.target);
+    library = library.map((item) =>
+      item.id === entry.id
+        ? {
+            ...item,
+            target: file,
+            cwd: movesCwd ? path.dirname(file) : item.cwd,
+          }
+        : item,
+    );
+    await saveLibrary();
+    return library;
   });
   ipcMain.handle('library:remove', async (_event, ids: unknown) => {
     if (!Array.isArray(ids)) return library;

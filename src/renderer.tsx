@@ -4,17 +4,34 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import { createRoot } from 'react-dom/client';
-import { moveEntry, type AddResult, type Entry } from './library.ts';
-import type { EmulatorInfo } from './emulators.ts';
+import {
+  moveEntry,
+  type AddResult,
+  type Entry,
+  type LaunchProblem,
+} from './library.ts';
+import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
 import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
-import { LibrarySection, SettingsSection, VIEW_KEY } from './sections.tsx';
-import { libraryIndex, pageOf, parsePages, type Page } from './pages.ts';
+import {
+  LibrarySection,
+  SettingsSection,
+  VIEW_KEY,
+  type Launching,
+  type Notice,
+} from './sections.tsx';
+import {
+  addedSummary,
+  libraryIndex,
+  pageKind,
+  pageOf,
+  parsePages,
+  type Page,
+} from './pages.ts';
 import { PageIconView, PageMoveContext } from './pages-ui.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import './index.css';
@@ -23,8 +40,14 @@ const api = window.addedami;
 const ACCENT_KEY = 'addedami.accent';
 const PAGES_KEY = 'addedami.pages';
 
-/** A blade: one library page, the whole library, or Settings. */
-type Blade = { id: string; title: string; icon: ReactNode; page?: Page };
+/** A tab: one library page, or the whole library when pages are off. */
+type Tab = { id: string; title: string; icon: ReactNode; page?: Page };
+
+/**
+ * How long a started program stays marked as started. Launching it again is
+ * ignored until then, so a double-click or a held Enter starts it once.
+ */
+const STARTED_FOR = 1500;
 
 function usePages() {
   const [pages, setPages] = useState(() =>
@@ -58,34 +81,31 @@ function useAccent() {
 function App() {
   const [library, setLibrary] = useState<Entry[]>([]);
   const [active, setActive] = useState('library');
-  const [errors, setErrors] = useState<string[]>([]);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [launching, setLaunching] = useState<Launching | null>(null);
   const [dragging, setDragging] = useState(false);
   const [accent, setAccent] = useAccent();
   const [pages, setPages] = usePages();
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
+  // Entries being started; a second launch of one of them is ignored.
+  const starting = useRef(new Set<string>());
 
-  const blades: Blade[] = [
-    ...(pages.split
-      ? pages.list.map((page) => ({
-          id: `page-${page.id}`,
-          title: page.name,
-          icon: <PageIconView icon={page.icon} />,
-          page,
-        }))
-      : [{ id: 'library', title: 'Library', icon: <LibraryIcon /> }]),
-    { id: 'settings', title: 'Settings', icon: <SettingsIcon /> },
-  ];
-  // A removed page, or pages turned on or off: the first blade opens.
-  const activeIndex = Math.max(
-    0,
-    blades.findIndex((blade) => blade.id === active),
-  );
-  const current = blades[activeIndex];
+  const tabs: Tab[] = pages.split
+    ? pages.list.map((page) => ({
+        id: `page-${page.id}`,
+        title: page.name,
+        icon: <PageIconView icon={page.icon} />,
+        page,
+      }))
+    : [{ id: 'library', title: 'Library', icon: <LibraryIcon /> }];
+  const destinations = [...tabs.map((tab) => tab.id), 'settings'];
+  // A removed page, or pages turned on or off: the first tab opens.
+  const activeId = destinations.includes(active) ? active : destinations[0];
 
   // Drops arrive through a listener set up once; it reads the latest state.
-  const latest = useRef({ library, pages, current });
+  const latest = useRef({ library, pages, emulators, activeId });
   useLayoutEffect(() => {
-    latest.current = { library, pages, current };
+    latest.current = { library, pages, emulators, activeId };
   });
 
   useEffect(() => {
@@ -93,37 +113,73 @@ function App() {
     api.emulators().then(setEmulators);
   }, []);
 
-  async function showAdded({ library: next, added, errors }: AddResult) {
-    const { library: before, pages, current } = latest.current;
+  // A tab scrolled out of view on a narrow window comes back into it.
+  useEffect(() => {
+    document
+      .getElementById(`${activeId}-tab`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeId]);
+
+  /**
+   * Shows what an add did, on the page it was added from. Resolves to false
+   * if nothing happened (the picker was canceled).
+   */
+  async function showAdded(result: AddResult, from: string) {
+    const { library: before, pages } = latest.current;
     const known = new Set(before.map((entry) => entry.id));
-    const fresh = next.filter((entry) => !known.has(entry.id));
-    setLibrary(next);
-    if (added === 0 && errors.length === 0) return; // dialog canceled
-    const summary =
-      added > 0 && errors.length > 0
-        ? [`Added ${added}. Some couldn't be added:`]
-        : [];
-    setErrors([...summary, ...errors]);
-    const page = current.page;
+    const page = pages.split
+      ? pages.list.find((p) => `page-${p.id}` === from)
+      : undefined;
+    let next = result.library;
     if (page) {
       // Added while a page is open: it stays on that page.
-      const elsewhere = fresh
+      const elsewhere = next
+        .filter((entry) => !known.has(entry.id))
         .filter((entry) => pageOf(entry, pages) !== page.id)
         .map((entry) => entry.id);
-      if (elsewhere.length > 0) {
-        setLibrary(await api.setPage(elsewhere, page.id));
-      }
-    } else if (current.id === 'settings') {
-      setActive(
-        pages.split && fresh.length > 0
-          ? `page-${pageOf(fresh[0], pages)}`
-          : 'library',
-      );
+      if (elsewhere.length > 0) next = await api.setPage(elsewhere, page.id);
     }
+    setLibrary(next);
+    const landed = pages.split
+      ? [
+          ...new Set(
+            next
+              .filter((entry) => !known.has(entry.id))
+              .map((entry) => pageOf(entry, pages)),
+          ),
+        ]
+      : [];
+    // Added from Settings: the page they went to opens.
+    let shown = from;
+    if (from === 'settings' && result.added > 0) {
+      shown = pages.split ? `page-${landed[0]}` : 'library';
+    }
+    const shownPage = shown.startsWith('page-') ? shown.slice(5) : null;
+    // Named only when they didn't all land on the page shown.
+    const elsewhere =
+      landed.length === 1 && landed[0] === shownPage
+        ? []
+        : landed.map((id) => pages.list.find((p) => p.id === id)?.name ?? id);
+    const summary = addedSummary(
+      result.added,
+      result.skipped,
+      pageKind(pages, landed.length > 1 ? null : (landed[0] ?? shownPage)),
+      elsewhere,
+    );
+    const messages = summary ? [summary, ...result.errors] : result.errors;
+    if (messages.length === 0) return false;
+    setActive(shown);
+    setNotice({
+      at: shown,
+      tone: result.errors.length > 0 ? 'error' : 'info',
+      messages,
+    });
+    return true;
   }
 
-  async function add(pick: () => Promise<AddResult>) {
-    showAdded(await pick());
+  async function add(pick: () => Promise<AddResult>, from: string) {
+    setNotice(null);
+    return showAdded(await pick(), from);
   }
 
   // Dropped files are added by the preload; this only shows the overlay and
@@ -152,11 +208,77 @@ function App() {
     };
   }, []);
 
-  useEffect(() => api.onDrop(showAdded), []);
+  useEffect(
+    () => api.onDrop((result) => showAdded(result, latest.current.activeId)),
+    [],
+  );
 
   async function launch(entry: Entry) {
-    const error = await api.launch(entry.id);
-    setErrors(error ? [error] : []);
+    if (starting.current.has(entry.id)) return;
+    starting.current.add(entry.id);
+    const from = latest.current.activeId;
+    setNotice(null);
+    setLaunching({ id: entry.id, started: false });
+    const problem = await api.launch(entry.id);
+    if (problem) {
+      starting.current.delete(entry.id);
+      setLaunching(null);
+      setNotice({
+        at: from,
+        tone: 'error',
+        messages: [problem.message],
+        actions: recoveries(entry, problem),
+      });
+      return;
+    }
+    setLaunching({ id: entry.id, started: true });
+    setTimeout(() => {
+      starting.current.delete(entry.id);
+      setLaunching((now) => (now?.id === entry.id ? null : now));
+    }, STARTED_FOR);
+  }
+
+  /** What a failed launch offers: find the missing file, then try again. */
+  function recoveries(entry: Entry, problem: LaunchProblem) {
+    const retry = { label: 'Try again', run: () => launch(entry) };
+    const kind = entry.emulator;
+    if (problem.locate === 'emulator' && kind) {
+      const name = emulators.find((e) => e.kind === kind)?.name;
+      return [
+        { label: `Locate ${name ?? 'the emulator'}`, run: () => locate(kind) },
+        retry,
+      ];
+    }
+    if (problem.locate === 'game' || problem.locate === 'program') {
+      return [
+        {
+          label:
+            problem.locate === 'game' ? 'Locate game file' : 'Locate program',
+          run: async () => {
+            const next = await api.locate(entry.id);
+            if (!next) return;
+            setLibrary(next);
+            launch(entry);
+          },
+        },
+        retry,
+      ];
+    }
+    return [retry];
+
+    async function locate(kind: EmulatorKind) {
+      const before = latest.current.emulators.find((e) => e.kind === kind);
+      const list = await chooseEmulator(kind);
+      if (list.find((e) => e.kind === kind)?.path !== before?.path) {
+        launch(entry);
+      }
+    }
+  }
+
+  async function chooseEmulator(kind: EmulatorKind) {
+    const list = await api.chooseEmulator(kind);
+    setEmulators(list);
+    return list;
   }
 
   async function remove(ids: string[]) {
@@ -175,45 +297,68 @@ function App() {
 
   async function showInFolder(entry: Entry) {
     const error = await api.showInFolder(entry.id);
-    setErrors(error ? [error] : []);
+    setNotice(
+      error ? { at: activeId, tone: 'error', messages: [error] } : null,
+    );
   }
 
-  function content(blade: Blade): ReactNode {
-    if (blade.id === 'settings') {
+  const noticeFor = (id: string) => (notice?.at === id ? notice : null);
+
+  function content(id: string): ReactNode {
+    if (id === 'settings') {
       return (
         <SettingsSection
           accent={accent}
           onAccent={setAccent}
           pages={pages}
           onPages={setPages}
+          notice={noticeFor(id)}
+          onDismissNotice={() => setNotice(null)}
           emulators={emulators}
-          onChooseEmulator={async (kind) =>
-            setEmulators(await api.chooseEmulator(kind))
+          onChooseEmulator={chooseEmulator}
+          onAddGamesFolder={(kind) =>
+            add(() => api.addGamesFolder(kind), 'settings')
           }
-          onAddGamesFolder={(kind) => add(() => api.addGamesFolder(kind))}
           onClearEmulator={async (kind) =>
             setEmulators(await api.clearEmulator(kind))
           }
         />
       );
     }
-    const page = blade.page;
+    const tab = tabs.find((t) => t.id === id)!;
+    const page = tab.page;
     const shown = page
       ? library.filter((entry) => pageOf(entry, pages) === page.id)
       : library;
     return (
       <LibrarySection
-        title={blade.title}
+        title={tab.title}
+        kind={pageKind(pages, page?.id ?? null)}
         viewKey={page ? `addedami.view.${page.id}` : VIEW_KEY}
         pageId={page?.id ?? null}
         library={shown}
-        errors={errors}
+        notice={noticeFor(id)}
+        onDismissNotice={() => setNotice(null)}
+        launching={launching}
         onLaunch={launch}
         onRemove={remove}
-        onMove={(id, to) => move(id, libraryIndex(library, shown, id, to))}
+        onMove={(entryId, to) =>
+          move(entryId, libraryIndex(library, shown, entryId, to))
+        }
         onRename={rename}
         onShowInFolder={showInFolder}
-        onAdd={() => add(api.addPrograms)}
+        onAdd={(source) => add(() => api.addPrograms(source), id)}
+        emulators={emulators}
+        onChooseEmulator={chooseEmulator}
+        onAddEmulated={(how, kind) =>
+          add(
+            () =>
+              how === 'file'
+                ? api.addGameFiles(kind)
+                : api.addGamesFolder(kind),
+            id,
+          )
+        }
       />
     );
   }
@@ -228,59 +373,76 @@ function App() {
         }
       : null;
 
-  // Arrow keys move between spines, ready for keyboard and controller use.
-  function onSpineKey(event: KeyboardEvent, index: number) {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[
-      event.key
-    ];
+  // Left and Right move along the tabs and on to Settings, for keyboard and
+  // controller use.
+  function onNavKey(event: KeyboardEvent, id: string) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const next = blades[(index + step + blades.length) % blades.length];
-    setActive(next.id);
-    document.getElementById(`${next.id}-spine`)?.focus();
+    const at = destinations.indexOf(id);
+    const next =
+      destinations[(at + step + destinations.length) % destinations.length];
+    setActive(next);
+    document.getElementById(`${next}-tab`)?.focus();
   }
+
+  const started = launching && library.find((e) => e.id === launching.id);
 
   return (
     <PageMoveContext value={pageMove}>
       <Aurora />
       <div className="app">
-        <main className="blades">
-          {blades.map((blade, index) => {
-            const open = index === activeIndex;
-            return (
-              <section
-                key={blade.id}
-                className={open ? 'blade open' : 'blade'}
-                // Blades nearer the open one sit on top, like a fanned stack;
-                // --depth dims them and --side throws their shadow outward.
-                style={
-                  {
-                    zIndex: blades.length - Math.abs(index - activeIndex),
-                    '--depth': Math.abs(index - activeIndex),
-                    '--side': Math.sign(index - activeIndex),
-                  } as CSSProperties
-                }
-                aria-labelledby={`${blade.id}-spine`}
+        <header className="topbar">
+          <nav
+            className="tabs"
+            aria-label="Library pages"
+            onWheel={(event) => {
+              event.currentTarget.scrollLeft += event.deltaY;
+            }}
+          >
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                id={`${tab.id}-tab`}
+                className="tab"
+                aria-current={tab.id === activeId ? 'page' : undefined}
+                aria-controls={`${tab.id}-panel`}
+                title={tab.title}
+                onClick={() => setActive(tab.id)}
+                onKeyDown={(event) => onNavKey(event, tab.id)}
               >
-                <button
-                  id={`${blade.id}-spine`}
-                  className="spine"
-                  aria-expanded={open}
-                  aria-controls={`${blade.id}-panel`}
-                  onClick={() => setActive(blade.id)}
-                  onKeyDown={(event) => onSpineKey(event, index)}
-                >
-                  {blade.icon}
-                  <span>{blade.title}</span>
-                </button>
-                {open && (
-                  <div id={`${blade.id}-panel`} className="panel">
-                    {content(blade)}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+                {tab.icon}
+                <span>{tab.title}</span>
+              </button>
+            ))}
+          </nav>
+          <button
+            id="settings-tab"
+            className="gear"
+            aria-label="Settings"
+            title="Settings"
+            aria-current={activeId === 'settings' ? 'page' : undefined}
+            aria-controls="settings-panel"
+            onClick={() => setActive('settings')}
+            onKeyDown={(event) => onNavKey(event, 'settings')}
+          >
+            <SettingsIcon />
+          </button>
+        </header>
+        {/* Every page stays mounted and only the open one shows, so each
+            keeps its view, its selection and where it was scrolled to. */}
+        <main className="panels">
+          {destinations.map((id) => (
+            <section
+              key={id}
+              id={`${id}-panel`}
+              className={id === activeId ? 'panel open' : 'panel'}
+              aria-labelledby={`${id}-tab`}
+              inert={id !== activeId}
+            >
+              {content(id)}
+            </section>
+          ))}
         </main>
         <footer className="brand">
           <div
@@ -291,6 +453,12 @@ function App() {
           />
         </footer>
       </div>
+      <p className="visually-hidden" role="status">
+        {started &&
+          (launching.started
+            ? `${started.name} started`
+            : `Starting ${started.name}`)}
+      </p>
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">
           <div className="drop-card">
