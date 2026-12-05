@@ -15,7 +15,8 @@ launch options, and its icon for you.
   one Library. Anything added while a page is open goes on that page; move
   one with its ⋯ menu, or several with Select. Each page keeps its own grid
   or cover flow view, and the game it had selected and where it was
-  scrolled while you're on another page.
+  scrolled while you're on another page. Addedami opens on the last page
+  you had open.
 - **Add** (in each page's toolbar, beside the count): on Games, choose an
   emulated game, a Steam game (its desktop shortcut) or a PC game (its
   `.exe` or shortcut); on Apps, pick programs and shortcuts, opening on your
