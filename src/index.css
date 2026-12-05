@@ -1958,6 +1958,34 @@ button.add-orb:active {
   outline: none;
 }
 
+/* Quiet arrows beside Remove: the order matters less than the name. */
+.page-move {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-inner);
+  background: none;
+  color: var(--ink-muted);
+}
+
+.page-move svg {
+  width: 20px;
+  height: 20px;
+}
+
+.page-move:hover:enabled {
+  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  color: var(--ink);
+}
+
+.page-move:disabled {
+  opacity: 0.35;
+}
+
 .icon-choice[aria-pressed='true'] {
   border-color: transparent;
   background: var(--gloss), var(--accent-surface);

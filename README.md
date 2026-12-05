@@ -10,8 +10,8 @@ launch options, and its icon for you.
 
 - **Pages:** the library starts as two pages, each a tab at the top left:
   Games (emulator and Steam games) and Apps (everything else). Settings is
-  the gear at the top right. In Settings, add, rename and remove pages, give
-  each an icon, choose where games and programs go, or turn pages off for
+  the gear at the top right. In Settings, add, rename, reorder and remove
+  pages, give each an icon, choose where games and programs go, or turn pages off for
   one Library. Anything added while a page is open goes on that page; move
   one with its ⋯ menu, or several with Select. Each page keeps its own grid
   or cover flow view, and the game it had selected and where it was
