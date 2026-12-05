@@ -372,7 +372,7 @@ export function LibrarySection(props: {
         <div className="empty">
           <p>
             {pageId
-              ? `Nothing on this page yet. Use ${addLabel(kind)} above or drag files onto the window to add them here, or move something here with its â‹¯ menu.`
+              ? `Nothing on this page yet. Use ${addLabel(kind)} above or drag files onto the window to add them here, or move something here with its ⋯ menu.`
               : `Your library is empty. Use ${addLabel(kind)} above, or drag programs, shortcuts or games onto this window.`}
           </p>
         </div>
@@ -491,7 +491,7 @@ export function LibrarySection(props: {
                       }}
                     >
                       <option value="" disabled>
-                        Move toâ€¦
+                        Move to…
                       </option>
                       {pageMove.pages
                         .filter((page) => page.id !== pageId)
@@ -523,7 +523,7 @@ export function LibrarySection(props: {
 }
 
 /**
- * A program tile. Its actions sit behind the â‹¯ button, in a bar over the tile.
+ * A program tile. Its actions sit behind the ⋯ button, in a bar over the tile.
  * While selecting (`ticked` isn't null) a click ticks it instead of launching.
  * Dragging it, or Alt+Left and Alt+Right, moves it in the library.
  */
