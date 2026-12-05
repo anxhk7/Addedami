@@ -19,6 +19,7 @@ import {
   LibraryIcon,
   PlusIcon,
 } from './icons.tsx';
+import { LOGOS } from './logos.ts';
 
 const VIEW_KEY = 'addedami.libraryView';
 const VIEWS = [
@@ -431,36 +432,54 @@ export function SettingsSection(props: {
         <ul className="emulators">
           {props.emulators.map((emulator) => (
             <li key={emulator.kind} className="emulator">
-              <div>
-                <strong>{emulator.name}</strong>
-                <span className="hint">{emulator.plays}</span>
+              <div className="emulator-info">
+                <div className="emulator-title">
+                  <strong>{emulator.name}</strong>
+                  {emulator.systems.map((system) =>
+                    LOGOS[system.id] ? (
+                      <img
+                        key={system.id}
+                        className="system-logo"
+                        src={LOGOS[system.id]}
+                        alt={system.name}
+                        title={system.name}
+                      />
+                    ) : (
+                      <span key={system.id} className="hint">
+                        {system.name}
+                      </span>
+                    ),
+                  )}
+                </div>
                 <p className="emulator-path" title={emulator.path ?? undefined}>
                   {emulator.path ?? 'Not set up'}
                 </p>
               </div>
-              {emulator.path && (
-                <button
-                  className="button glossy-text"
-                  onClick={() => props.onAddGamesFolder(emulator.kind)}
-                >
-                  Add games folder
-                </button>
-              )}
-              <button
-                className="button plain"
-                onClick={() => props.onChooseEmulator(emulator.kind)}
-              >
-                {emulator.path ? 'Change' : 'Choose'}
-              </button>
-              {emulator.path && (
+              <div className="emulator-actions">
+                {emulator.path && (
+                  <button
+                    className="button glossy-text"
+                    onClick={() => props.onAddGamesFolder(emulator.kind)}
+                  >
+                    Add games folder
+                  </button>
+                )}
                 <button
                   className="button plain"
-                  aria-label={`Remove ${emulator.name}`}
-                  onClick={() => props.onClearEmulator(emulator.kind)}
+                  onClick={() => props.onChooseEmulator(emulator.kind)}
                 >
-                  Remove
+                  {emulator.path ? 'Change' : 'Choose'}
                 </button>
-              )}
+                {emulator.path && (
+                  <button
+                    className="button plain"
+                    aria-label={`Remove ${emulator.name}`}
+                    onClick={() => props.onClearEmulator(emulator.kind)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>

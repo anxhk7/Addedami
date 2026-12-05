@@ -11,11 +11,24 @@ launch options, and its icon for you.
 - **+ button** (in the Library header): opens on your Desktop. Pick one or many `.exe` files or
   shortcuts; a shortcut's arguments and start folder carry over. Steam game
   shortcuts work too, and launch through Steam.
-- **Emulator games:** set up Dolphin in Settings, then add a whole games
-  folder at once, or single GameCube and Wii games (`.iso`, `.wbfs`, `.rvz` and
-  more) like programs. They launch straight into the game, and Dolphin closes
-  when the game stops. A game you've saved in Dolphin shows its own save icon,
-  read from Dolphin's save data; until then it shows Dolphin's icon.
+- **Emulator games:** set up an emulator in Settings, then add a whole games
+  folder at once, or single games like programs. They launch straight into
+  the game; Dolphin closes when the game stops. A GameCube or Wii game you've
+  saved in Dolphin shows its own save icon, read from Dolphin's save data;
+  until then it shows Dolphin's icon.
+  - GameCube and Wii: Dolphin
+  - NES: FCEUX, Nestopia UE, puNES, Mesen
+  - Super Nintendo: Snes9x, bsnes, Mesen
+  - Nintendo 64: Project64, gopher64, Rosalie's Mupen GUI
+  - Game Boy and Game Boy Color: mGBA, SameBoy, VisualBoyAdvance-M, Mesen
+  - Game Boy Advance: mGBA, VisualBoyAdvance-M
+  - Nintendo DS: melonDS; Nintendo 3DS: Azahar
+  - Genesis: ares; Atari 2600: Stella; Atari 5200: Altirra; Atari 7800:
+    A7800; Atari Jaguar: BigPEmu
+
+  When several emulators play a system, a game goes to the first one set up
+  in that order.
+
 - **Drag and drop:** drop programs, shortcuts or games onto the window to add
   them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the

@@ -4,19 +4,37 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  emulatorFor,
-  EMULATORS,
+  emulatorsFor,
+  extensionsOf,
   findGames,
   gameName,
   isEmulatorKind,
+  launchArgs,
   parseEmulatorPaths,
 } from './emulators.ts';
 
-test('game files go to the emulator that plays them', () => {
-  assert.equal(emulatorFor('D:\\Games\\Melee.ISO'), 'dolphin');
-  assert.equal(emulatorFor('D:\\Games\\Brawl.wbfs'), 'dolphin');
-  assert.equal(emulatorFor('D:\\Games\\Mario.sfc'), null);
-  assert.equal(emulatorFor('D:\\Games\\game.exe'), null);
+test('game files go to the emulators that play them, in order', () => {
+  assert.deepEqual(emulatorsFor('D:\\Games\\Melee.ISO'), ['dolphin']);
+  assert.deepEqual(emulatorsFor('D:\\Games\\Brawl.wbfs'), ['dolphin']);
+  assert.deepEqual(emulatorsFor('D:\\Games\\Mario.sfc'), [
+    'snes9x',
+    'bsnes',
+    'mesen',
+  ]);
+  assert.deepEqual(emulatorsFor('D:\\N64\\Mario 64.z64'), [
+    'project64',
+    'gopher64',
+    'rmg',
+  ]);
+  assert.deepEqual(emulatorsFor('D:\\Games\\game.exe'), []);
+  assert.deepEqual(emulatorsFor('D:\\Games\\noextension'), []);
+});
+
+test('an emulator plays each extension of its systems once', () => {
+  assert.deepEqual(extensionsOf('mgba'), ['.gb', '.gbc', '.gba']);
+  const dolphin = extensionsOf('dolphin');
+  assert.equal(dolphin.filter((e) => e === '.iso').length, 1);
+  assert.ok(dolphin.includes('.wad') && dolphin.includes('.gcz'));
 });
 
 test('game names drop the dump tags', () => {
@@ -34,7 +52,9 @@ test('game names drop the dump tags', () => {
 
 test('the game path stays one argument, whatever it holds', () => {
   const game = 'D:\\My Games\\A "quoted" & odd (USA).iso';
-  assert.deepEqual(EMULATORS.dolphin.args(game), ['-b', '-e', game]);
+  assert.deepEqual(launchArgs('dolphin', game), ['-b', '-e', game]);
+  assert.deepEqual(launchArgs('snes9x', game), [game]);
+  assert.deepEqual(launchArgs('a7800', game), ['a7800', '-cart', game]);
 });
 
 test('only known emulators at absolute .exe paths are kept', () => {

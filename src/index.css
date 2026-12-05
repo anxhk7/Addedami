@@ -1235,8 +1235,10 @@ button.add-orb:active {
   list-style: none;
 }
 
+/* On a narrow window the buttons wrap under the name instead of covering it. */
 .emulator {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   max-width: 860px;
@@ -1246,14 +1248,28 @@ button.add-orb:active {
   background: var(--gloss), rgb(255 255 255 / 0.6);
 }
 
-.emulator > div {
-  flex: 1;
+.emulator-info {
+  flex: 1 1 240px;
   min-width: 0;
 }
 
-.emulator .hint {
-  margin-left: 10px;
-  white-space: nowrap;
+.emulator-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.emulator-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+
+/* Logos differ wildly in shape; one height, and a cap on the widest. */
+.system-logo {
+  height: 18px;
+  max-width: 110px;
+  object-fit: contain;
 }
 
 .emulator .button {
