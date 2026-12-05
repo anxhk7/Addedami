@@ -1,7 +1,4 @@
 import type { SystemId } from './emulators.ts';
-import atari2600 from './assets/systems/atari2600.svg';
-import atari5200 from './assets/systems/atari5200.svg';
-import atari7800 from './assets/systems/atari7800.svg';
 import gamecube from './assets/systems/gamecube.svg';
 import gb from './assets/systems/gb.svg';
 import gba from './assets/systems/gba.svg';
@@ -15,8 +12,11 @@ import nes from './assets/systems/nes.svg';
 import snes from './assets/systems/snes.svg';
 import wii from './assets/systems/wii.svg';
 
-/** Each console's logo, shown beside the emulators that play it. */
-export const LOGOS: Record<SystemId, string> = {
+/**
+ * Each console's logo, shown beside the emulators that play it. A console
+ * without one here is shown by name.
+ */
+export const LOGOS: Partial<Record<SystemId, string>> = {
   gamecube,
   wii,
   nes,
@@ -28,8 +28,5 @@ export const LOGOS: Record<SystemId, string> = {
   nds,
   n3ds,
   genesis,
-  atari2600,
-  atari5200,
-  atari7800,
   jaguar,
 };

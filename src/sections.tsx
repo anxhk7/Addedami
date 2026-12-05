@@ -435,15 +435,21 @@ export function SettingsSection(props: {
               <div className="emulator-info">
                 <div className="emulator-title">
                   <strong>{emulator.name}</strong>
-                  {emulator.systems.map((system) => (
-                    <img
-                      key={system.id}
-                      className="system-logo"
-                      src={LOGOS[system.id]}
-                      alt={system.name}
-                      title={system.name}
-                    />
-                  ))}
+                  {emulator.systems.map((system) =>
+                    LOGOS[system.id] ? (
+                      <img
+                        key={system.id}
+                        className="system-logo"
+                        src={LOGOS[system.id]}
+                        alt={system.name}
+                        title={system.name}
+                      />
+                    ) : (
+                      <span key={system.id} className="hint">
+                        {system.name}
+                      </span>
+                    ),
+                  )}
                 </div>
                 <p className="emulator-path" title={emulator.path ?? undefined}>
                   {emulator.path ?? 'Not set up'}
