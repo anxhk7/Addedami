@@ -39,6 +39,7 @@ import './index.css';
 const api = window.addedami;
 const ACCENT_KEY = 'addedami.accent';
 const PAGES_KEY = 'addedami.pages';
+const OPEN_KEY = 'addedami.open';
 
 /** A tab: one library page, or the whole library when pages are off. */
 type Tab = { id: string; title: string; icon: ReactNode; page?: Page };
@@ -80,7 +81,9 @@ function useAccent() {
 
 function App() {
   const [library, setLibrary] = useState<Entry[]>([]);
-  const [active, setActive] = useState('library');
+  const [active, setActive] = useState(
+    () => localStorage.getItem(OPEN_KEY) ?? 'library',
+  );
   const [notice, setNotice] = useState<Notice | null>(null);
   const [launching, setLaunching] = useState<Launching | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -101,6 +104,12 @@ function App() {
   const destinations = [...tabs.map((tab) => tab.id), 'settings'];
   // A removed page, or pages turned on or off: the first tab opens.
   const activeId = destinations.includes(active) ? active : destinations[0];
+
+  // The next start opens the last library page; Settings is never where a
+  // launcher should open.
+  useEffect(() => {
+    if (activeId !== 'settings') localStorage.setItem(OPEN_KEY, activeId);
+  }, [activeId]);
 
   // Drops arrive through a listener set up once; it reads the latest state.
   const latest = useRef({ library, pages, emulators, activeId });
