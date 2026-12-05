@@ -132,13 +132,12 @@ async function saveEmulators() {
  * ones set up come first, so they don't get lost in the list.
  */
 function emulatorList(): EmulatorInfo[] {
-  const list = Object.entries(EMULATORS).map(([kind, emulator]) => ({
+  return Object.entries(EMULATORS).map(([kind, emulator]) => ({
     kind: kind as EmulatorKind,
     name: emulator.name,
     systems: emulator.systems.map((id) => ({ id, name: SYSTEMS[id].name })),
     path: emulatorPaths[kind as EmulatorKind] ?? null,
   }));
-  return [...list.filter((e) => e.path), ...list.filter((e) => !e.path)];
 }
 
 /**
