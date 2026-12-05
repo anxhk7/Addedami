@@ -15,6 +15,7 @@ import {
   AlertIcon,
   CheckIcon,
   CoverFlowIcon,
+  EntryIcon,
   LibraryIcon,
   PlusIcon,
 } from './icons.tsx';
@@ -340,7 +341,7 @@ function Tile(props: {
         )}
         <span className="tile-art">
           {entry.icon ? (
-            <img src={entry.icon} alt="" draggable={false} />
+            <EntryIcon entry={entry} />
           ) : (
             <span className="tile-initial" aria-hidden="true">
               {entry.name.charAt(0)}

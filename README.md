@@ -14,7 +14,8 @@ launch options, and its icon for you.
 - **Emulator games:** set up Dolphin in Settings, then add a whole games
   folder at once, or single GameCube and Wii games (`.iso`, `.wbfs`, `.rvz` and
   more) like programs. They launch straight into the game, and Dolphin closes
-  when the game stops.
+  when the game stops. A game you've saved in Dolphin shows its own save icon,
+  read from Dolphin's save data; until then it shows Dolphin's icon.
 - **Drag and drop:** drop programs, shortcuts or games onto the window to add
   them.
 - Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
