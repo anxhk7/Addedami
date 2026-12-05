@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -22,19 +23,22 @@ import {
   PlusIcon,
 } from './icons.tsx';
 import { LOGOS } from './logos.ts';
+import type { Pages } from './pages.ts';
+import { PageMoveContext, PagesSettings } from './pages-ui.tsx';
 
-const VIEW_KEY = 'addedami.libraryView';
+/** The whole library's view; each page keeps its own under its ID. */
+export const VIEW_KEY = 'addedami.libraryView';
 const VIEWS = [
   { id: 'grid', title: 'Grid', icon: <LibraryIcon /> },
   { id: 'coverflow', title: 'Cover flow', icon: <CoverFlowIcon /> },
 ] as const;
 type View = (typeof VIEWS)[number]['id'];
 
-function useView() {
+function useView(key: string) {
   const [view, setView] = useState<View>(() =>
-    localStorage.getItem(VIEW_KEY) === 'coverflow' ? 'coverflow' : 'grid',
+    localStorage.getItem(key) === 'coverflow' ? 'coverflow' : 'grid',
   );
-  useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
+  useEffect(() => localStorage.setItem(key, view), [key, view]);
   return [view, setView] as const;
 }
 
@@ -55,6 +59,10 @@ function Notice({ messages }: { messages: string[] }) {
 }
 
 export function LibrarySection(props: {
+  title: string;
+  viewKey: string;
+  /** The page shown, or null for the whole library. */
+  pageId: string | null;
   library: Entry[];
   errors: string[];
   onLaunch: (entry: Entry) => void;
@@ -64,8 +72,9 @@ export function LibrarySection(props: {
   onMove: (id: string, to: number) => void;
   onAdd: () => void;
 }) {
-  const { library } = props;
-  const [view, setView] = useView();
+  const { library, pageId } = props;
+  const [view, setView] = useView(props.viewKey);
+  const pageMove = useContext(PageMoveContext);
   // The tile being dragged, and the order shown while it's over the others.
   const [dragged, setDragged] = useState<string | null>(null);
   const [preview, setPreview] = useState<Entry[] | null>(null);
@@ -120,7 +129,7 @@ export function LibrarySection(props: {
   return (
     <>
       <header className="panel-head">
-        <h1>Library</h1>
+        <h1>{props.title}</h1>
         <p>
           {library.length} {library.length === 1 ? 'program' : 'programs'}
         </p>
@@ -165,8 +174,9 @@ export function LibrarySection(props: {
       {library.length === 0 ? (
         <div className="empty">
           <p>
-            Your library is empty. Click + to pick programs, shortcuts or games,
-            or drag them onto this window.
+            {pageId
+              ? 'Nothing on this page yet. Click + or drag programs, shortcuts or games onto the window to add them here, or move one here with its ⋯ menu.'
+              : 'Your library is empty. Click + to pick programs, shortcuts or games, or drag them onto this window.'}
           </p>
           <button className="button glossy-text" onClick={props.onAdd}>
             Add programs
@@ -266,6 +276,32 @@ export function LibrarySection(props: {
                   >
                     {allTicked ? 'Deselect all' : 'Select all'}
                   </button>
+                  {pageMove && (
+                    <select
+                      className="move-select"
+                      aria-label="Move the selected to a page"
+                      value=""
+                      disabled={ticked.length === 0}
+                      onChange={(event) => {
+                        pageMove.onMove(
+                          ticked.map((entry) => entry.id),
+                          event.target.value,
+                        );
+                        stopSelecting();
+                      }}
+                    >
+                      <option value="" disabled>
+                        Move to…
+                      </option>
+                      {pageMove.pages
+                        .filter((page) => page.id !== pageId)
+                        .map((page) => (
+                          <option key={page.id} value={page.id}>
+                            {page.name}
+                          </option>
+                        ))}
+                    </select>
+                  )}
                   <button
                     className="button danger"
                     disabled={ticked.length === 0}
@@ -387,6 +423,8 @@ const PRESETS = [
 export function SettingsSection(props: {
   accent: string;
   onAccent: (color: string) => void;
+  pages: Pages;
+  onPages: (pages: Pages) => void;
   emulators: EmulatorInfo[];
   onChooseEmulator: (kind: EmulatorKind) => void;
   onAddGamesFolder: (kind: EmulatorKind) => void;
@@ -426,6 +464,7 @@ export function SettingsSection(props: {
           </label>
         </div>
       </fieldset>
+      <PagesSettings pages={props.pages} onChange={props.onPages} />
       <fieldset className="setting">
         <legend>Emulators</legend>
         <p className="hint">

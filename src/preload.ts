@@ -36,6 +36,9 @@ const api = {
   /** Moves an entry to a new place in the library order. */
   move: (id: string, to: number): Promise<Entry[]> =>
     ipcRenderer.invoke('library:move', id, to),
+  /** Puts entries on a library page by hand. */
+  setPage: (ids: string[], page: string): Promise<Entry[]> =>
+    ipcRenderer.invoke('library:set-page', ids, page),
   /** Resolves to an error message, or null once the program has started. */
   launch: (id: string): Promise<string | null> =>
     ipcRenderer.invoke('library:launch', id),

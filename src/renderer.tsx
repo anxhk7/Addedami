@@ -2,6 +2,7 @@ import {
   StrictMode,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
@@ -12,18 +13,29 @@ import { moveEntry, type AddResult, type Entry } from './library.ts';
 import type { EmulatorInfo } from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
 import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
-import { LibrarySection, SettingsSection } from './sections.tsx';
+import { LibrarySection, SettingsSection, VIEW_KEY } from './sections.tsx';
+import { libraryIndex, pageOf, parsePages, type Page } from './pages.ts';
+import { PageIconView, PageMoveContext } from './pages-ui.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import './index.css';
 
 const api = window.addedami;
 const ACCENT_KEY = 'addedami.accent';
+const PAGES_KEY = 'addedami.pages';
 
-const BLADES = [
-  { id: 'library', title: 'Library', icon: <LibraryIcon /> },
-  { id: 'settings', title: 'Settings', icon: <SettingsIcon /> },
-] as const;
-type BladeId = (typeof BLADES)[number]['id'];
+/** A blade: one library page, the whole library, or Settings. */
+type Blade = { id: string; title: string; icon: ReactNode; page?: Page };
+
+function usePages() {
+  const [pages, setPages] = useState(() =>
+    parsePages(localStorage.getItem(PAGES_KEY)),
+  );
+  useEffect(
+    () => localStorage.setItem(PAGES_KEY, JSON.stringify(pages)),
+    [pages],
+  );
+  return [pages, setPages] as const;
+}
 
 function useAccent() {
   const [accent, setAccent] = useState(() => {
@@ -45,26 +57,69 @@ function useAccent() {
 
 function App() {
   const [library, setLibrary] = useState<Entry[]>([]);
-  const [active, setActive] = useState<BladeId>('library');
+  const [active, setActive] = useState('library');
   const [errors, setErrors] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const [accent, setAccent] = useAccent();
+  const [pages, setPages] = usePages();
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
+
+  const blades: Blade[] = [
+    ...(pages.split
+      ? pages.list.map((page) => ({
+          id: `page-${page.id}`,
+          title: page.name,
+          icon: <PageIconView icon={page.icon} />,
+          page,
+        }))
+      : [{ id: 'library', title: 'Library', icon: <LibraryIcon /> }]),
+    { id: 'settings', title: 'Settings', icon: <SettingsIcon /> },
+  ];
+  // A removed page, or pages turned on or off: the first blade opens.
+  const activeIndex = Math.max(
+    0,
+    blades.findIndex((blade) => blade.id === active),
+  );
+  const current = blades[activeIndex];
+
+  // Drops arrive through a listener set up once; it reads the latest state.
+  const latest = useRef({ library, pages, current });
+  useLayoutEffect(() => {
+    latest.current = { library, pages, current };
+  });
 
   useEffect(() => {
     api.list().then(setLibrary);
     api.emulators().then(setEmulators);
   }, []);
 
-  function showAdded({ library, added, errors }: AddResult) {
-    setLibrary(library);
+  async function showAdded({ library: next, added, errors }: AddResult) {
+    const { library: before, pages, current } = latest.current;
+    const known = new Set(before.map((entry) => entry.id));
+    const fresh = next.filter((entry) => !known.has(entry.id));
+    setLibrary(next);
     if (added === 0 && errors.length === 0) return; // dialog canceled
-    setActive('library');
     const summary =
       added > 0 && errors.length > 0
         ? [`Added ${added}. Some couldn't be added:`]
         : [];
     setErrors([...summary, ...errors]);
+    const page = current.page;
+    if (page) {
+      // Added while a page is open: it stays on that page.
+      const elsewhere = fresh
+        .filter((entry) => pageOf(entry, pages) !== page.id)
+        .map((entry) => entry.id);
+      if (elsewhere.length > 0) {
+        setLibrary(await api.setPage(elsewhere, page.id));
+      }
+    } else if (current.id === 'settings') {
+      setActive(
+        pages.split && fresh.length > 0
+          ? `page-${pageOf(fresh[0], pages)}`
+          : 'library',
+      );
+    }
   }
 
   async function add(pick: () => Promise<AddResult>) {
@@ -123,36 +178,55 @@ function App() {
     setErrors(error ? [error] : []);
   }
 
-  const content: Record<BladeId, ReactNode> = {
-    library: (
+  function content(blade: Blade): ReactNode {
+    if (blade.id === 'settings') {
+      return (
+        <SettingsSection
+          accent={accent}
+          onAccent={setAccent}
+          pages={pages}
+          onPages={setPages}
+          emulators={emulators}
+          onChooseEmulator={async (kind) =>
+            setEmulators(await api.chooseEmulator(kind))
+          }
+          onAddGamesFolder={(kind) => add(() => api.addGamesFolder(kind))}
+          onClearEmulator={async (kind) =>
+            setEmulators(await api.clearEmulator(kind))
+          }
+        />
+      );
+    }
+    const page = blade.page;
+    const shown = page
+      ? library.filter((entry) => pageOf(entry, pages) === page.id)
+      : library;
+    return (
       <LibrarySection
-        library={library}
+        title={blade.title}
+        viewKey={page ? `addedami.view.${page.id}` : VIEW_KEY}
+        pageId={page?.id ?? null}
+        library={shown}
         errors={errors}
         onLaunch={launch}
         onRemove={remove}
-        onMove={move}
+        onMove={(id, to) => move(id, libraryIndex(library, shown, id, to))}
         onRename={rename}
         onShowInFolder={showInFolder}
         onAdd={() => add(api.addPrograms)}
       />
-    ),
-    settings: (
-      <SettingsSection
-        accent={accent}
-        onAccent={setAccent}
-        emulators={emulators}
-        onChooseEmulator={async (kind) =>
-          setEmulators(await api.chooseEmulator(kind))
-        }
-        onAddGamesFolder={(kind) => add(() => api.addGamesFolder(kind))}
-        onClearEmulator={async (kind) =>
-          setEmulators(await api.clearEmulator(kind))
-        }
-      />
-    ),
-  };
+    );
+  }
 
-  const activeIndex = BLADES.findIndex((blade) => blade.id === active);
+  const pageMove =
+    pages.split && pages.list.length > 1
+      ? {
+          pages: pages.list,
+          pageOf: (entry: Entry) => pageOf(entry, pages),
+          onMove: async (ids: string[], page: string) =>
+            setLibrary(await api.setPage(ids, page)),
+        }
+      : null;
 
   // Arrow keys move between spines, ready for keyboard and controller use.
   function onSpineKey(event: KeyboardEvent, index: number) {
@@ -161,18 +235,18 @@ function App() {
     ];
     if (!step) return;
     event.preventDefault();
-    const next = BLADES[(index + step + BLADES.length) % BLADES.length];
+    const next = blades[(index + step + blades.length) % blades.length];
     setActive(next.id);
     document.getElementById(`${next.id}-spine`)?.focus();
   }
 
   return (
-    <>
+    <PageMoveContext value={pageMove}>
       <Aurora />
       <div className="app">
         <main className="blades">
-          {BLADES.map((blade, index) => {
-            const open = blade.id === active;
+          {blades.map((blade, index) => {
+            const open = index === activeIndex;
             return (
               <section
                 key={blade.id}
@@ -181,7 +255,7 @@ function App() {
                 // --depth dims them and --side throws their shadow outward.
                 style={
                   {
-                    zIndex: BLADES.length - Math.abs(index - activeIndex),
+                    zIndex: blades.length - Math.abs(index - activeIndex),
                     '--depth': Math.abs(index - activeIndex),
                     '--side': Math.sign(index - activeIndex),
                   } as CSSProperties
@@ -201,7 +275,7 @@ function App() {
                 </button>
                 {open && (
                   <div id={`${blade.id}-panel`} className="panel">
-                    {content[blade.id]}
+                    {content(blade)}
                   </div>
                 )}
               </section>
@@ -227,7 +301,7 @@ function App() {
           </div>
         </div>
       )}
-    </>
+    </PageMoveContext>
   );
 }
 

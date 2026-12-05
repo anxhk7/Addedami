@@ -24,6 +24,7 @@ import {
   newEntry,
   newGameEntry,
   newSteamEntry,
+  PAGE_ID,
   parseLibrary,
   type AddResult,
   type Entry,
@@ -665,6 +666,23 @@ function registerIpc() {
     await saveLibrary();
     return library;
   });
+  ipcMain.handle(
+    'library:set-page',
+    async (_event, ids: unknown, page: unknown) => {
+      if (
+        !Array.isArray(ids) ||
+        typeof page !== 'string' ||
+        !PAGE_ID.test(page)
+      )
+        return library;
+      const moving = new Set(ids);
+      library = library.map((item) =>
+        moving.has(item.id) ? { ...item, page } : item,
+      );
+      await saveLibrary();
+      return library;
+    },
+  );
   ipcMain.handle('library:launch', (_event, id: unknown) => launch(id));
   ipcMain.handle(
     'library:rename',
