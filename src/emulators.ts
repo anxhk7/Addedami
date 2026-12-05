@@ -2,28 +2,81 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 /**
+ * The consoles Addedami plays games of, and the file extensions of their
+ * games. Only cartridge systems so far: their extensions say which console a
+ * file is for. Disc systems share .iso, .cue and .chd, so they need a look
+ * inside the file first. GameCube and Wii are the exception: Dolphin plays
+ * both, so it doesn't matter which one a disc is.
+ */
+export const SYSTEMS = {
+  gamecube: {
+    name: 'GameCube',
+    extensions: ['.iso', '.gcm', '.gcz', '.ciso', '.rvz', '.wia'],
+  },
+  wii: { name: 'Wii', extensions: ['.iso', '.wbfs', '.rvz', '.wia', '.wad'] },
+  nes: { name: 'NES', extensions: ['.nes', '.fds', '.unf', '.unif'] },
+  snes: { name: 'Super Nintendo', extensions: ['.sfc', '.smc'] },
+  n64: { name: 'Nintendo 64', extensions: ['.z64', '.n64', '.v64'] },
+  gb: { name: 'Game Boy', extensions: ['.gb'] },
+  gbc: { name: 'Game Boy Color', extensions: ['.gbc'] },
+  gba: { name: 'Game Boy Advance', extensions: ['.gba'] },
+  nds: { name: 'Nintendo DS', extensions: ['.nds'] },
+  n3ds: { name: 'Nintendo 3DS', extensions: ['.3ds', '.cci', '.cxi', '.3dsx'] },
+  genesis: { name: 'Genesis', extensions: ['.md', '.gen', '.smd'] },
+  atari2600: { name: 'Atari 2600', extensions: ['.a26'] },
+  atari5200: { name: 'Atari 5200', extensions: ['.a52'] },
+  atari7800: { name: 'Atari 7800', extensions: ['.a78'] },
+  jaguar: { name: 'Atari Jaguar', extensions: ['.j64', '.jag'] },
+};
+
+export type SystemId = keyof typeof SYSTEMS;
+
+type Emulator = {
+  name: string;
+  systems: SystemId[];
+  /** Launch arguments; the game path alone if not given. */
+  args?: (game: string) => string[];
+};
+
+/**
  * The emulators Addedami knows. Each one's launch arguments are fixed here, so
  * nothing the page sends can change what runs; the game file is always its
- * own argument, never spliced into a command line.
+ * own argument, never spliced into a command line. When several play a
+ * system, a game goes to the first one set up, in this order.
  */
 export const EMULATORS = {
   dolphin: {
     name: 'Dolphin',
-    plays: 'GameCube and Wii',
-    extensions: [
-      '.iso',
-      '.gcm',
-      '.gcz',
-      '.ciso',
-      '.wbfs',
-      '.rvz',
-      '.wia',
-      '.wad',
-    ],
+    systems: ['gamecube', 'wii'],
     // -b closes Dolphin when the game stops, so it feels like the game itself.
-    args: (game: string) => ['-b', '-e', game],
+    args: (game) => ['-b', '-e', game],
   },
-};
+  fceux: { name: 'FCEUX', systems: ['nes'] },
+  nestopia: { name: 'Nestopia UE', systems: ['nes'] },
+  punes: { name: 'puNES', systems: ['nes'] },
+  snes9x: { name: 'Snes9x', systems: ['snes'] },
+  bsnes: { name: 'bsnes', systems: ['snes'] },
+  project64: { name: 'Project64', systems: ['n64'] },
+  gopher64: { name: 'gopher64', systems: ['n64'] },
+  rmg: { name: "Rosalie's Mupen GUI", systems: ['n64'] },
+  mgba: { name: 'mGBA', systems: ['gb', 'gbc', 'gba'] },
+  sameboy: { name: 'SameBoy', systems: ['gb', 'gbc'] },
+  vbam: { name: 'VisualBoyAdvance-M', systems: ['gb', 'gbc', 'gba'] },
+  // After the single-system emulators, so they win when both are set up.
+  mesen: { name: 'Mesen', systems: ['nes', 'snes', 'gb', 'gbc'] },
+  melonds: { name: 'melonDS', systems: ['nds'] },
+  azahar: { name: 'Azahar', systems: ['n3ds'] },
+  ares: { name: 'ares', systems: ['genesis'] },
+  stella: { name: 'Stella', systems: ['atari2600'] },
+  altirra: { name: 'Altirra', systems: ['atari5200'] },
+  // A7800 is built on MAME: the machine first, then the cartridge.
+  a7800: {
+    name: 'A7800',
+    systems: ['atari7800'],
+    args: (game) => ['a7800', '-cart', game],
+  },
+  bigpemu: { name: 'BigPEmu', systems: ['jaguar'] },
+} satisfies Record<string, Emulator>;
 
 export type EmulatorKind = keyof typeof EMULATORS;
 
@@ -31,9 +84,21 @@ export type EmulatorKind = keyof typeof EMULATORS;
 export type EmulatorInfo = {
   kind: EmulatorKind;
   name: string;
-  plays: string;
+  systems: { id: SystemId; name: string }[];
   path: string | null;
 };
+
+/** The file extensions of every game the emulator plays. */
+export function extensionsOf(kind: EmulatorKind): string[] {
+  const systems: SystemId[] = EMULATORS[kind].systems;
+  return [...new Set(systems.flatMap((id) => SYSTEMS[id].extensions))];
+}
+
+/** The arguments that start a game in the emulator. */
+export function launchArgs(kind: EmulatorKind, game: string): string[] {
+  const emulator: Emulator = EMULATORS[kind];
+  return emulator.args ? emulator.args(game) : [game];
+}
 
 /** Where each set-up emulator's .exe is. */
 export type EmulatorPaths = Partial<Record<EmulatorKind, string>>;
@@ -42,13 +107,12 @@ export function isEmulatorKind(value: unknown): value is EmulatorKind {
   return typeof value === 'string' && Object.hasOwn(EMULATORS, value);
 }
 
-/** The emulator that plays this game file, or null if none does. */
-export function emulatorFor(file: string): EmulatorKind | null {
+/** Every emulator that plays this game file, in order; none for other files. */
+export function emulatorsFor(file: string): EmulatorKind[] {
   const extension = path.win32.extname(file).toLowerCase();
-  const found = Object.entries(EMULATORS).find(([, emulator]) =>
-    emulator.extensions.includes(extension),
+  return (Object.keys(EMULATORS) as EmulatorKind[]).filter((kind) =>
+    extensionsOf(kind).includes(extension),
   );
-  return found ? (found[0] as EmulatorKind) : null;
 }
 
 /**
@@ -92,7 +156,7 @@ export async function findGames(
   folder: string,
   kind: EmulatorKind,
 ): Promise<string[]> {
-  const extensions = EMULATORS[kind].extensions;
+  const extensions = extensionsOf(kind);
   const found: string[] = [];
   let seen = 0;
   async function walk(dir: string, depth: number) {

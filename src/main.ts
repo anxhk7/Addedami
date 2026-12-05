@@ -41,11 +41,13 @@ import {
 } from './saveicons.ts';
 import { findSteamCover, steamPathFromReg } from './steam.ts';
 import {
-  emulatorFor,
   EMULATORS,
+  emulatorsFor,
   findGames,
   isEmulatorKind,
+  launchArgs,
   parseEmulatorPaths,
+  SYSTEMS,
   type EmulatorInfo,
   type EmulatorKind,
   type EmulatorPaths,
@@ -121,17 +123,28 @@ async function saveEmulators() {
   await fs.rename(`${file}.tmp`, file);
 }
 
-/** What Settings shows: every known emulator and where it is, if set up. */
+/**
+ * What Settings shows: every known emulator and where it is, if set up. The
+ * ones set up come first, so they don't get lost in the list.
+ */
 function emulatorList(): EmulatorInfo[] {
-  return Object.entries(EMULATORS).map(([kind, emulator]) => ({
+  const list = Object.entries(EMULATORS).map(([kind, emulator]) => ({
     kind: kind as EmulatorKind,
     name: emulator.name,
-    plays: emulator.plays,
+    systems: emulator.systems.map((id) => ({ id, name: SYSTEMS[id].name })),
     path: emulatorPaths[kind as EmulatorKind] ?? null,
   }));
+  return [...list.filter((e) => e.path), ...list.filter((e) => !e.path)];
 }
 
-async function addFromPaths(paths: string[]): Promise<AddResult> {
+/**
+ * Adds programs and games. A game goes to `prefer` when that emulator plays
+ * it (a folder added from its row in Settings), else to the first one set up.
+ */
+async function addFromPaths(
+  paths: string[],
+  prefer?: EmulatorKind,
+): Promise<AddResult> {
   const errors: string[] = [];
   const before = library.length;
   for (const source of paths) {
@@ -140,9 +153,14 @@ async function addFromPaths(paths: string[]): Promise<AddResult> {
         library.push(await steamFromPath(source));
         continue;
       }
-      const emulator = emulatorFor(source);
-      if (emulator) {
-        library.push(await gameFromPath(source, emulator));
+      const kinds = emulatorsFor(source);
+      if (kinds.length > 0) {
+        library.push(
+          await gameFromPath(
+            source,
+            prefer && kinds.includes(prefer) ? [prefer] : kinds,
+          ),
+        );
         continue;
       }
       const shortcut = source.toLowerCase().endsWith('.lnk')
@@ -162,17 +180,21 @@ async function addFromPaths(paths: string[]): Promise<AddResult> {
   return { library, added: library.length - before, errors };
 }
 
+/** A library entry for a game, played by the first of `kinds` set up. */
 async function gameFromPath(
   source: string,
-  kind: EmulatorKind,
+  kinds: EmulatorKind[],
 ): Promise<Entry> {
-  const emulator = EMULATORS[kind];
-  const exe = emulatorPaths[kind];
-  if (!exe) {
-    throw new Error(
-      `set up ${emulator.name} in Settings first. It plays ${emulator.plays} games.`,
-    );
+  const kind = kinds.find((k) => emulatorPaths[k]);
+  if (!kind) {
+    const names = kinds.map((k) => EMULATORS[k].name);
+    const choices =
+      names.length > 1
+        ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
+        : names[0];
+    throw new Error(`set up ${choices} in Settings first.`);
   }
+  const exe = emulatorPaths[kind]!;
   const stat = await fs.stat(source).catch(() => null);
   if (!stat?.isFile()) throw new Error('the game file is missing.');
   // Until there is cover art, a game wears its emulator's icon.
@@ -253,7 +275,7 @@ async function launchGame(entry: Entry, kind: EmulatorKind) {
     return `Couldn't start ${entry.name}: its game file is missing. It may have been moved; remove it and add it again.`;
   }
   // No shell, and the game path is its own argument, quoted by Node.
-  const child = spawn(exe, emulator.args(entry.target), {
+  const child = spawn(exe, launchArgs(kind, entry.target), {
     cwd: path.dirname(exe),
     detached: true,
     stdio: 'ignore',
@@ -520,8 +542,10 @@ function registerIpc() {
             'exe',
             'lnk',
             'url',
-            ...Object.values(EMULATORS).flatMap((emulator) =>
-              emulator.extensions.map((extension) => extension.slice(1)),
+            ...new Set(
+              Object.values(SYSTEMS).flatMap((system) =>
+                system.extensions.map((extension) => extension.slice(1)),
+              ),
             ),
           ],
         },
@@ -574,7 +598,7 @@ function registerIpc() {
         errors: [`No ${name} games in ${folder} that aren't already added.`],
       };
     }
-    return addFromPaths(games);
+    return addFromPaths(games, kind);
   });
   ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
     if (isEmulatorKind(kind)) {
