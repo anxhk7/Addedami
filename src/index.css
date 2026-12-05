@@ -1094,13 +1094,15 @@ button.add-orb:active {
  * turns inward and recedes a little. The stage reaches the pane's edges so
  * the outermost covers peek in from there. Cases stand on the stage's floor
  * with only their reflection (--reflection case widths) below, so the name
- * and Play button under the stage sit right under the center case; spare
- * height goes above the cases.
+ * and Play button under the stage sit right under the center case. The
+ * stage grows only until cases reach full size (--stage-max); past that, the
+ * cases, caption and strip stay together, centered in the pane.
  */
 .coverflow {
   display: grid;
   flex: 1;
-  grid-template-rows: 1fr auto auto;
+  grid-template-rows: minmax(0, var(--stage-max)) auto auto;
+  align-content: center;
   min-height: 240px;
   margin: 0 -30px;
 }

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coverLayout, FIRST_GAP, GAP, REFLECTION } from './coverflow-layout.ts';
+import {
+  coverLayout,
+  FIRST_GAP,
+  GAP,
+  MAX_STAGE,
+  REFLECTION,
+} from './coverflow-layout.ts';
 
 test('cases are sized by height, within limits', () => {
   const { caseWidth } = coverLayout(1000, 400);
@@ -8,6 +14,9 @@ test('cases are sized by height, within limits', () => {
   assert.ok(caseWidth * (1.5 + REFLECTION) > 380, 'with little to spare');
   assert.equal(coverLayout(1000, 50).caseWidth, 60);
   assert.equal(coverLayout(1000, 2000).caseWidth, 300);
+  // The stage stops growing where cases do.
+  assert.equal(coverLayout(1000, MAX_STAGE).caseWidth, 300);
+  assert.ok(coverLayout(1000, MAX_STAGE - 10).caseWidth < 300);
   assert.equal(
     coverLayout(800, 500).caseWidth,
     coverLayout(3000, 500).caseWidth,

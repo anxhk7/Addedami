@@ -6,6 +6,10 @@ export const GAP = 0.58;
 export const REFLECTION = 0.16;
 /** Room above the center case, in case widths. */
 const HEADROOM = 0.06;
+/** The widest a case gets, in px. */
+const MAX_CASE = 300;
+/** The stage height at which cases reach full size; more is empty room. */
+export const MAX_STAGE = MAX_CASE * (1.5 + REFLECTION + HEADROOM);
 
 /**
  * Sizes cover flow for a stage. Cases are 2:3 and sized by the stage's height,
@@ -18,7 +22,7 @@ const HEADROOM = 0.06;
  */
 export function coverLayout(stageWidth: number, stageHeight: number) {
   const caseWidth = Math.min(
-    300,
+    MAX_CASE,
     Math.max(60, stageHeight / (1.5 + REFLECTION + HEADROOM)),
   );
   const room = stageWidth / 2 - caseWidth * FIRST_GAP;
