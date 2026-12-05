@@ -14,7 +14,6 @@ import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
 import {
   AlertIcon,
-  BackIcon,
   CheckIcon,
   CloseIcon,
   CoverFlowIcon,
@@ -548,15 +547,14 @@ function SystemLogos({ systems }: { systems: System[] }) {
 }
 
 /**
- * The Add emulator tile. It opens in place into every console, then the
- * emulators for the one chosen; picking one asks where it's installed.
+ * The Add emulator tile. It opens in place into every console; a console
+ * drops down its emulators, and picking one asks where it's installed.
  */
 function AddEmulator(props: {
   emulators: EmulatorInfo[];
   onPick: (kind: EmulatorKind) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [chosen, setChosen] = useState<System | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const reopen = useRef(false);
   const consoles = [
@@ -564,9 +562,6 @@ function AddEmulator(props: {
       props.emulators.flatMap((e) => e.systems).map((s) => [s.id, s]),
     ).values(),
   ];
-  const choices = props.emulators.filter((e) =>
-    e.systems.some((s) => s.id === chosen?.id),
-  );
 
   // Back on the tile after closing, so the keyboard isn't lost.
   useEffect(() => {
@@ -576,7 +571,6 @@ function AddEmulator(props: {
   function close() {
     reopen.current = true;
     setOpen(false);
-    setChosen(null);
   }
 
   if (!open) {
@@ -601,21 +595,15 @@ function AddEmulator(props: {
     <li
       className="add-emulator-slot open"
       onKeyDown={(event) => {
-        if (event.key === 'Escape') close();
+        // While a console's menu is open, Esc closes just that menu.
+        const menuOpen = event.currentTarget.querySelector(
+          '.console-menu:popover-open',
+        );
+        if (event.key === 'Escape' && !menuOpen) close();
       }}
     >
       <div className="console-picker-head">
-        {chosen && (
-          <button
-            className="picker-icon"
-            aria-label="All consoles"
-            title="All consoles"
-            onClick={() => setChosen(null)}
-          >
-            <BackIcon />
-          </button>
-        )}
-        <h2>{chosen ? `${chosen.name} emulators` : 'Choose a console'}</h2>
+        <h2>Choose a console</h2>
         <button
           className="picker-icon"
           aria-label="Close"
@@ -625,60 +613,95 @@ function AddEmulator(props: {
           <CloseIcon />
         </button>
       </div>
-      {/* Keyed, so each step mounts fresh and its autoFocus applies. */}
-      {chosen ? (
-        <ul key="emulators" className="picker-emulators">
-          {choices.map((emulator, i) => (
-            <li key={emulator.kind}>
-              <button
-                className="picker-emulator"
-                disabled={Boolean(emulator.path)}
-                autoFocus={i === 0}
-                onClick={() => {
-                  close();
-                  props.onPick(emulator.kind);
-                }}
-              >
-                <strong>{emulator.name}</strong>
-                {emulator.path ? (
-                  <span className="hint">Added</span>
-                ) : (
-                  emulator.systems.length > 1 && (
-                    <span className="hint">
-                      Also plays{' '}
-                      {emulator.systems
-                        .filter((s) => s.id !== chosen.id)
-                        .map((s) => s.name)
-                        .join(', ')}
-                    </span>
-                  )
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <ul key="consoles" className="console-grid">
-          {consoles.map((system, i) => (
-            <li key={system.id}>
-              <button
-                className="console-tile"
-                autoFocus={i === 0}
-                onClick={() => setChosen(system)}
-              >
-                <span className="console-logo">
-                  {LOGOS[system.id] ? (
-                    <img src={LOGOS[system.id]} alt="" />
-                  ) : (
-                    <strong>{system.name}</strong>
-                  )}
-                </span>
-                {LOGOS[system.id] && system.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="console-grid">
+        {consoles.map((system, i) => (
+          <ConsoleTile
+            key={system.id}
+            system={system}
+            emulators={props.emulators.filter((e) =>
+              e.systems.some((s) => s.id === system.id),
+            )}
+            first={i === 0}
+            onPick={(kind) => {
+              close();
+              props.onPick(kind);
+            }}
+          />
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+/** A console, and the menu of its emulators that drops down from it. */
+function ConsoleTile(props: {
+  system: System;
+  emulators: EmulatorInfo[];
+  first: boolean;
+  onPick: (kind: EmulatorKind) => void;
+}) {
+  const { system } = props;
+  const menu = useRef<HTMLDivElement>(null);
+  const id = `console-menu-${system.id}`;
+  return (
+    <li>
+      <button
+        className="console-tile"
+        popoverTarget={id}
+        autoFocus={props.first}
+      >
+        <span className="console-logo">
+          {LOGOS[system.id] ? (
+            <img src={LOGOS[system.id]} alt="" />
+          ) : (
+            <strong>{system.name}</strong>
+          )}
+        </span>
+        {LOGOS[system.id] && system.name}
+      </button>
+      <div
+        id={id}
+        ref={menu}
+        popover="auto"
+        className="console-menu"
+        role="menu"
+        aria-label={`${system.name} emulators`}
+        onToggle={(event) => {
+          if (event.newState === 'open') {
+            event.currentTarget
+              .querySelector<HTMLButtonElement>('button:enabled')
+              ?.focus();
+          }
+        }}
+        onKeyDown={(event) => {
+          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+          if (!step) return;
+          event.preventDefault();
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>(
+              'button:enabled',
+            ),
+          );
+          const at = items.indexOf(document.activeElement as HTMLButtonElement);
+          items[(at + step + items.length) % items.length]?.focus();
+        }}
+      >
+        {props.emulators.map((emulator) => (
+          <button
+            key={emulator.kind}
+            className="console-menu-item"
+            role="menuitem"
+            disabled={Boolean(emulator.path)}
+            onClick={() => {
+              menu.current?.hidePopover();
+              props.onPick(emulator.kind);
+            }}
+          >
+            {emulator.name}
+            {emulator.path && <span className="hint">Added</span>}
+          </button>
+        ))}
+      </div>
     </li>
   );
 }
