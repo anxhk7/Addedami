@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
+import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import { CloseIcon } from './icons.tsx';
 import { LOGOS } from './logos.ts';
 
@@ -139,14 +139,20 @@ function ConsoleTile(props: {
  */
 export function AddEmulatedGame(props: {
   emulators: EmulatorInfo[];
+  /** Opened on a console page: start with an emulator for that console. */
+  system?: SystemId;
   onChooseEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
   /** Resolves to false if the picker was canceled. */
   onAdd: (how: 'file' | 'folder', kind: EmulatorKind) => Promise<boolean>;
   onClose: () => void;
 }) {
   const ready = props.emulators.filter((emulator) => emulator.path);
-  const [chosen, setChosen] = useState(ready[0]?.kind);
-  const [settingUp, setSettingUp] = useState(ready.length === 0);
+  const forPage = props.system
+    ? ready.find((e) => e.systems.some((s) => s.id === props.system))
+    : ready[0];
+  const [chosen, setChosen] = useState(forPage?.kind);
+  // On a console page with no emulator for it set up, start by setting one up.
+  const [settingUp, setSettingUp] = useState(!forPage);
   const [busy, setBusy] = useState<'file' | 'folder' | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();

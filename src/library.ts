@@ -1,5 +1,11 @@
 import path from 'node:path';
-import { gameName, isEmulatorKind, type EmulatorKind } from './emulators.ts';
+import {
+  gameName,
+  isEmulatorKind,
+  isSystemId,
+  type EmulatorKind,
+  type SystemId,
+} from './emulators.ts';
 
 export type Entry = {
   id: string;
@@ -15,6 +21,8 @@ export type Entry = {
   steamAppId?: string;
   /** Set for emulator games; the emulator's .exe comes from Settings. */
   emulator?: EmulatorKind;
+  /** An emulator game's console, when it could be told; console pages use it. */
+  system?: SystemId;
   /** The library page it was put on by hand; otherwise it's sorted. */
   page?: string;
 };
@@ -111,6 +119,7 @@ export function newGameEntry(
   id: string,
   source: string,
   emulator: EmulatorKind,
+  system?: SystemId,
 ): Omit<Entry, 'icon'> {
   return {
     id,
@@ -119,6 +128,7 @@ export function newGameEntry(
     args: '',
     cwd: path.win32.dirname(source),
     emulator,
+    ...(system && { system }),
   };
 }
 
@@ -145,6 +155,7 @@ function isEntry(value: unknown): value is Entry {
       (typeof value.steamAppId === 'string' &&
         /^\d{1,20}$/.test(value.steamAppId))) &&
     (!('emulator' in value) || isEmulatorKind(value.emulator)) &&
+    (!('system' in value) || isSystemId(value.system)) &&
     (!('page' in value) ||
       (typeof value.page === 'string' && PAGE_ID.test(value.page)))
   );

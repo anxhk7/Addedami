@@ -1,4 +1,5 @@
-import { createContext, useRef, useState } from 'react';
+import { createContext, useId, useRef, useState } from 'react';
+import { SYSTEMS, type EmulatorInfo, type SystemId } from './emulators.ts';
 import { cleanName, MAX_NAME, moveEntry, type Entry } from './library.ts';
 import {
   PAGE_ICONS,
@@ -8,6 +9,7 @@ import {
   type Pages,
 } from './pages.ts';
 import { LeftIcon, PAGE_ICON_VIEWS, PlusIcon, RightIcon } from './icons.tsx';
+import { LOGOS } from './logos.ts';
 
 /** What an entry's ⋯ menu needs to move it to another page. */
 export type PageMove = {
@@ -28,6 +30,8 @@ const label = (icon: PageIcon) => icon.charAt(0).toUpperCase() + icon.slice(1);
 
 export function PagesSettings(props: {
   pages: Pages;
+  /** Console pages can be made for the consoles of the ones set up. */
+  emulators: EmulatorInfo[];
   onChange: (pages: Pages) => void;
 }) {
   const { pages, onChange } = props;
@@ -69,6 +73,29 @@ export function PagesSettings(props: {
     setAdded(id);
   }
 
+  function addConsolePage(system: SystemId) {
+    onChange({
+      ...pages,
+      list: [
+        ...pages.list,
+        {
+          id: crypto.randomUUID(),
+          name: SYSTEMS[system].name,
+          icon: 'games',
+          system,
+        },
+      ],
+    });
+  }
+
+  const consoles = [
+    ...new Set(
+      props.emulators
+        .filter((emulator) => emulator.path)
+        .flatMap((emulator) => emulator.systems.map((system) => system.id)),
+    ),
+  ].filter((id) => !pages.list.some((page) => page.system === id));
+
   return (
     <fieldset className="setting">
       <legend>Library pages</legend>
@@ -102,10 +129,17 @@ export function PagesSettings(props: {
               />
             ))}
           </ul>
-          <button className="button plain add-page" onClick={addPage}>
-            <PlusIcon />
-            Add page
-          </button>
+          <div className="add-pages">
+            <button className="button plain add-page" onClick={addPage}>
+              <PlusIcon />
+              Add page
+            </button>
+            <ConsolePageButton
+              consoles={consoles}
+              anySetUp={props.emulators.some((emulator) => emulator.path)}
+              onPick={addConsolePage}
+            />
+          </div>
           <div className="page-targets">
             {(['games', 'apps'] as const).map((kind) => (
               <label key={kind} className="page-target">
@@ -126,12 +160,91 @@ export function PagesSettings(props: {
             ))}
           </div>
           <p className="hint">
-            Games are emulator and Steam games. Move a single one to another
-            page with its ⋯ menu.
+            Games are emulator and Steam games. A console page holds that
+            console's games. Move a single one to another page with its ⋯ menu.
           </p>
         </>
       )}
     </fieldset>
+  );
+}
+
+/** Drops down the consoles that can have a page of their own. */
+function ConsolePageButton(props: {
+  consoles: SystemId[];
+  anySetUp: boolean;
+  onPick: (system: SystemId) => void;
+}) {
+  const id = `console-pages-${useId()}`;
+  const menu = useRef<HTMLDivElement>(null);
+  return (
+    <span className="add-anchor">
+      <button
+        className="button plain add-page add-button"
+        popoverTarget={id}
+        aria-haspopup="menu"
+      >
+        <PlusIcon />
+        Add console page
+      </button>
+      <div
+        id={id}
+        ref={menu}
+        popover="auto"
+        className="add-menu console-pages"
+        role="menu"
+        aria-label="Add console page"
+        onToggle={(event) => {
+          if (event.newState === 'open') {
+            event.currentTarget.querySelector('button')?.focus();
+          }
+        }}
+        onKeyDown={(event) => {
+          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+          if (!step) return;
+          event.preventDefault();
+          const items = Array.from(
+            event.currentTarget.querySelectorAll('button'),
+          );
+          const at = items.indexOf(document.activeElement as HTMLButtonElement);
+          items[(at + step + items.length) % items.length]?.focus();
+        }}
+      >
+        {props.consoles.length === 0 ? (
+          <p className="hint">
+            {props.anySetUp
+              ? 'Every console you play has a page.'
+              : 'Set up an emulator under Emulators first.'}
+          </p>
+        ) : (
+          props.consoles.map((system) => (
+            <button
+              key={system}
+              className="add-menu-item console-page-item"
+              role="menuitem"
+              onClick={() => {
+                menu.current?.hidePopover();
+                props.onPick(system);
+              }}
+            >
+              <ConsoleMark system={system} />
+              <strong>{SYSTEMS[system].name}</strong>
+            </button>
+          ))
+        )}
+      </div>
+    </span>
+  );
+}
+
+/** The console's logo, or its name where there's no logo. Decoration: the
+ * name is always written out beside it for screen readers. */
+function ConsoleMark({ system }: { system: SystemId }) {
+  const logo = LOGOS[system];
+  return (
+    <span className="console-mark" aria-hidden="true">
+      {logo ? <img src={logo} alt="" /> : SYSTEMS[system].name}
+    </span>
   );
 }
 
@@ -183,6 +296,17 @@ function PageRow(props: {
           </button>
         ))}
       </div>
+      {page.system && (
+        <span
+          className="page-console"
+          title={`Holds ${SYSTEMS[page.system].name} games`}
+        >
+          <ConsoleMark system={page.system} />
+          <span className="visually-hidden">
+            {SYSTEMS[page.system].name} games
+          </span>
+        </span>
+      )}
       <input
         // Keyed by the name, so a saved rename shows if it was tidied.
         key={page.name}

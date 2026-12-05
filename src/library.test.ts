@@ -67,6 +67,10 @@ test('a game file becomes an entry for its emulator', () => {
       emulator: 'dolphin',
     },
   );
+  assert.equal(
+    newGameEntry('7', 'D:\\Games\\Pikmin.iso', 'dolphin', 'gamecube').system,
+    'gamecube',
+  );
 });
 
 test('archives and unknown files are refused with a reason', () => {
@@ -150,6 +154,11 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   assert.deepEqual(parseLibrary(JSON.stringify([game])), [game]);
   for (const emulator of ['', 'cmd', '__proto__', 1]) {
     assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, emulator }])));
+  }
+  const wii = { ...game, system: 'wii' };
+  assert.deepEqual(parseLibrary(JSON.stringify([wii])), [wii]);
+  for (const system of ['', 'dolphin', 'constructor', 7]) {
+    assert.throws(() => parseLibrary(JSON.stringify([{ ...game, system }])));
   }
   for (const steamAppId of ['', '1 & calc', 213610, null]) {
     assert.throws(() =>

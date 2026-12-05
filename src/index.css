@@ -2038,8 +2038,54 @@ button.add-orb:active {
 
 .add-page {
   gap: 8px;
-  margin-top: 10px;
   padding: 8px 18px 8px 14px;
+}
+
+.add-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* Under its button, opening rightward: the button sits at the left. */
+.console-pages {
+  position-area: bottom span-right;
+  width: 16rem;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
+.console-pages .hint {
+  margin: 8px 10px;
+}
+
+.console-page-item {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.console-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 56px;
+  height: 22px;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.console-mark img {
+  max-width: 64px;
+  max-height: 22px;
+}
+
+.page-console {
+  display: inline-flex;
+  flex: none;
 }
 
 .add-page svg {

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   chooseEmulators,
+  consolesFor,
   emulatorsFor,
   findGames,
   gameExtensions,
@@ -15,6 +16,17 @@ import {
   plays,
   type EmulatorKind,
 } from './emulators.ts';
+
+test("a file's console is known by its name only when one fits", () => {
+  assert.deepEqual(consolesFor('mgba', 'D:\\Games\\Emerald.gba'), ['gba']);
+  assert.deepEqual(consolesFor('mgba', 'D:\\Games\\Red.gb'), ['gb']);
+  assert.deepEqual(consolesFor('dolphin', 'D:\\Games\\Brawl.wbfs'), ['wii']);
+  assert.deepEqual(consolesFor('dolphin', 'D:\\Games\\Melee.iso'), [
+    'gamecube',
+    'wii',
+  ]);
+  assert.deepEqual(consolesFor('dolphin', 'D:\\Games\\Red.gb'), []);
+});
 
 test('game files go to the emulators that play them, in order', () => {
   assert.deepEqual(emulatorsFor('D:\\Games\\Brawl.wbfs'), ['dolphin']);
