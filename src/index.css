@@ -119,16 +119,15 @@ button {
 .app {
   position: relative;
   display: grid;
-  grid-template-rows: auto 1fr;
-  gap: 18px;
+  grid-template-rows: 1fr auto;
+  gap: 14px;
   height: 100%;
-  padding: 22px 24px 24px;
+  padding: 24px 24px 16px;
 }
 
-.topbar {
+.brand {
   display: flex;
-  align-items: center;
-  min-height: 40px;
+  justify-content: center;
 }
 
 /* The primary action: a glossy orb with a plus, in the Library header. */
@@ -202,7 +201,7 @@ button.add-orb:active {
 }
 
 .wordmark {
-  width: 152px;
+  width: 128px;
   aspect-ratio: 992 / 209;
   background: linear-gradient(180deg, var(--accent-light), var(--ink));
   mask-size: contain;

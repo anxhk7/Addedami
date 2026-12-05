@@ -170,14 +170,6 @@ function App() {
     <>
       <Aurora />
       <div className="app">
-        <header className="topbar">
-          <div
-            className="wordmark"
-            role="img"
-            aria-label="Addedami"
-            style={{ maskImage: `url(${logo})` }}
-          />
-        </header>
         <main className="blades">
           {BLADES.map((blade, index) => {
             const open = blade.id === active;
@@ -216,6 +208,14 @@ function App() {
             );
           })}
         </main>
+        <footer className="brand">
+          <div
+            className="wordmark"
+            role="img"
+            aria-label="Addedami"
+            style={{ maskImage: `url(${logo})` }}
+          />
+        </footer>
       </div>
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">
