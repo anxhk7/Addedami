@@ -28,6 +28,17 @@ import {
   type AddResult,
   type Entry,
 } from './library.ts';
+import {
+  BLOCK,
+  cardEntries,
+  ENTRY,
+  gcSaveIcon,
+  saveGameId,
+  saveSpan,
+  wiiSaveIcon,
+  wiiTitleFolder,
+  type Icon,
+} from './saveicons.ts';
 import { findSteamCover, steamPathFromReg } from './steam.ts';
 import {
   emulatorFor,
@@ -45,8 +56,9 @@ if (started) {
   app.quit();
 }
 
-// Cover art reaches the page as cover://<entry id>, so the page never names a
-// file; main looks the art up for that entry.
+// Cover art reaches the page as cover://<entry id>, and a game's save icon as
+// cover://<entry id>/icon, so the page never names a file; main looks the art
+// up for that entry.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'cover', privileges: { standard: true, secure: true } },
 ]);
@@ -294,12 +306,145 @@ const steamPath = new Promise<string | null>((resolve) => {
 });
 
 async function serveCover(request: Request): Promise<Response> {
-  const id = new URL(request.url).hostname;
-  const entry = library.find((item) => item.id === id);
+  const url = new URL(request.url);
+  const entry = library.find((item) => item.id === url.hostname);
+  if (url.pathname === '/icon') {
+    const png =
+      entry?.emulator === 'dolphin'
+        ? await saveIconPng(entry).catch(() => null)
+        : null;
+    return png
+      ? new Response(new Uint8Array(png), {
+          headers: { 'content-type': 'image/png' },
+        })
+      : new Response(null, { status: 404 });
+  }
   const file = entry ? await coverFile(entry) : null;
   return file
     ? net.fetch(pathToFileURL(file).toString())
     : new Response(null, { status: 404 });
+}
+
+/**
+ * A game's save icon from Dolphin's save data, as PNG, or null if it has no
+ * save there yet. Read fresh each time, so a new save shows on next view.
+ */
+async function saveIconPng(entry: Entry): Promise<Buffer | null> {
+  const [user, gameId] = await Promise.all([
+    dolphinUserFolder(),
+    readGameId(entry.target),
+  ]);
+  if (!user || !gameId) return null;
+  const icon =
+    (await wiiIcon(user, gameId)) ?? (await gameCubeIcon(user, gameId));
+  return icon && nativeImage.createFromBitmap(icon.bgra, icon).toPNG();
+}
+
+/** Dolphin's user folder, looked for where Dolphin itself looks. */
+// shortcut: ignores a folder set in Dolphin's registry key (UserConfigPath);
+// read it if someone's saves live there.
+async function dolphinUserFolder(): Promise<string | null> {
+  const exe = emulatorPaths.dolphin;
+  const portable =
+    exe &&
+    (await fs.stat(path.join(path.dirname(exe), 'portable.txt')).then(
+      (s) => s.isFile(),
+      () => false,
+    ));
+  if (exe && portable) {
+    return path.join(path.dirname(exe), 'User');
+  }
+  // Documents was Dolphin's default before AppData, and still wins if present.
+  for (const folder of [
+    path.join(app.getPath('documents'), 'Dolphin Emulator'),
+    path.join(app.getPath('appData'), 'Dolphin Emulator'),
+  ]) {
+    if (
+      await fs.stat(folder).then(
+        (s) => s.isDirectory(),
+        () => false,
+      )
+    ) {
+      return folder;
+    }
+  }
+  return null;
+}
+
+async function wiiIcon(user: string, gameId: string): Promise<Icon | null> {
+  // Disc games, then WiiWare and Virtual Console.
+  for (const type of ['00010000', '00010001']) {
+    const banner = await fs
+      .readFile(
+        path.join(
+          user,
+          'Wii',
+          'title',
+          type,
+          wiiTitleFolder(gameId),
+          'data',
+          'banner.bin',
+        ),
+      )
+      .catch(() => null);
+    const icon = banner && wiiSaveIcon(banner);
+    if (icon) return icon;
+  }
+  return null;
+}
+
+/** The icon of the game's first save on a memory card or in a GCI folder. */
+async function gameCubeIcon(
+  user: string,
+  gameId: string,
+): Promise<Icon | null> {
+  if (gameId.length !== 6) return null;
+  for (const file of await gameCubeSaveFiles(path.join(user, 'GC'))) {
+    const handle = await fs.open(file, 'r').catch(() => null);
+    if (!handle) continue;
+    const read = async (start: number, length: number) => {
+      const bytes = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(bytes, 0, length, start);
+      return bytes.subarray(0, bytesRead);
+    };
+    try {
+      // A .gci is one save: its directory entry, then its data.
+      const saves = file.toLowerCase().endsWith('.gci')
+        ? [{ entry: await read(0, ENTRY), start: ENTRY }]
+        : cardEntries(await read(0, 3 * BLOCK)).map((entry) => ({
+            entry,
+            start: saveSpan(entry).start,
+          }));
+      for (const { entry, start } of saves) {
+        if (entry.length < ENTRY || saveGameId(entry) !== gameId) continue;
+        const icon = gcSaveIcon(
+          entry,
+          await read(start, saveSpan(entry).length),
+        );
+        if (icon) return icon;
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+  return null;
+}
+
+/** Memory card images (GC/MemoryCardA.USA.raw) and GCI folder saves. */
+async function gameCubeSaveFiles(folder: string, depth = 0) {
+  const found: string[] = [];
+  const items = await fs
+    .readdir(folder, { withFileTypes: true })
+    .catch(() => []);
+  for (const item of items) {
+    const full = path.join(folder, item.name);
+    if (item.isDirectory() && depth < 2) {
+      found.push(...(await gameCubeSaveFiles(full, depth + 1)));
+    } else if (item.isFile() && /\.(raw|gci)$/i.test(item.name)) {
+      found.push(full);
+    }
+  }
+  return found;
 }
 
 async function coverFile(entry: Entry): Promise<string | null> {

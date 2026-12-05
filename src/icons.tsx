@@ -1,4 +1,21 @@
-import type { SVGProps } from 'react';
+import { useState, type SVGProps } from 'react';
+import type { Entry } from './library.ts';
+
+/**
+ * An entry's small icon. An emulator game shows its save icon once it has a
+ * save, and its emulator's icon until then.
+ */
+export function EntryIcon({ entry }: { entry: Entry }) {
+  const [saveIcon, setSaveIcon] = useState(Boolean(entry.emulator));
+  return (
+    <img
+      src={saveIcon ? `cover://${entry.id}/icon` : entry.icon}
+      alt=""
+      draggable={false}
+      onError={() => setSaveIcon(false)}
+    />
+  );
+}
 
 // One icon family: 24px grid, 1.75 stroke, round joins.
 function Icon(props: SVGProps<SVGSVGElement>) {

@@ -11,7 +11,13 @@ import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
-import { AlertIcon, CheckIcon, CoverFlowIcon, LibraryIcon } from './icons.tsx';
+import {
+  AlertIcon,
+  CheckIcon,
+  CoverFlowIcon,
+  EntryIcon,
+  LibraryIcon,
+} from './icons.tsx';
 
 const VIEW_KEY = 'addedami.libraryView';
 const VIEWS = [
@@ -326,7 +332,7 @@ function Tile(props: {
         )}
         <span className="tile-art">
           {entry.icon ? (
-            <img src={entry.icon} alt="" draggable={false} />
+            <EntryIcon entry={entry} />
           ) : (
             <span className="tile-initial" aria-hidden="true">
               {entry.name.charAt(0)}
