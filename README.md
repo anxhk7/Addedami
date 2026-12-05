@@ -1,6 +1,6 @@
 # Addedami
 
-_Pronounced uh-DEAD-uh-me._
+_Pronounced uh-DEAD-uh-me (/əˈdɛdəmi/)._
 
 A customizable launcher for Windows games and the programs you use most. Add a
 program or import a desktop shortcut, and Addedami picks up the program, its
