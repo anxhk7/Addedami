@@ -13,7 +13,9 @@ import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
 import {
   AlertIcon,
+  BackIcon,
   CheckIcon,
+  CloseIcon,
   CoverFlowIcon,
   EntryIcon,
   LibraryIcon,
@@ -393,7 +395,6 @@ export function SettingsSection(props: {
   const { accent, onAccent } = props;
   const isPreset = PRESETS.some((p) => p.value === accent);
   const added = props.emulators.filter((emulator) => emulator.path);
-  const available = props.emulators.filter((emulator) => !emulator.path);
   return (
     <>
       <header className="panel-head">
@@ -434,15 +435,13 @@ export function SettingsSection(props: {
         <ul className="emulators">
           {added.map((emulator) => (
             <li key={emulator.kind} className="emulator">
-              <div className="emulator-info">
-                <div className="emulator-title">
-                  <strong>{emulator.name}</strong>
-                  <SystemLogos emulator={emulator} />
-                </div>
-                <p className="emulator-path" title={emulator.path ?? undefined}>
-                  {emulator.path}
-                </p>
+              <div className="emulator-title">
+                <strong>{emulator.name}</strong>
+                <SystemLogos systems={emulator.systems} />
               </div>
+              <p className="emulator-path" title={emulator.path ?? undefined}>
+                {emulator.path}
+              </p>
               <div className="emulator-actions">
                 <button
                   className="button glossy-text"
@@ -466,20 +465,20 @@ export function SettingsSection(props: {
               </div>
             </li>
           ))}
-        </ul>
-        {available.length > 0 && (
-          <EmulatorPicker
-            emulators={available}
+          <AddEmulator
+            emulators={props.emulators}
             onPick={props.onChooseEmulator}
           />
-        )}
+        </ul>
       </fieldset>
     </>
   );
 }
 
-function SystemLogos({ emulator }: { emulator: EmulatorInfo }) {
-  return emulator.systems.map((system) =>
+type System = EmulatorInfo['systems'][number];
+
+function SystemLogos({ systems }: { systems: System[] }) {
+  return systems.map((system) =>
     LOGOS[system.id] ? (
       <img
         key={system.id}
@@ -497,96 +496,137 @@ function SystemLogos({ emulator }: { emulator: EmulatorInfo }) {
 }
 
 /**
- * An Add emulator button and the searchable list it opens of the emulators
- * not set up yet. Picking one asks where it's installed.
+ * The Add emulator tile. It opens in place into every console, then the
+ * emulators for the one chosen; picking one asks where it's installed.
  */
-function EmulatorPicker(props: {
+function AddEmulator(props: {
   emulators: EmulatorInfo[];
   onPick: (kind: EmulatorKind) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  // Every word has to match the name or a console, so "ps2" or "pcsx" works.
-  const shown = props.emulators.filter((emulator) => {
-    const text = [
-      emulator.name,
-      ...emulator.systems.flatMap((s) => [s.id, s.name]),
-    ]
-      .join(' ')
-      .toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<System | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const reopen = useRef(false);
+  const consoles = [
+    ...new Map(
+      props.emulators.flatMap((e) => e.systems).map((s) => [s.id, s]),
+    ).values(),
+  ];
+  const choices = props.emulators.filter((e) =>
+    e.systems.some((s) => s.id === chosen?.id),
+  );
 
-  function pick(kind: EmulatorKind) {
-    dialog.current?.close();
-    props.onPick(kind);
+  // Back on the tile after closing, so the keyboard isn't lost.
+  useEffect(() => {
+    if (!open && reopen.current) button.current?.focus();
+  }, [open]);
+
+  function close() {
+    reopen.current = true;
+    setOpen(false);
+    setChosen(null);
+  }
+
+  if (!open) {
+    return (
+      <li className="add-emulator-slot">
+        <button
+          ref={button}
+          className="add-emulator"
+          aria-expanded="false"
+          onClick={() => setOpen(true)}
+        >
+          <span className="add-emulator-orb glossy">
+            <PlusIcon />
+          </span>
+          Add emulator
+        </button>
+      </li>
+    );
   }
 
   return (
-    <>
-      <button
-        className="button plain add-emulator"
-        onClick={() => {
-          setQuery('');
-          dialog.current?.showModal();
-          search.current?.focus();
-        }}
-      >
-        <PlusIcon />
-        Add emulator
-      </button>
-      <dialog
-        ref={dialog}
-        className="picker"
-        aria-labelledby="picker-title"
-        // A click on the backdrop lands on the dialog itself.
-        onClick={(event) => {
-          if (event.target === event.currentTarget) event.currentTarget.close();
-        }}
-      >
-        <header className="picker-head">
-          <h2 id="picker-title">Add emulator</h2>
+    <li
+      className="add-emulator-slot open"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') close();
+      }}
+    >
+      <div className="console-picker-head">
+        {chosen && (
           <button
-            className="button plain"
-            onClick={() => dialog.current?.close()}
+            className="picker-icon"
+            aria-label="All consoles"
+            title="All consoles"
+            onClick={() => setChosen(null)}
           >
-            Close
+            <BackIcon />
           </button>
-        </header>
-        <input
-          className="picker-search"
-          type="text"
-          aria-label="Search emulators or consoles"
-          placeholder="Search emulators or consoles"
-          ref={search}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && shown.length > 0) {
-              event.preventDefault();
-              pick(shown[0].kind);
-            }
-          }}
-        />
-        <ul className="picker-list">
-          {shown.map((emulator) => (
+        )}
+        <h2>{chosen ? `${chosen.name} emulators` : 'Choose a console'}</h2>
+        <button
+          className="picker-icon"
+          aria-label="Close"
+          title="Close"
+          onClick={close}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+      {/* Keyed, so each step mounts fresh and its autoFocus applies. */}
+      {chosen ? (
+        <ul key="emulators" className="picker-emulators">
+          {choices.map((emulator, i) => (
             <li key={emulator.kind}>
               <button
-                className="picker-item"
-                onClick={() => pick(emulator.kind)}
+                className="picker-emulator"
+                disabled={Boolean(emulator.path)}
+                autoFocus={i === 0}
+                onClick={() => {
+                  close();
+                  props.onPick(emulator.kind);
+                }}
               >
                 <strong>{emulator.name}</strong>
-                <SystemLogos emulator={emulator} />
+                {emulator.path ? (
+                  <span className="hint">Added</span>
+                ) : (
+                  emulator.systems.length > 1 && (
+                    <span className="hint">
+                      Also plays{' '}
+                      {emulator.systems
+                        .filter((s) => s.id !== chosen.id)
+                        .map((s) => s.name)
+                        .join(', ')}
+                    </span>
+                  )
+                )}
               </button>
             </li>
           ))}
         </ul>
-        {shown.length === 0 && (
-          <p className="hint">No emulator matches “{query}”.</p>
-        )}
-      </dialog>
-    </>
+      ) : (
+        <ul key="consoles" className="console-grid">
+          {consoles.map((system, i) => (
+            <li key={system.id}>
+              <button
+                className="console-tile"
+                autoFocus={i === 0}
+                onClick={() => setChosen(system)}
+              >
+                <span className="console-logo">
+                  {LOGOS[system.id] ? (
+                    <img src={LOGOS[system.id]} alt="" />
+                  ) : (
+                    <strong>{system.name}</strong>
+                  )}
+                </span>
+                {LOGOS[system.id] && system.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
   );
 }

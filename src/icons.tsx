@@ -63,6 +63,18 @@ export const PlusIcon = () => (
   </Icon>
 );
 
+export const CloseIcon = () => (
+  <Icon>
+    <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
+  </Icon>
+);
+
+export const BackIcon = () => (
+  <Icon>
+    <path d="M14.5 6l-6 6 6 6" />
+  </Icon>
+);
+
 export const MoreIcon = () => (
   <Icon fill="currentColor" stroke="none">
     <circle cx="6" cy="12" r="1.6" />

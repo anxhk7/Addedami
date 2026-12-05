@@ -71,6 +71,7 @@ export const EMULATORS = {
     // -b closes Dolphin when the game stops, so it feels like the game itself.
     args: (game) => ['-b', '-e', game],
   },
+  cemu: { name: 'Cemu', systems: ['wiiu'], args: (game) => ['-g', game] },
   fceux: { name: 'FCEUX', systems: ['nes'] },
   nestopia: { name: 'Nestopia UE', systems: ['nes'] },
   punes: { name: 'puNES', systems: ['nes'] },
@@ -86,17 +87,6 @@ export const EMULATORS = {
   mesen: { name: 'Mesen', systems: ['nes', 'snes', 'gb', 'gbc'] },
   melonds: { name: 'melonDS', systems: ['nds'] },
   azahar: { name: 'Azahar', systems: ['n3ds'] },
-  ares: { name: 'ares', systems: ['genesis'] },
-  stella: { name: 'Stella', systems: ['atari2600'] },
-  altirra: { name: 'Altirra', systems: ['atari5200'] },
-  // A7800 is built on MAME: the machine first, then the cartridge.
-  a7800: {
-    name: 'A7800',
-    systems: ['atari7800'],
-    args: (game) => ['a7800', '-cart', game],
-  },
-  bigpemu: { name: 'BigPEmu', systems: ['jaguar'] },
-  cemu: { name: 'Cemu', systems: ['wiiu'], args: (game) => ['-g', game] },
   // -batch quits the emulator when the game is closed, as Dolphin's -b does.
   duckstation: {
     name: 'DuckStation',
@@ -114,6 +104,7 @@ export const EMULATORS = {
     systems: ['ps3'],
     args: (game) => ['--no-gui', game],
   },
+  ares: { name: 'ares', systems: ['genesis'] },
   kronos: {
     name: 'Kronos',
     systems: ['saturn'],
@@ -129,6 +120,15 @@ export const EMULATORS = {
   },
   xenia: { name: 'Xenia', systems: ['xbox360'] },
   xeniacanary: { name: 'Xenia Canary', systems: ['xbox360'] },
+  stella: { name: 'Stella', systems: ['atari2600'] },
+  altirra: { name: 'Altirra', systems: ['atari5200'] },
+  // A7800 is built on MAME: the machine first, then the cartridge.
+  a7800: {
+    name: 'A7800',
+    systems: ['atari7800'],
+    args: (game) => ['a7800', '-cart', game],
+  },
+  bigpemu: { name: 'BigPEmu', systems: ['jaguar'] },
 } satisfies Record<string, Emulator>;
 
 export type EmulatorKind = keyof typeof EMULATORS;
