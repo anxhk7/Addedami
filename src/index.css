@@ -1193,6 +1193,13 @@ button.add-orb:active {
     linear-gradient(transparent 90%, rgb(255 255 255 / 0.3));
 }
 
+/* A program's case takes its icon's color, dark enough for the orb to stand
+   out on it the way it does on the accent. */
+.cover.colored {
+  --accent: oklch(from var(--icon-color) 0.62 min(c, 0.14) h);
+  --accent-surface: oklch(from var(--icon-color) 0.42 min(c, 0.13) h);
+}
+
 /* The case's plastic, laid over the face or the art alike. */
 .cover::after {
   position: absolute;
@@ -1256,9 +1263,13 @@ button.add-orb:active {
     0 6px 14px -6px rgb(0 0 0 / 0.4);
 }
 
-/* Program icons are 48px; past 1.5x they blur. */
+/* Small program icons are 48px; past 1.5x they blur. */
 .cover-art img {
   width: min(58%, 72px);
+}
+
+.cover-art img.large {
+  width: 70%;
 }
 
 .cover-art .tile-initial {

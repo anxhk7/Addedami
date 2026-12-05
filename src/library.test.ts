@@ -160,6 +160,13 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   for (const cover of ['', '../x', 'abc', 1]) {
     assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, cover }])));
   }
+  const colored = { ...entry, iconColor: '#1a73e8' };
+  assert.deepEqual(parseLibrary(JSON.stringify([colored])), [colored]);
+  for (const iconColor of ['', 'red', '#fff', '#1a73e8;x:y', 1]) {
+    assert.throws(() =>
+      parseLibrary(JSON.stringify([{ ...entry, iconColor }])),
+    );
+  }
   const wii = { ...game, system: 'wii' };
   assert.deepEqual(parseLibrary(JSON.stringify([wii])), [wii]);
   for (const system of ['', 'dolphin', 'constructor', 7]) {

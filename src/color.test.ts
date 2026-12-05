@@ -5,6 +5,7 @@ import {
   contrast,
   DARK_TEXT,
   isHexColor,
+  mainColor,
   mix,
   SHEEN,
   textOn,
@@ -50,4 +51,25 @@ test('isHexColor only accepts #rrggbb', () => {
   assert.equal(isHexColor('red'), false);
   assert.equal(isHexColor('#102440; color: red'), false);
   assert.equal(isHexColor(null), false);
+});
+
+test("an icon's main color is its most common hue, else its gray", () => {
+  // BGRA pixels, each given as [r, g, b] or [r, g, b, alpha].
+  const icon = (...pixels: number[][]) =>
+    Uint8Array.from(pixels.flatMap(([r, g, b, a = 255]) => [b, g, r, a]));
+  const white = [255, 255, 255];
+  const red = [200, 20, 20];
+  const blue = [20, 40, 220];
+  assert.equal(mainColor(icon(white, white, white, red)), '#c81414');
+  // More red than blue: red, not a purple between them.
+  assert.equal(mainColor(icon(red, red, blue)), '#c81414');
+  // Hardly any color: the average.
+  assert.equal(
+    mainColor(icon(...Array(40).fill([100, 100, 100]), [110, 100, 60])),
+    '#646463',
+  );
+  // See-through pixels don't count.
+  assert.equal(mainColor(icon(red, [20, 40, 220, 100])), '#c81414');
+  assert.equal(mainColor(icon([255, 0, 0, 0])), null);
+  assert.equal(mainColor(new Uint8Array()), null);
 });
