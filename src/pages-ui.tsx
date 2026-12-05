@@ -1,5 +1,5 @@
 import { createContext, useRef, useState } from 'react';
-import { cleanName, MAX_NAME, type Entry } from './library.ts';
+import { cleanName, MAX_NAME, moveEntry, type Entry } from './library.ts';
 import {
   PAGE_ICONS,
   removePage,
@@ -7,7 +7,7 @@ import {
   type PageIcon,
   type Pages,
 } from './pages.ts';
-import { PAGE_ICON_VIEWS, PlusIcon } from './icons.tsx';
+import { LeftIcon, PAGE_ICON_VIEWS, PlusIcon, RightIcon } from './icons.tsx';
 
 /** What an entry's ⋯ menu needs to move it to another page. */
 export type PageMove = {
@@ -43,6 +43,23 @@ export function PagesSettings(props: {
     });
   }
 
+  // Tabs follow this order, so left and right here are left and right there.
+  function move(id: string, step: -1 | 1) {
+    const at = pages.list.findIndex((page) => page.id === id);
+    onChange({ ...pages, list: moveEntry(pages.list, id, at + step) });
+    // React may move the row's node, which drops focus; put it back, on the
+    // other arrow if this one is now disabled at the end of the list.
+    requestAnimationFrame(() => {
+      const row = document.getElementById(`page-row-${id}`);
+      const arrow = (selector: string) =>
+        row?.querySelector<HTMLButtonElement>(selector);
+      (
+        arrow(`.page-move[data-step="${step}"]:enabled`) ??
+        arrow('.page-move:enabled')
+      )?.focus();
+    });
+  }
+
   function addPage() {
     const id = crypto.randomUUID();
     onChange({
@@ -70,12 +87,15 @@ export function PagesSettings(props: {
       {pages.split && (
         <>
           <ul className="page-list">
-            {pages.list.map((page) => (
+            {pages.list.map((page, index) => (
               <PageRow
                 key={page.id}
                 page={page}
                 focus={page.id === added}
                 canRemove={pages.list.length > 1}
+                first={index === 0}
+                last={index === pages.list.length - 1}
+                onMove={(step) => move(page.id, step)}
                 onChange={(change) => update(page.id, change)}
                 onRemove={() => onChange(removePage(pages, page.id))}
                 onNamed={() => setAdded(null)}
@@ -119,6 +139,9 @@ function PageRow(props: {
   page: Page;
   focus: boolean;
   canRemove: boolean;
+  first: boolean;
+  last: boolean;
+  onMove: (step: -1 | 1) => void;
   onChange: (change: Partial<Page>) => void;
   onRemove: () => void;
   onNamed: () => void;
@@ -127,7 +150,7 @@ function PageRow(props: {
   const choices = useRef<HTMLDivElement>(null);
   const id = `page-icons-${page.id}`;
   return (
-    <li className="page-row">
+    <li className="page-row" id={`page-row-${page.id}`}>
       <button
         className="page-icon"
         popoverTarget={id}
@@ -182,6 +205,26 @@ function PageRow(props: {
           }
         }}
       />
+      <button
+        className="page-move"
+        data-step={-1}
+        disabled={props.first}
+        aria-label={`Move ${page.name} left`}
+        title="Move left"
+        onClick={() => props.onMove(-1)}
+      >
+        <LeftIcon />
+      </button>
+      <button
+        className="page-move"
+        data-step={1}
+        disabled={props.last}
+        aria-label={`Move ${page.name} right`}
+        title="Move right"
+        onClick={() => props.onMove(1)}
+      >
+        <RightIcon />
+      </button>
       <button
         className="button plain"
         disabled={!props.canRemove}

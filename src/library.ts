@@ -192,10 +192,14 @@ export function idsBetween(library: Entry[], from: string, to: string) {
 }
 
 /**
- * The library with one entry moved to the given index (kept in range). An
- * unknown ID changes nothing.
+ * The list with one entry (or page) moved to the given index, kept in range.
+ * An unknown ID changes nothing.
  */
-export function moveEntry(library: Entry[], id: string, to: number) {
+export function moveEntry<T extends { id: string }>(
+  library: T[],
+  id: string,
+  to: number,
+): T[] {
   const from = library.findIndex((entry) => entry.id === id);
   if (from < 0) return library;
   const rest = library.filter((_, index) => index !== from);
