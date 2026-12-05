@@ -25,6 +25,11 @@ export type Entry = {
   system?: SystemId;
   /** The library page it was put on by hand; otherwise it's sorted. */
   page?: string;
+  /**
+   * Set when the user chose a cover: when, in ms, so a new one isn't served
+   * from the image cache. The image itself is kept by main.
+   */
+  cover?: string;
 };
 
 /** Page IDs: short, and safe inside an element ID. */
@@ -157,7 +162,9 @@ function isEntry(value: unknown): value is Entry {
     (!('emulator' in value) || isEmulatorKind(value.emulator)) &&
     (!('system' in value) || isSystemId(value.system)) &&
     (!('page' in value) ||
-      (typeof value.page === 'string' && PAGE_ID.test(value.page)))
+      (typeof value.page === 'string' && PAGE_ID.test(value.page))) &&
+    (!('cover' in value) ||
+      (typeof value.cover === 'string' && /^\d{1,20}$/.test(value.cover)))
   );
 }
 

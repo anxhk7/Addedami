@@ -71,6 +71,7 @@ export function CoverFlow(props: {
   onLaunch: (entry: Entry) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
+  onCover: (entry: Entry, how: 'choose' | 'reset') => void;
   onRemove: (entry: Entry) => void;
   onMove: (id: string, to: number) => void;
 }) {
@@ -298,10 +299,12 @@ export function CoverFlow(props: {
                   <span className="tile-initial">{entry.name.charAt(0)}</span>
                 )}
               </span>
-              {(entry.steamAppId || entry.emulator) && (
+              {(entry.steamAppId || entry.emulator || entry.cover) && (
                 <img
+                  // A changed cover gets a new address, past the image cache.
+                  key={entry.cover}
                   className="cover-image"
-                  src={`cover://${entry.id}`}
+                  src={`cover://${entry.id}${entry.cover ? `?v=${entry.cover}` : ''}`}
                   alt=""
                   draggable={false}
                   // No cached art: the generated face underneath stays.
@@ -351,6 +354,7 @@ export function CoverFlow(props: {
               setRenaming(true);
             }}
             onShowInFolder={() => props.onShowInFolder(current)}
+            onCover={(how) => props.onCover(current, how)}
             onRemove={() => props.onRemove(current)}
           />
         </div>

@@ -52,6 +52,12 @@ const api = {
   /** Asks main to pick the moved program or game file. Null if canceled. */
   locate: (id: string): Promise<Entry[] | null> =>
     ipcRenderer.invoke('library:locate', id),
+  /** Asks main to pick an image as the cover. Null if canceled. */
+  chooseCover: (id: string): Promise<Entry[] | string | null> =>
+    ipcRenderer.invoke('library:choose-cover', id),
+  /** Goes back to the entry's own cover, or none. */
+  resetCover: (id: string): Promise<Entry[]> =>
+    ipcRenderer.invoke('library:reset-cover', id),
   rename: (id: string, name: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:rename', id, name),
   /** Opens File Explorer on the program. Resolves to an error message or null. */

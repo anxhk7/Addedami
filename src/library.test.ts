@@ -155,6 +155,11 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   for (const emulator of ['', 'cmd', '__proto__', 1]) {
     assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, emulator }])));
   }
+  const covered = { ...entry, cover: '1786000000000' };
+  assert.deepEqual(parseLibrary(JSON.stringify([covered])), [covered]);
+  for (const cover of ['', '../x', 'abc', 1]) {
+    assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, cover }])));
+  }
   const wii = { ...game, system: 'wii' };
   assert.deepEqual(parseLibrary(JSON.stringify([wii])), [wii]);
   for (const system of ['', 'dolphin', 'constructor', 7]) {

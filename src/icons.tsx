@@ -103,6 +103,15 @@ export const RemoveIcon = () => (
   </Icon>
 );
 
+/** A picture: a frame with a sun over hills. */
+export const ImageIcon = () => (
+  <Icon>
+    <rect x="4" y="5" width="16" height="14" rx="2" />
+    <circle cx="9" cy="10" r="1.5" />
+    <path d="M4.5 17.5 10 13l3 2.5 3-2.5 3.5 3" />
+  </Icon>
+);
+
 export const LeftIcon = () => (
   <Icon>
     <path d="M14.5 6 8.5 12l6 6" />

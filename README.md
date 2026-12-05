@@ -76,6 +76,9 @@ launch options, and its icon for you.
   center case: Enter, Play or a click on the center case launches; ⋯ renames,
   shows or removes it. Steam games show the cover art Steam already keeps on your PC;
   GameCube and Wii games get theirs from GameTDB, downloaded once and kept.
+  Change cover in any ⋯ menu sets your own image (PNG, JPEG or BMP) as the
+  cover, for games and programs alike; Addedami keeps a copy, so the original
+  can move. Use the original goes back.
 - Pick an accent color in Settings; the whole interface re-tints to match.
 
 Your library is saved to `%APPDATA%\Addedami\library.json`, your emulator

@@ -245,6 +245,7 @@ export function LibrarySection(props: {
   onRemove: (ids: string[]) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
+  onCover: (entry: Entry, how: 'choose' | 'reset') => void;
   onMove: (id: string, to: number) => void;
   onAdd: (source: 'programs' | 'steam') => void;
   emulators: EmulatorInfo[];
@@ -384,6 +385,7 @@ export function LibrarySection(props: {
           onLaunch={props.onLaunch}
           onRename={props.onRename}
           onShowInFolder={props.onShowInFolder}
+          onCover={props.onCover}
           onRemove={(entry) => props.onRemove([entry.id])}
           onMove={props.onMove}
         />
@@ -431,6 +433,7 @@ export function LibrarySection(props: {
                 onClick={(event) => onTileClick(entry, event)}
                 onRename={(name) => props.onRename(entry, name)}
                 onShowInFolder={() => props.onShowInFolder(entry)}
+                onCover={(how) => props.onCover(entry, how)}
                 onRemove={() => props.onRemove([entry.id])}
               />
             ))}
@@ -536,6 +539,7 @@ function Tile(props: {
   onClick: (event: MouseEvent) => void;
   onRename: (name: string) => void;
   onShowInFolder: () => void;
+  onCover: (how: 'choose' | 'reset') => void;
   onRemove: () => void;
 }) {
   const { entry, ticked } = props;
@@ -603,6 +607,7 @@ function Tile(props: {
           placement="tile"
           onRename={() => setRenaming(true)}
           onShowInFolder={props.onShowInFolder}
+          onCover={props.onCover}
           onRemove={props.onRemove}
         />
       )}
