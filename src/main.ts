@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   nativeImage,
   net,
   protocol,
@@ -850,8 +851,10 @@ const createWindow = () => {
     backgroundColor: '#d4e1f2',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      devTools: !app.isPackaged,
     },
   });
+  if (app.isPackaged) mainWindow.setMenuBarVisibility(false);
 
   // The app is one page. Never open other windows or navigate away from it.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -879,6 +882,26 @@ app
     await loadLibrary();
     await loadEmulators();
     await loadSettings();
+    // Electron's default menu brings Reload and DevTools shortcuts. A
+    // packaged build keeps only zoom and full screen, with the bar hidden;
+    // hidden menus still answer their shortcuts.
+    if (app.isPackaged) {
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate([
+          {
+            label: 'View',
+            submenu: [
+              { role: 'resetZoom' },
+              { role: 'zoomIn' },
+              // Ctrl+Plus needs Shift on most keyboards; = is the same key.
+              { role: 'zoomIn', accelerator: 'CommandOrControl+=' },
+              { role: 'zoomOut' },
+              { role: 'togglefullscreen' },
+            ],
+          },
+        ]),
+      );
+    }
     registerIpc();
     protocol.handle('cover', serveCover);
     createWindow();
