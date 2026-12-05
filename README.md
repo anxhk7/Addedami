@@ -12,7 +12,10 @@ launch options, and its icon for you.
   Games (emulator and Steam games) and Apps (everything else). Settings is
   the gear at the top right. In Settings, add, rename, reorder and remove
   pages, give each an icon, choose where games and programs go, or turn pages off for
-  one Library. Anything added while a page is open goes on that page; move
+  one Library. Add console page makes a page for one console, such as
+  GameCube or Wii, that holds that console's emulator games, including ones
+  added later; Addedami reads each disc to tell GameCube from Wii. Anything
+  else added while a page is open goes on that page; move
   one with its ⋯ menu, or several with Select. Each page keeps its own grid
   or cover flow view, and the game it had selected and where it was
   scrolled while you're on another page. Addedami opens on the last page

@@ -51,6 +51,9 @@ export const SYSTEMS = {
 
 export type SystemId = keyof typeof SYSTEMS;
 
+export const isSystemId = (value: unknown): value is SystemId =>
+  typeof value === 'string' && Object.hasOwn(SYSTEMS, value);
+
 type Emulator = {
   name: string;
   systems: SystemId[];
@@ -153,6 +156,13 @@ function takes(id: SystemId, file: string): boolean {
 /** The systems the emulator plays. */
 export const systemsOf = (kind: EmulatorKind): SystemId[] =>
   EMULATORS[kind].systems;
+
+/**
+ * The consoles of the emulator's that a file could be for, by its name: one
+ * for a cartridge, several for a disc image only reading it can tell.
+ */
+export const consolesFor = (kind: EmulatorKind, file: string): SystemId[] =>
+  systemsOf(kind).filter((id) => takes(id, file));
 
 /** Whether the emulator plays files named like this one. */
 export function plays(kind: EmulatorKind, file: string): boolean {

@@ -38,6 +38,30 @@ test('games and programs sort to their pages unless put on one by hand', () => {
   assert.equal(pageOf(entry('e', { page: 'gone' }), three), 'apps');
 });
 
+test("a console's games go to its page unless put elsewhere by hand", () => {
+  const pages: Pages = {
+    ...three,
+    list: [
+      ...three.list,
+      { id: 'gc', name: 'GameCube', icon: 'games', system: 'gamecube' },
+    ],
+  };
+  const melee = entry('m', { emulator: 'dolphin', system: 'gamecube' });
+  const mario = entry('k', { emulator: 'dolphin', system: 'wii' });
+  assert.equal(pageOf(melee, pages), 'gc');
+  assert.equal(pageOf(mario, pages), 'games');
+  assert.equal(pageOf(entry('u', { emulator: 'dolphin' }), pages), 'games');
+  assert.equal(pageOf({ ...melee, page: 'work' }, pages), 'work');
+  assert.equal(pageKind(pages, 'gc'), 'games');
+  // Its page removed, the game sorts as any game again.
+  assert.equal(pageOf(melee, removePage(pages, 'gc')), 'games');
+  // A console page is saved with its console; an unknown one is refused.
+  const saved = parsePages(JSON.stringify(pages));
+  assert.equal(saved.list.at(-1)?.system, 'gamecube');
+  const bad = { ...pages, list: [{ ...pages.list[3], system: 'dolphin' }] };
+  assert.deepEqual(parsePages(JSON.stringify(bad)), DEFAULT_PAGES);
+});
+
 test('removing a page sends what went to it to the first page left', () => {
   const pages = removePage(three, 'games');
   assert.deepEqual(

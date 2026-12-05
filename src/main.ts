@@ -18,7 +18,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import started from 'electron-squirrel-startup';
-import { coverUrls, readGameId } from './gametdb.ts';
+import { coverUrls, dolphinConsole, readGameId, readHead } from './gametdb.ts';
 import {
   cleanName,
   isInLibrary,
@@ -51,6 +51,7 @@ import {
 } from './steam.ts';
 import {
   chooseEmulators,
+  consolesFor,
   EMULATORS,
   emulatorsFor,
   findGames,
@@ -206,6 +207,45 @@ async function detectSystem(file: string): Promise<SystemId | null> {
 }
 
 /**
+ * The console an emulator game is for: by its file name when that fits one
+ * console, else read from the file. Undefined when it can't be told, as for
+ * a GCZ or a missing file.
+ */
+async function consoleOf(
+  file: string,
+  kind: EmulatorKind,
+): Promise<SystemId | undefined> {
+  const consoles = consolesFor(kind, file);
+  if (consoles.length <= 1) return consoles[0];
+  try {
+    const found =
+      kind === 'dolphin'
+        ? dolphinConsole((await readHead(file)) ?? Buffer.alloc(0))
+        : await detectSystem(file);
+    return found && consoles.includes(found) ? found : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Games added before their console was recorded get it, so console pages
+ * find them. Ones that can't be told are tried again next start.
+ */
+async function recordConsoles() {
+  let changed = false;
+  for (const [index, entry] of library.entries()) {
+    if (!entry.emulator || entry.system) continue;
+    const system = await consoleOf(entry.target, entry.emulator);
+    if (system) {
+      library[index] = { ...entry, system };
+      changed = true;
+    }
+  }
+  if (changed) await saveLibrary();
+}
+
+/**
  * Adds programs and games. A game goes to an emulator for the console it's
  * for: `prefer` when that one plays it (a folder added from its row in
  * Settings), else the first one set up.
@@ -284,7 +324,7 @@ async function gameFromPath(
   // Until there is cover art, a game wears its emulator's icon.
   const icon = await app.getFileIcon(exe, { size: 'large' });
   return {
-    ...newGameEntry(randomUUID(), source, kind),
+    ...newGameEntry(randomUUID(), source, kind, await consoleOf(source, kind)),
     icon: icon.isEmpty() ? '' : icon.toDataURL(),
   };
 }
@@ -776,15 +816,18 @@ function registerIpc() {
     }
     // A start folder that was the program's own folder moves with it.
     const movesCwd = kind || entry.cwd === path.dirname(entry.target);
-    library = library.map((item) =>
-      item.id === entry.id
-        ? {
-            ...item,
-            target: file,
-            cwd: movesCwd ? path.dirname(file) : item.cwd,
-          }
-        : item,
-    );
+    // The file found may be another dump of the game, even another console's.
+    const system = kind && (await consoleOf(file, kind));
+    library = library.map((item) => {
+      if (item.id !== entry.id) return item;
+      const { system: _old, ...rest } = item;
+      return {
+        ...rest,
+        ...(system && { system }),
+        target: file,
+        cwd: movesCwd ? path.dirname(file) : item.cwd,
+      };
+    });
     await saveLibrary();
     return library;
   });
@@ -893,6 +936,7 @@ app
       done(false),
     );
     await loadLibrary();
+    await recordConsoles();
     await loadEmulators();
     await loadSettings();
     // Electron's default menu brings Reload and DevTools shortcuts. A

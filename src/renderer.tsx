@@ -26,6 +26,7 @@ import {
 } from './sections.tsx';
 import {
   addedSummary,
+  consolePage,
   libraryIndex,
   pageKind,
   pageOf,
@@ -135,9 +136,11 @@ function App() {
       : undefined;
     let next = result.library;
     if (page) {
-      // Added while a page is open: it stays on that page.
+      // Added while a page is open: it stays on that page, unless its
+      // console has a page of its own.
       const elsewhere = next
         .filter((entry) => !known.has(entry.id))
+        .filter((entry) => !consolePage(entry, pages))
         .filter((entry) => pageOf(entry, pages) !== page.id)
         .map((entry) => entry.id);
       if (elsewhere.length > 0) next = await api.setPage(elsewhere, page.id);
@@ -339,6 +342,7 @@ function App() {
         kind={pageKind(pages, page?.id ?? null)}
         viewKey={page ? `addedami.view.${page.id}` : VIEW_KEY}
         pageId={page?.id ?? null}
+        system={page?.system}
         library={shown}
         notice={noticeFor(id)}
         onDismissNotice={() => setNotice(null)}

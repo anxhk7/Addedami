@@ -39,16 +39,43 @@ export function gameIdFromHead(head: Buffer): string | null {
   return /^[A-Z0-9]{4}([A-Z0-9]{2})?$/.test(id) ? id : null;
 }
 
-export async function readGameId(file: string): Promise<string | null> {
+/**
+ * Whether a Dolphin game is for the GameCube or the Wii. Discs carry a magic
+ * word in their header, which compressed formats keep a copy of; WBFS and
+ * WAD only hold Wii games. Null when it can't be told, as for GCZ.
+ */
+export function dolphinConsole(head: Buffer): 'gamecube' | 'wii' | null {
+  const magic = text(head, 0, 4);
+  if (magic === 'WBFS') return 'wii';
+  if (head.length >= 0x20 && head.readUInt32BE(0) === 0x20) return 'wii';
+  const disc =
+    magic === 'CISO'
+      ? 0x8000
+      : magic === 'WIA\x01' || magic === 'RVZ\x01'
+        ? 0x58
+        : 0;
+  if (head.length < disc + 0x20) return null;
+  if (head.readUInt32BE(disc + 0x18) === 0x5d1c9ea3) return 'wii';
+  if (head.readUInt32BE(disc + 0x1c) === 0xc2339f3d) return 'gamecube';
+  return null;
+}
+
+/** The first HEAD_SIZE bytes of a file, or null if it can't be read. */
+export async function readHead(file: string): Promise<Buffer | null> {
   const handle = await fs.open(file, 'r').catch(() => null);
   if (!handle) return null;
   try {
     const head = Buffer.alloc(HEAD_SIZE);
     const { bytesRead } = await handle.read(head, 0, HEAD_SIZE, 0);
-    return gameIdFromHead(head.subarray(0, bytesRead));
+    return head.subarray(0, bytesRead);
   } finally {
     await handle.close();
   }
+}
+
+export async function readGameId(file: string): Promise<string | null> {
+  const head = await readHead(file);
+  return head && gameIdFromHead(head);
 }
 
 /** GameTDB's art regions, by the region letter in a game's ID. */

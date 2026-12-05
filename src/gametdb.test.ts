@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coverUrls, gameIdFromHead, HEAD_SIZE } from './gametdb.ts';
+import {
+  coverUrls,
+  dolphinConsole,
+  gameIdFromHead,
+  HEAD_SIZE,
+} from './gametdb.ts';
 
 function head(writes: [number, string | number][]) {
   const buffer = Buffer.alloc(HEAD_SIZE);
@@ -85,6 +90,48 @@ test('anything else has no ID', () => {
   );
   assert.equal(gameIdFromHead(Buffer.from('MZ')), null);
   assert.equal(gameIdFromHead(Buffer.alloc(0)), null);
+});
+
+test('tells GameCube from Wii in every Dolphin format it can', () => {
+  const cases: [[number, string | number][], 'gamecube' | 'wii' | null][] = [
+    [[[0x1c, 0xc2339f3d]], 'gamecube'],
+    [[[0x18, 0x5d1c9ea3]], 'wii'],
+    [[[0, 'WBFS']], 'wii'],
+    [[[0, 0x20]], 'wii'],
+    [
+      [
+        [0, 'CISO'],
+        [0x801c, 0xc2339f3d],
+      ],
+      'gamecube',
+    ],
+    [
+      [
+        [0, 'RVZ\x01'],
+        [0x58 + 0x18, 0x5d1c9ea3],
+      ],
+      'wii',
+    ],
+    [
+      [
+        [0, 'WIA\x01'],
+        [0x58 + 0x1c, 0xc2339f3d],
+      ],
+      'gamecube',
+    ],
+    // GCZ compresses the header away.
+    [[[0, 0x01c00bb1]], null],
+    [[[0, 'RVZ\x01']], null],
+  ];
+  for (const [writes, expected] of cases) {
+    assert.equal(
+      dolphinConsole(head(writes)),
+      expected,
+      JSON.stringify(writes),
+    );
+  }
+  assert.equal(dolphinConsole(Buffer.from('CISO')), null);
+  assert.equal(dolphinConsole(Buffer.alloc(0)), null);
 });
 
 test('cover URLs try the high-res scan first, in the game region first', () => {

@@ -10,7 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { idsBetween, moveEntry, type Entry } from './library.ts';
-import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
+import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
@@ -235,6 +235,8 @@ export function LibrarySection(props: {
   viewKey: string;
   /** The page shown, or null for the whole library. */
   pageId: string | null;
+  /** A console page's console: Add game starts with its emulator. */
+  system?: SystemId;
   library: Entry[];
   notice: Notice | null;
   onDismissNotice: () => void;
@@ -356,6 +358,7 @@ export function LibrarySection(props: {
       {addingGame && (
         <AddEmulatedGame
           emulators={props.emulators}
+          system={props.system}
           onChooseEmulator={props.onChooseEmulator}
           onAdd={props.onAddEmulated}
           onClose={() => {
@@ -368,7 +371,7 @@ export function LibrarySection(props: {
         <div className="empty">
           <p>
             {pageId
-              ? `Nothing on this page yet. Use ${addLabel(kind)} above or drag files onto the window to add them here, or move something here with its ⋯ menu.`
+              ? `Nothing on this page yet. Use ${addLabel(kind)} above or drag files onto the window to add them here, or move something here with its â‹¯ menu.`
               : `Your library is empty. Use ${addLabel(kind)} above, or drag programs, shortcuts or games onto this window.`}
           </p>
         </div>
@@ -485,7 +488,7 @@ export function LibrarySection(props: {
                       }}
                     >
                       <option value="" disabled>
-                        Move to…
+                        Move toâ€¦
                       </option>
                       {pageMove.pages
                         .filter((page) => page.id !== pageId)
@@ -517,7 +520,7 @@ export function LibrarySection(props: {
 }
 
 /**
- * A program tile. Its actions sit behind the ⋯ button, in a bar over the tile.
+ * A program tile. Its actions sit behind the â‹¯ button, in a bar over the tile.
  * While selecting (`ticked` isn't null) a click ticks it instead of launching.
  * Dragging it, or Alt+Left and Alt+Right, moves it in the library.
  */
@@ -669,7 +672,11 @@ export function SettingsSection(props: {
               </label>
             </div>
           </fieldset>
-          <PagesSettings pages={props.pages} onChange={props.onPages} />
+          <PagesSettings
+            pages={props.pages}
+            emulators={props.emulators}
+            onChange={props.onPages}
+          />
         </div>
         <div className="settings-column">
           <fieldset className="setting">

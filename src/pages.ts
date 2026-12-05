@@ -1,3 +1,4 @@
+import { isSystemId, type SystemId } from './emulators.ts';
 import { MAX_NAME, moveEntry, PAGE_ID, type Entry } from './library.ts';
 
 export const PAGE_ICONS = [
@@ -12,7 +13,13 @@ export const PAGE_ICONS = [
 ] as const;
 export type PageIcon = (typeof PAGE_ICONS)[number];
 
-export type Page = { id: string; name: string; icon: PageIcon };
+/** A console page (`system` set) holds that console's emulator games. */
+export type Page = {
+  id: string;
+  name: string;
+  icon: PageIcon;
+  system?: SystemId;
+};
 
 /**
  * How the library is split into pages. `games` and `apps` are the pages that
@@ -63,6 +70,7 @@ function isPage(value: unknown): value is Page {
   if (typeof value !== 'object' || value === null) return false;
   const { id, name, icon } = value as Record<string, unknown>;
   return (
+    (!('system' in value) || isSystemId(value.system)) &&
     typeof id === 'string' &&
     PAGE_ID.test(id) &&
     typeof name === 'string' &&
@@ -75,22 +83,32 @@ function isPage(value: unknown): value is Page {
 export const isGame = (entry: Entry) =>
   Boolean(entry.emulator || entry.steamAppId);
 
-/** The page an entry shows on: the one it was put on, else by its kind. */
+/** The console page for an entry's console, if there is one. */
+export const consolePage = (entry: Entry, pages: Pages): string | undefined =>
+  entry.system && pages.list.find((page) => page.system === entry.system)?.id;
+
+/**
+ * The page an entry shows on: the one it was put on by hand, else its
+ * console's page, else by its kind.
+ */
 export function pageOf(entry: Entry, pages: Pages): string {
   if (entry.page && pages.list.some((page) => page.id === entry.page)) {
     return entry.page;
   }
-  return isGame(entry) ? pages.games : pages.apps;
+  return (
+    consolePage(entry, pages) ?? (isGame(entry) ? pages.games : pages.apps)
+  );
 }
 
 /**
- * What a page holds, from where Settings sends games and programs: the page
- * games go to holds games, the one programs go to holds apps, and any other
- * page, or the whole library (`null`), holds both.
+ * What a page holds, from where Settings sends games and programs: a console
+ * page and the page games go to hold games, the one programs go to holds
+ * apps, and any other page, or the whole library (`null`), holds both.
  */
 export type PageKind = 'games' | 'apps' | 'items';
 
 export function pageKind(pages: Pages, id: string | null): PageKind {
+  if (pages.list.some((page) => page.id === id && page.system)) return 'games';
   if (id !== null && id === pages.games && id !== pages.apps) return 'games';
   if (id !== null && id === pages.apps && id !== pages.games) return 'apps';
   return 'items';
