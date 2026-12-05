@@ -8,6 +8,7 @@ import {
 import { MAX_NAME, type Entry } from './library.ts';
 import {
   FolderIcon,
+  ImageIcon,
   MoreIcon,
   MoveIcon,
   RemoveIcon,
@@ -17,7 +18,7 @@ import { PageIconView, PageMoveContext } from './pages-ui.tsx';
 
 /**
  * A program's ⋯ button and the icon bar it opens: rename, show in folder,
- * move to another page, remove. Nothing destructive is one stray click away;
+ * change cover, move to another page, remove. Nothing destructive is one stray click away;
  * removing asks first.
  * The bar is a popover, so Esc or an outside click closes it. `placement`
  * picks where it sits: over a grid tile, or above the cover flow caption.
@@ -27,12 +28,16 @@ export function EntryActions(props: {
   placement: 'tile' | 'cover';
   onRename: () => void;
   onShowInFolder: () => void;
+  /** Pick an image as the cover, or go back to the entry's own. */
+  onCover: (how: 'choose' | 'reset') => void;
   onRemove: () => void;
 }) {
   const { entry, placement } = props;
   const bar = useRef<HTMLDivElement>(null);
   // The bar's view: its icons, the pages to move to, or confirming removal.
-  const [mode, setMode] = useState<'actions' | 'move' | 'confirm'>('actions');
+  const [mode, setMode] = useState<'actions' | 'move' | 'cover' | 'confirm'>(
+    'actions',
+  );
   const move = useContext(PageMoveContext);
   const others = move
     ? move.pages.filter((page) => page.id !== move.pageOf(entry))
@@ -103,6 +108,26 @@ export function EntryActions(props: {
               Cancel
             </button>
           </Fragment>
+        ) : mode === 'cover' ? (
+          <Fragment key="cover">
+            <p>Cover</p>
+            <button
+              className="button plain"
+              autoFocus
+              onClick={() => closeBar(() => props.onCover('choose'))}
+            >
+              Choose another image
+            </button>
+            <button
+              className="button plain"
+              onClick={() => closeBar(() => props.onCover('reset'))}
+            >
+              Use the original
+            </button>
+            <button className="button plain" onClick={() => setMode('actions')}>
+              Cancel
+            </button>
+          </Fragment>
         ) : mode === 'confirm' ? (
           <Fragment key="confirm">
             <p>Remove from library?</p>
@@ -138,6 +163,19 @@ export function EntryActions(props: {
               onClick={() => closeBar(props.onShowInFolder)}
             >
               <FolderIcon />
+            </button>
+            {/* With a chosen cover, it also offers to go back to the original. */}
+            <button
+              className="entry-action"
+              aria-label="Change cover"
+              title="Change cover"
+              onClick={() =>
+                entry.cover
+                  ? setMode('cover')
+                  : closeBar(() => props.onCover('choose'))
+              }
+            >
+              <ImageIcon />
             </button>
             {others.length > 0 && (
               <button

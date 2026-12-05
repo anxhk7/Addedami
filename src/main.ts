@@ -638,7 +638,90 @@ async function gameCubeSaveFiles(folder: string, depth = 0) {
   return found;
 }
 
+/**
+ * Where the cover the user chose for an entry is kept. Null for an ID that
+ * isn't safe in a file name, which only a hand-edited library could hold.
+ */
+function customCoverFile(id: string): string | null {
+  return /^[\w-]{1,64}$/.test(id)
+    ? path.join(app.getPath('userData'), 'covers', 'custom', `${id}.png`)
+    : null;
+}
+
+/**
+ * Makes an image the entry's cover. Only a copy is kept, scaled to at most
+ * twice the widest case (300px), so the original can move or go. PNG keeps
+ * a transparent background, which JPEG would turn black.
+ * Resolves to the library, an error to show, or null if canceled.
+ */
+async function chooseCover(
+  event: IpcMainInvokeEvent,
+  id: unknown,
+): Promise<Entry[] | string | null> {
+  const entry = library.find((item) => item.id === id);
+  const target = entry && customCoverFile(entry.id);
+  if (!entry || !target) return null;
+  const result = await openDialog(event, {
+    title: `Choose a cover for ${entry.name}`,
+    defaultPath: app.getPath('pictures'),
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
+  });
+  const file = result.filePaths[0];
+  if (result.canceled || !file) return null;
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat?.isFile()) return `Couldn't find ${path.basename(file)}.`;
+  if (stat.size > 50 * 1024 * 1024) {
+    return `${path.basename(file)} is too large for a cover.`;
+  }
+  let image = nativeImage.createFromPath(file);
+  if (image.isEmpty()) {
+    return `${path.basename(file)} couldn't be read as an image.`;
+  }
+  const { width, height } = image.getSize();
+  const scale = Math.min(1, 600 / width, 900 / height);
+  if (scale < 1) {
+    image = image.resize({
+      width: Math.round(width * scale),
+      height: Math.round(height * scale),
+      quality: 'best',
+    });
+  }
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(target, image.toPNG());
+  library = library.map((item) =>
+    item.id === entry.id ? { ...item, cover: String(Date.now()) } : item,
+  );
+  await saveLibrary();
+  return library;
+}
+
+/** Drops the entry's chosen cover, so its own art (if any) shows again. */
+async function resetCover(id: unknown): Promise<Entry[]> {
+  const entry = library.find((item) => item.id === id);
+  if (!entry?.cover) return library;
+  const file = customCoverFile(entry.id);
+  if (file) await fs.rm(file, { force: true });
+  library = library.map((item) => {
+    if (item.id !== entry.id) return item;
+    const { cover: _dropped, ...rest } = item;
+    return rest;
+  });
+  await saveLibrary();
+  return library;
+}
+
 async function coverFile(entry: Entry): Promise<string | null> {
+  const custom = entry.cover ? customCoverFile(entry.id) : null;
+  if (
+    custom &&
+    (await fs.stat(custom).then(
+      (s) => s.isFile(),
+      () => false,
+    ))
+  ) {
+    return custom;
+  }
   if (entry.steamAppId) {
     const steam = await steamPath;
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
@@ -834,10 +917,23 @@ function registerIpc() {
   ipcMain.handle('library:remove', async (_event, ids: unknown) => {
     if (!Array.isArray(ids)) return library;
     const gone = new Set(ids);
+    const covers = library
+      .filter((item) => gone.has(item.id) && item.cover)
+      .map((item) => customCoverFile(item.id));
     library = library.filter((item) => !gone.has(item.id));
     await saveLibrary();
+    // After the save: a cover left behind is harmless, a lost one isn't.
+    await Promise.all(
+      covers.map(
+        (file) => file && fs.rm(file, { force: true }).catch(() => {}),
+      ),
+    );
     return library;
   });
+  ipcMain.handle('library:choose-cover', chooseCover);
+  ipcMain.handle('library:reset-cover', (_event, id: unknown) =>
+    resetCover(id),
+  );
   ipcMain.handle('library:move', async (_event, id: unknown, to: unknown) => {
     if (typeof id !== 'string' || !Number.isInteger(to)) return library;
     library = moveEntry(library, id, to as number);

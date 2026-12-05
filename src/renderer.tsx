@@ -301,6 +301,33 @@ function App() {
     setLibrary(await api.rename(entry.id, name));
   }
 
+  async function cover(entry: Entry, how: 'choose' | 'reset') {
+    const at = activeId;
+    const result =
+      how === 'choose'
+        ? await api.chooseCover(entry.id)
+        : await api.resetCover(entry.id);
+    if (result === null) return;
+    if (typeof result === 'string') {
+      setNotice({ at, tone: 'error', messages: [result] });
+      return;
+    }
+    setLibrary(result);
+    // Covers show in cover flow only; say so where the grid hides the change.
+    const viewKey = at.startsWith('page-')
+      ? `addedami.view.${at.slice(5)}`
+      : VIEW_KEY;
+    setNotice(
+      how === 'choose' && getSetting(viewKey) !== 'coverflow'
+        ? {
+            at,
+            tone: 'info',
+            messages: [`${entry.name}'s new cover shows in cover flow.`],
+          }
+        : null,
+    );
+  }
+
   async function showInFolder(entry: Entry) {
     const error = await api.showInFolder(entry.id);
     setNotice(
@@ -354,6 +381,7 @@ function App() {
         }
         onRename={rename}
         onShowInFolder={showInFolder}
+        onCover={cover}
         onAdd={(source) => add(() => api.addPrograms(source), id)}
         emulators={emulators}
         onChooseEmulator={chooseEmulator}
