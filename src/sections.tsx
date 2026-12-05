@@ -11,7 +11,13 @@ import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
-import { AlertIcon, CheckIcon, CoverFlowIcon, LibraryIcon } from './icons.tsx';
+import {
+  AlertIcon,
+  CheckIcon,
+  CoverFlowIcon,
+  LibraryIcon,
+  PlusIcon,
+} from './icons.tsx';
 
 const VIEW_KEY = 'addedami.libraryView';
 const VIEWS = [
@@ -114,6 +120,14 @@ export function LibrarySection(props: {
         <p>
           {library.length} {library.length === 1 ? 'program' : 'programs'}
         </p>
+        <button
+          className="add-orb glossy-text"
+          aria-label="Add programs"
+          title="Add programs, shortcuts or games"
+          onClick={props.onAdd}
+        >
+          <PlusIcon />
+        </button>
         {view === 'grid' && library.length > 0 && (
           <button
             className="button plain select-toggle"
@@ -383,9 +397,6 @@ export function SettingsSection(props: {
       </header>
       <fieldset className="setting">
         <legend>Accent color</legend>
-        <p className="hint">
-          Tints the sky, the glass and every button. Navy is the default.
-        </p>
         <div className="swatches">
           {PRESETS.map((preset) => (
             <label key={preset.value} className="swatch">
