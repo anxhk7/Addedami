@@ -41,6 +41,7 @@ import {
 } from './saveicons.ts';
 import { findSteamCover, steamPathFromReg } from './steam.ts';
 import {
+  chooseEmulators,
   EMULATORS,
   emulatorsFor,
   findGames,
@@ -48,10 +49,13 @@ import {
   launchArgs,
   parseEmulatorPaths,
   SYSTEMS,
+  systemsOf,
   type EmulatorInfo,
   type EmulatorKind,
   type EmulatorPaths,
+  type SystemId,
 } from './emulators.ts';
+import { cueDataFile, discSystem } from './discs.ts';
 
 // Squirrel runs the app with install/uninstall flags to manage shortcuts.
 if (started) {
@@ -138,8 +142,37 @@ function emulatorList(): EmulatorInfo[] {
 }
 
 /**
- * Adds programs and games. A game goes to `prefer` when that emulator plays
- * it (a folder added from its row in Settings), else to the first one set up.
+ * The console a game file is for, read from the disc, or null if it can't be
+ * told. A .cue is followed to its first track; a PS3 game is its EBOOT.BIN.
+ */
+async function detectSystem(file: string): Promise<SystemId | null> {
+  if (/^eboot\.bin$/i.test(path.basename(file))) return 'ps3';
+  let target = file;
+  if (path.extname(file).toLowerCase() === '.cue') {
+    const stat = await fs.stat(file);
+    // A cue sheet is text a few lines long; don't read a big file renamed.
+    if (stat.size > 64 * 1024) return null;
+    const track = cueDataFile(await fs.readFile(file, 'latin1'));
+    if (!track) return null;
+    target = path.join(path.dirname(file), track);
+  }
+  const handle = await fs.open(target, 'r').catch(() => null);
+  if (!handle) return null;
+  try {
+    return await discSystem(async (offset, length) => {
+      const bytes = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(bytes, 0, length, offset);
+      return bytes.subarray(0, bytesRead);
+    });
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Adds programs and games. A game goes to an emulator for the console it's
+ * for: `prefer` when that one plays it (a folder added from its row in
+ * Settings), else the first one set up.
  */
 async function addFromPaths(
   paths: string[],
@@ -155,10 +188,14 @@ async function addFromPaths(
       }
       const kinds = emulatorsFor(source);
       if (kinds.length > 0) {
+        const consoles = new Set(kinds.flatMap(systemsOf));
+        const system = consoles.size > 1 ? await detectSystem(source) : null;
         library.push(
           await gameFromPath(
             source,
-            prefer && kinds.includes(prefer) ? [prefer] : kinds,
+            chooseEmulators(source, kinds, system, prefer, (kind) =>
+              Boolean(emulatorPaths[kind]),
+            ),
           ),
         );
         continue;

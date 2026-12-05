@@ -25,9 +25,16 @@ launch options, and its icon for you.
   - Nintendo DS: melonDS; Nintendo 3DS: Azahar
   - Genesis: ares; Atari 2600: Stella; Atari 5200: Altirra; Atari 7800:
     A7800; Atari Jaguar: BigPEmu
+  - Wii U: Cemu
+  - PlayStation: DuckStation; PlayStation 2: PCSX2; PSP: PPSSPP;
+    PlayStation 3: RPCS3 (add the game's `EBOOT.BIN`)
+  - Saturn: Kronos, Ymir; Dreamcast: Flycast, Redream
+  - Xbox: xemu; Xbox 360: Xenia, Xenia Canary
 
   When several emulators play a system, a game goes to the first one set up
-  in that order.
+  in that order. A disc image that several consoles use, like an `.iso`, goes
+  to the console the disc says it's for. A `.chd` can't be read that way, so
+  add those with Add games folder on the right emulator. CD-i isn't supported.
 
 - **Drag and drop:** drop programs, shortcuts or games onto the window to add
   them.

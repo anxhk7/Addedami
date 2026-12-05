@@ -1,12 +1,17 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+type System = {
+  name: string;
+  extensions: string[];
+  /** Set when only one file name is a game, such as a PS3 game's EBOOT.BIN. */
+  fileName?: string;
+};
+
 /**
  * The consoles Addedami plays games of, and the file extensions of their
- * games. Only cartridge systems so far: their extensions say which console a
- * file is for. Disc systems share .iso, .cue and .chd, so they need a look
- * inside the file first. GameCube and Wii are the exception: Dolphin plays
- * both, so it doesn't matter which one a disc is.
+ * games. Disc consoles share .iso, .bin, .cue and .chd, so for those the
+ * disc is read to tell which console it's for (see src/discs.ts).
  */
 export const SYSTEMS = {
   gamecube: {
@@ -14,6 +19,21 @@ export const SYSTEMS = {
     extensions: ['.iso', '.gcm', '.gcz', '.ciso', '.rvz', '.wia'],
   },
   wii: { name: 'Wii', extensions: ['.iso', '.wbfs', '.rvz', '.wia', '.wad'] },
+  wiiu: { name: 'Wii U', extensions: ['.wud', '.wux', '.wua', '.rpx'] },
+  ps1: {
+    name: 'PlayStation',
+    extensions: ['.cue', '.bin', '.img', '.iso', '.chd', '.pbp'],
+  },
+  ps2: { name: 'PlayStation 2', extensions: ['.iso', '.chd', '.cso', '.cue'] },
+  psp: { name: 'PSP', extensions: ['.iso', '.cso', '.pbp', '.chd'] },
+  ps3: { name: 'PlayStation 3', extensions: [], fileName: 'eboot.bin' },
+  saturn: {
+    name: 'Saturn',
+    extensions: ['.cue', '.chd', '.iso', '.ccd', '.mds'],
+  },
+  dreamcast: { name: 'Dreamcast', extensions: ['.gdi', '.cdi', '.chd'] },
+  xbox: { name: 'Xbox', extensions: ['.iso', '.xiso'] },
+  xbox360: { name: 'Xbox 360', extensions: ['.iso', '.zar'] },
   nes: { name: 'NES', extensions: ['.nes', '.fds', '.unf', '.unif'] },
   snes: { name: 'Super Nintendo', extensions: ['.sfc', '.smc'] },
   n64: { name: 'Nintendo 64', extensions: ['.z64', '.n64', '.v64'] },
@@ -27,7 +47,7 @@ export const SYSTEMS = {
   atari5200: { name: 'Atari 5200', extensions: ['.a52'] },
   atari7800: { name: 'Atari 7800', extensions: ['.a78'] },
   jaguar: { name: 'Atari Jaguar', extensions: ['.j64', '.jag'] },
-};
+} satisfies Record<string, System>;
 
 export type SystemId = keyof typeof SYSTEMS;
 
@@ -76,6 +96,39 @@ export const EMULATORS = {
     args: (game) => ['a7800', '-cart', game],
   },
   bigpemu: { name: 'BigPEmu', systems: ['jaguar'] },
+  cemu: { name: 'Cemu', systems: ['wiiu'], args: (game) => ['-g', game] },
+  // -batch quits the emulator when the game is closed, as Dolphin's -b does.
+  duckstation: {
+    name: 'DuckStation',
+    systems: ['ps1'],
+    args: (game) => ['-batch', '--', game],
+  },
+  pcsx2: {
+    name: 'PCSX2',
+    systems: ['ps2'],
+    args: (game) => ['-batch', '--', game],
+  },
+  ppsspp: { name: 'PPSSPP', systems: ['psp'] },
+  rpcs3: {
+    name: 'RPCS3',
+    systems: ['ps3'],
+    args: (game) => ['--no-gui', game],
+  },
+  kronos: {
+    name: 'Kronos',
+    systems: ['saturn'],
+    args: (game) => ['-a', '-i', game],
+  },
+  ymir: { name: 'Ymir', systems: ['saturn'] },
+  flycast: { name: 'Flycast', systems: ['dreamcast'] },
+  redream: { name: 'Redream', systems: ['dreamcast'] },
+  xemu: {
+    name: 'xemu',
+    systems: ['xbox'],
+    args: (game) => ['-dvd_path', game],
+  },
+  xenia: { name: 'Xenia', systems: ['xbox360'] },
+  xeniacanary: { name: 'Xenia Canary', systems: ['xbox360'] },
 } satisfies Record<string, Emulator>;
 
 export type EmulatorKind = keyof typeof EMULATORS;
@@ -88,10 +141,22 @@ export type EmulatorInfo = {
   path: string | null;
 };
 
-/** The file extensions of every game the emulator plays. */
-export function extensionsOf(kind: EmulatorKind): string[] {
-  const systems: SystemId[] = EMULATORS[kind].systems;
-  return [...new Set(systems.flatMap((id) => SYSTEMS[id].extensions))];
+/** Whether the file can be a game of the system, by its name. */
+function takes(id: SystemId, file: string): boolean {
+  const system: System = SYSTEMS[id];
+  const name = path.win32.basename(file).toLowerCase();
+  return system.fileName
+    ? name === system.fileName
+    : system.extensions.includes(path.win32.extname(name));
+}
+
+/** The systems the emulator plays. */
+export const systemsOf = (kind: EmulatorKind): SystemId[] =>
+  EMULATORS[kind].systems;
+
+/** Whether the emulator plays files named like this one. */
+export function plays(kind: EmulatorKind, file: string): boolean {
+  return systemsOf(kind).some((id) => takes(id, file));
 }
 
 /** The arguments that start a game in the emulator. */
@@ -109,18 +174,68 @@ export function isEmulatorKind(value: unknown): value is EmulatorKind {
 
 /** Every emulator that plays this game file, in order; none for other files. */
 export function emulatorsFor(file: string): EmulatorKind[] {
-  const extension = path.win32.extname(file).toLowerCase();
   return (Object.keys(EMULATORS) as EmulatorKind[]).filter((kind) =>
-    extensionsOf(kind).includes(extension),
+    plays(kind, file),
   );
 }
 
 /**
+ * Narrows `kinds` (the emulators that take a file by its name) to the ones
+ * for the console the disc was found to be, then to `prefer` (the emulator
+ * whose games folder is being added) if it's one of them. When the console
+ * can't be told, the file goes to `prefer`, or to the only one set up;
+ * anything else would be a guess, so it throws a message for the user.
+ */
+export function chooseEmulators(
+  file: string,
+  kinds: EmulatorKind[],
+  system: SystemId | null,
+  prefer: EmulatorKind | undefined,
+  isSetUp: (kind: EmulatorKind) => boolean,
+): EmulatorKind[] {
+  // Ambiguous only if some emulator doesn't play every console the file
+  // could be for: Dolphin takes any .rvz, GameCube or Wii.
+  const consoles = [...new Set(kinds.flatMap(systemsOf))];
+  if (
+    kinds.some((kind) => consoles.some((id) => !systemsOf(kind).includes(id)))
+  ) {
+    if (system) {
+      kinds = kinds.filter((kind) => systemsOf(kind).includes(system));
+      if (kinds.length === 0) {
+        throw new Error(
+          `it's a ${SYSTEMS[system].name} game, and Addedami can't play those from ${path.win32.extname(file)} files.`,
+        );
+      }
+    } else if (!(prefer && kinds.includes(prefer))) {
+      const setUp = kinds.filter(isSetUp);
+      if (setUp.length !== 1) {
+        throw new Error(
+          "Addedami couldn't tell which console it's for. Add it with Add games folder on its emulator in Settings.",
+        );
+      }
+      kinds = setUp;
+    }
+  }
+  return prefer && kinds.includes(prefer) ? [prefer] : kinds;
+}
+
+/** Folders a game file sits in that don't name the game. */
+const INNER_FOLDERS = new Set(['usrdir', 'ps3_game', 'code']);
+
+/**
  * A game's display name from its file name, without the region, language and
  * version tags dumps carry: "Paper Mario (USA) (En,Fr)" is "Paper Mario".
+ * PS3 (EBOOT.BIN) and Wii U (.rpx) games are named by their folder.
  */
 export function gameName(file: string): string {
-  const name = path.win32.parse(file).name;
+  let name = path.win32.parse(file).name;
+  if (/^eboot\.bin$/i.test(path.win32.basename(file)) || /\.rpx$/i.test(file)) {
+    let dir = path.win32.dirname(file);
+    while (INNER_FOLDERS.has(path.win32.basename(dir).toLowerCase())) {
+      dir = path.win32.dirname(dir);
+    }
+    name = path.win32.basename(dir) || name;
+  }
   return name.replace(/\s*(\([^)]*\)|\[[^\]]*\])/g, '').trim() || name;
 }
 
@@ -147,16 +262,19 @@ const SCAN_DEPTH = 3;
 /** Files and folders looked at before giving up on a huge folder. */
 const SCAN_LIMIT = 20_000;
 
+/** Track files that a .cue or .gdi beside them already stands for. */
+const TRACKS = new Set(['.bin', '.img', '.raw']);
+
 /**
  * Every game file under a folder that the emulator plays, sorted. Extracted
  * game data (Dolphin's `files` and `sys` folders) runs deep and wide, so the
- * walk stops at SCAN_DEPTH folders down and after SCAN_LIMIT items.
+ * walk stops at SCAN_DEPTH folders down and after SCAN_LIMIT items. In a
+ * folder with a .cue or .gdi, its track files aren't games of their own.
  */
 export async function findGames(
   folder: string,
   kind: EmulatorKind,
 ): Promise<string[]> {
-  const extensions = extensionsOf(kind);
   const found: string[] = [];
   let seen = 0;
   async function walk(dir: string, depth: number) {
@@ -168,14 +286,25 @@ export async function findGames(
       const full = path.join(dir, item.name);
       if (item.isDirectory()) {
         if (depth < SCAN_DEPTH) await walk(full, depth + 1);
-      } else if (
-        item.isFile() &&
-        extensions.includes(path.extname(item.name).toLowerCase())
-      ) {
+      } else if (item.isFile() && plays(kind, item.name)) {
         found.push(full);
       }
     }
   }
   await walk(folder, 0);
-  return found.sort((a, b) => a.localeCompare(b));
+  const sheets = new Set(
+    found
+      .filter((file) => /\.(cue|gdi)$/i.test(file))
+      .map((file) => path.dirname(file)),
+  );
+  return found
+    .filter(
+      (file) =>
+        !(
+          TRACKS.has(path.extname(file).toLowerCase()) &&
+          sheets.has(path.dirname(file)) &&
+          !/^eboot\.bin$/i.test(path.basename(file))
+        ),
+    )
+    .sort((a, b) => a.localeCompare(b));
 }

@@ -4,18 +4,31 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
+  chooseEmulators,
   emulatorsFor,
-  extensionsOf,
   findGames,
   gameName,
   isEmulatorKind,
   launchArgs,
   parseEmulatorPaths,
+  plays,
+  type EmulatorKind,
 } from './emulators.ts';
 
 test('game files go to the emulators that play them, in order', () => {
-  assert.deepEqual(emulatorsFor('D:\\Games\\Melee.ISO'), ['dolphin']);
   assert.deepEqual(emulatorsFor('D:\\Games\\Brawl.wbfs'), ['dolphin']);
+  assert.deepEqual(emulatorsFor('D:\\Games\\Melee.ISO').slice(0, 3), [
+    'dolphin',
+    'duckstation',
+    'pcsx2',
+  ]);
+  assert.deepEqual(emulatorsFor('D:\\PS3\\Game\\PS3_GAME\\USRDIR\\EBOOT.BIN'), [
+    'duckstation',
+    'rpcs3',
+  ]);
+  assert.deepEqual(emulatorsFor('D:\\PS3\\Game\\USRDIR\\data.bin'), [
+    'duckstation',
+  ]);
   assert.deepEqual(emulatorsFor('D:\\Games\\Mario.sfc'), [
     'snes9x',
     'bsnes',
@@ -30,11 +43,58 @@ test('game files go to the emulators that play them, in order', () => {
   assert.deepEqual(emulatorsFor('D:\\Games\\noextension'), []);
 });
 
-test('an emulator plays each extension of its systems once', () => {
-  assert.deepEqual(extensionsOf('mgba'), ['.gb', '.gbc', '.gba']);
-  const dolphin = extensionsOf('dolphin');
-  assert.equal(dolphin.filter((e) => e === '.iso').length, 1);
-  assert.ok(dolphin.includes('.wad') && dolphin.includes('.gcz'));
+test('an emulator plays its systems by extension, or by file name', () => {
+  assert.ok(plays('mgba', 'a.GBA') && !plays('mgba', 'a.nds'));
+  assert.ok(plays('rpcs3', 'eboot.bin') && !plays('rpcs3', 'track.bin'));
+});
+
+test('a shared extension goes to the console the disc is for', () => {
+  const none = () => false;
+  const only = (kind: EmulatorKind) => (k: EmulatorKind) => k === kind;
+  const iso = emulatorsFor('game.iso');
+  // Read from the disc.
+  assert.deepEqual(
+    chooseEmulators('game.iso', iso, 'gamecube', undefined, none),
+    ['dolphin'],
+  );
+  assert.deepEqual(
+    chooseEmulators('game.iso', iso, 'saturn', undefined, none),
+    ['kronos', 'ymir'],
+  );
+  // Unreadable (a CHD): the row it's added from, or the only one set up.
+  const chd = emulatorsFor('game.chd');
+  assert.deepEqual(chooseEmulators('game.chd', chd, null, 'pcsx2', none), [
+    'pcsx2',
+  ]);
+  assert.deepEqual(
+    chooseEmulators('game.chd', chd, null, undefined, only('duckstation')),
+    ['duckstation'],
+  );
+  assert.throws(
+    () => chooseEmulators('game.chd', chd, null, undefined, none),
+    /couldn't tell which console/,
+  );
+  // A disc of a console this file type isn't played as.
+  assert.throws(
+    () =>
+      chooseEmulators(
+        'x.cue',
+        emulatorsFor('x.cue'),
+        'gamecube',
+        undefined,
+        none,
+      ),
+    /GameCube game/,
+  );
+  // One emulator playing every console the file could be: nothing to tell.
+  assert.deepEqual(
+    chooseEmulators('a.rvz', emulatorsFor('a.rvz'), null, undefined, none),
+    ['dolphin'],
+  );
+  // The row's emulator doesn't override what the disc says it is.
+  assert.deepEqual(chooseEmulators('game.iso', iso, 'ps2', 'dolphin', none), [
+    'pcsx2',
+  ]);
 });
 
 test('game names drop the dump tags', () => {
@@ -48,6 +108,12 @@ test('game names drop the dump tags', () => {
   );
   assert.equal(gameName('D:\\Games\\Pikmin.iso'), 'Pikmin');
   assert.equal(gameName('D:\\Games\\(USA).iso'), '(USA)');
+  // PS3 and Wii U games are named by their folder.
+  assert.equal(
+    gameName("D:\\PS3\\Demon's Souls (USA)\\PS3_GAME\\USRDIR\\EBOOT.BIN"),
+    "Demon's Souls",
+  );
+  assert.equal(gameName('D:\\WiiU\\Pikmin 3\\code\\Pikmin3.rpx'), 'Pikmin 3');
 });
 
 test('the game path stays one argument, whatever it holds', () => {
@@ -62,7 +128,7 @@ test('only known emulators at absolute .exe paths are kept', () => {
     parseEmulatorPaths(
       JSON.stringify({
         dolphin: 'D:\\Emulators\\Dolphin\\Dolphin.exe',
-        xenia: 'D:\\Emulators\\Xenia\\xenia.exe',
+        ryujinx: 'D:\\Emulators\\Ryujinx\\Ryujinx.exe',
       }),
     ),
     { dolphin: 'D:\\Emulators\\Dolphin\\Dolphin.exe' },
@@ -105,6 +171,31 @@ test('a games folder scan finds what the emulator plays, a few levels down', asy
     assert.deepEqual(
       await findGames(path.join(root, 'missing'), 'dolphin'),
       [],
+    );
+  } finally {
+    await fs.rm(root, { recursive: true });
+  }
+});
+
+test('a scan counts a cue sheet, not the tracks beside it', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'games-'));
+  const files = [
+    'Crash/Crash (USA).cue',
+    'Crash/Crash (USA) (Track 1).bin',
+    'Crash/Crash (USA) (Track 2).bin',
+    'Spyro (USA).bin',
+  ];
+  for (const file of files) {
+    const full = path.join(root, file);
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    await fs.writeFile(full, '');
+  }
+  try {
+    assert.deepEqual(
+      (await findGames(root, 'duckstation')).map((file) =>
+        path.relative(root, file),
+      ),
+      [path.join('Crash', 'Crash (USA).cue'), 'Spyro (USA).bin'],
     );
   } finally {
     await fs.rm(root, { recursive: true });
