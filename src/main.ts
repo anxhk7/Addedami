@@ -1,5 +1,6 @@
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   dialog,
   ipcMain,
@@ -58,6 +59,7 @@ import {
   type Icon,
 } from './saveicons.ts';
 import { parseSettings, withSetting, type Settings } from './settings.ts';
+import type { UpdateState } from './preload.ts';
 import {
   findSteamCover,
   findSteamGameFolder,
@@ -1461,6 +1463,45 @@ function registerIpc() {
     shell.showItemInFolder(entry.target);
     return null;
   });
+  ipcMain.handle('updates:get', () => ({
+    version: app.getVersion(),
+    state: updateState,
+  }));
+  ipcMain.handle('updates:check', () => checkForUpdates());
+  ipcMain.handle('updates:restart', () => {
+    if (updateState === 'ready') autoUpdater.quitAndInstall();
+  });
+}
+
+// Squirrel reads the RELEASES file of the newest GitHub release and
+// downloads its package; the next start runs the new version.
+const UPDATE_FEED =
+  'https://github.com/anxhk7/Addedami/releases/latest/download';
+// Only an installed app can update itself.
+let updateState: UpdateState = app.isPackaged ? 'idle' : 'unavailable';
+
+function setUpdateState(state: UpdateState) {
+  updateState = state;
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send('updates:state', state);
+  }
+}
+
+function checkForUpdates() {
+  if (!['idle', 'current', 'error'].includes(updateState)) return;
+  setUpdateState('checking');
+  autoUpdater.checkForUpdates();
+}
+
+function setUpUpdates() {
+  if (!app.isPackaged) return;
+  autoUpdater.setFeedURL({ url: UPDATE_FEED });
+  autoUpdater.on('update-available', () => setUpdateState('downloading'));
+  autoUpdater.on('update-not-available', () => setUpdateState('current'));
+  autoUpdater.on('update-downloaded', () => setUpdateState('ready'));
+  autoUpdater.on('error', () => setUpdateState('error'));
+  // Right after installing, Squirrel is still busy with the app's folder.
+  if (!process.argv.includes('--squirrel-firstrun')) checkForUpdates();
 }
 
 const createWindow = () => {
@@ -1532,6 +1573,7 @@ app
     registerIpc();
     protocol.handle('cover', serveCover);
     createWindow();
+    setUpUpdates();
   })
   .catch((error: unknown) => {
     // Quit rather than run with an empty library that would overwrite the file.

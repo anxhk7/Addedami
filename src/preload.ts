@@ -1,7 +1,25 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import {
+  contextBridge,
+  ipcRenderer,
+  webUtils,
+  type IpcRendererEvent,
+} from 'electron';
 import type { AddResult, Entry, LaunchProblem } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import type { Settings } from './settings.ts';
+
+/**
+ * Where updating stands. Unavailable: not installed, as in development.
+ * Ready: downloaded, and it runs from the next start.
+ */
+export type UpdateState =
+  | 'unavailable'
+  | 'idle'
+  | 'checking'
+  | 'downloading'
+  | 'current'
+  | 'ready'
+  | 'error';
 
 type DropListener = (result: AddResult) => void;
 const dropListeners = new Set<DropListener>();
@@ -81,6 +99,20 @@ const api = {
     ipcRenderer.invoke('emulators:add-folder', kind),
   clearEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:clear', kind),
+  updates: (): Promise<{ version: string; state: UpdateState }> =>
+    ipcRenderer.invoke('updates:get'),
+  /** Calls back each time updating moves on. Returns an unsubscribe. */
+  onUpdateState: (listener: (state: UpdateState) => void) => {
+    const relay = (_event: IpcRendererEvent, state: UpdateState) =>
+      listener(state);
+    ipcRenderer.on('updates:state', relay);
+    return () => {
+      ipcRenderer.off('updates:state', relay);
+    };
+  },
+  checkForUpdates: (): Promise<void> => ipcRenderer.invoke('updates:check'),
+  /** Quits and starts the downloaded version. */
+  restartToUpdate: (): Promise<void> => ipcRenderer.invoke('updates:restart'),
 };
 
 contextBridge.exposeInMainWorld('addedami', api);

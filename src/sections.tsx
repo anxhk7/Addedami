@@ -38,6 +38,7 @@ import {
 } from './pages.ts';
 import { PageMoveContext, PagesSettings } from './pages-ui.tsx';
 import { getSetting, setSetting } from './renderer-settings.ts';
+import type { UpdateState } from './preload.ts';
 
 /** The whole library's view; each page keeps its own under its ID. */
 export const VIEW_KEY = 'addedami.libraryView';
@@ -756,6 +757,7 @@ export function SettingsSection(props: {
               />
             </ul>
           </fieldset>
+          <UpdatesSetting />
         </div>
       </div>
     </>
@@ -862,5 +864,53 @@ function AddEmulator(props: {
         }}
       />
     </li>
+  );
+}
+
+const UPDATE_STATUS: Record<UpdateState, string> = {
+  unavailable: 'Only the installed app can update itself.',
+  idle: '',
+  checking: 'Checking for updates…',
+  downloading: 'Downloading the update…',
+  current: "It's the newest version.",
+  ready: 'The update is ready. It starts the next time Addedami opens.',
+  error: "Couldn't check for updates. Try again later.",
+};
+
+function UpdatesSetting() {
+  const [version, setVersion] = useState('');
+  const [state, setState] = useState<UpdateState>('idle');
+  useEffect(() => {
+    window.addedami.updates().then((now) => {
+      setVersion(now.version);
+      setState(now.state);
+    });
+    return window.addedami.onUpdateState(setState);
+  }, []);
+  return (
+    <fieldset className="setting">
+      <legend>Updates</legend>
+      <p className="hint" role="status">
+        Addedami {version}. {UPDATE_STATUS[state]}
+      </p>
+      {state === 'ready' ? (
+        <button
+          className="button glossy-text"
+          onClick={() => window.addedami.restartToUpdate()}
+        >
+          Restart now
+        </button>
+      ) : (
+        state !== 'unavailable' && (
+          <button
+            className="button plain"
+            disabled={state === 'checking' || state === 'downloading'}
+            onClick={() => window.addedami.checkForUpdates()}
+          >
+            Check for updates
+          </button>
+        )
+      )}
+    </fieldset>
   );
 }
