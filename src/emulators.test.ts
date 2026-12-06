@@ -103,6 +103,15 @@ test('a shared extension goes to the console the disc is for', () => {
       ),
     /GameCube game/,
   );
+  // A cartridge is one console's, even to an emulator that plays several:
+  // it goes to the first set up, so every one is kept in order.
+  const sfc = emulatorsFor('game.sfc');
+  assert.deepEqual(
+    chooseEmulators('game.sfc', sfc, null, undefined, (k) =>
+      ['snes9x', 'mesen'].includes(k),
+    ),
+    sfc,
+  );
   // One emulator playing every console the file could be: nothing to tell.
   assert.deepEqual(
     chooseEmulators('a.rvz', emulatorsFor('a.rvz'), null, undefined, none),

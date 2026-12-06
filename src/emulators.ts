@@ -218,13 +218,15 @@ export function chooseEmulators(
   isSetUp: (kind: EmulatorKind) => boolean,
 ): EmulatorKind[] {
   // Ambiguous only if some emulator doesn't play every console the file
-  // could be for: Dolphin takes any .rvz, GameCube or Wii.
-  const consoles = [...new Set(kinds.flatMap(systemsOf))];
+  // could be for: Dolphin takes any .rvz, GameCube or Wii. A .sfc is a
+  // Super Nintendo game to Snes9x and Mesen alike.
+  const consolesOf = (kind: EmulatorKind) => consolesFor(kind, file);
+  const consoles = [...new Set(kinds.flatMap(consolesOf))];
   if (
-    kinds.some((kind) => consoles.some((id) => !systemsOf(kind).includes(id)))
+    kinds.some((kind) => consoles.some((id) => !consolesOf(kind).includes(id)))
   ) {
     if (system) {
-      kinds = kinds.filter((kind) => systemsOf(kind).includes(system));
+      kinds = kinds.filter((kind) => consolesOf(kind).includes(system));
       if (kinds.length === 0) {
         throw new Error(
           `it's a ${SYSTEMS[system].name} game, and Addedami can't play those from ${path.win32.extname(file)} files.`,
