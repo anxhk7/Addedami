@@ -86,6 +86,18 @@ export async function playStationSerial(read: Read): Promise<string | null> {
   return config && bootSerial(config);
 }
 
+/**
+ * A Saturn game's product number (MK-81088), from its disc's boot sector:
+ * the console's mark, the maker's, then the product number, ten bytes.
+ */
+export async function saturnSerial(read: Read): Promise<string | null> {
+  const sector = await sectorsOf(read);
+  const boot = (await sector(0, 0x30)).toString('latin1');
+  if (!boot.startsWith('SEGA SEGASATURN')) return null;
+  const serial = boot.slice(0x20, 0x2a).trim();
+  return /^[A-Z0-9][A-Z0-9-]{2,9}$/.test(serial) ? serial : null;
+}
+
 /** The serial in a SYSTEM.CNF boot line: cdrom0:\SLUS_203.12;1 is SLUS-20312. */
 export function bootSerial(config: string): string | null {
   const match =

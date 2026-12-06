@@ -19,19 +19,6 @@ import {
 import { CheckIcon, EntryIcon, PlayIcon } from './icons.tsx';
 import type { Launching } from './sections.tsx';
 
-/** Consoles whose boxes aren't 2:3: their cases take their art's shape. */
-const BOXED = new Set<string>([
-  'nds',
-  'n3ds',
-  'gb',
-  'gbc',
-  'gba',
-  'ps1',
-  'ps2',
-  'ps3',
-  'wiiu',
-]);
-
 /** How long the pointer rests on a case before it slides to the center. */
 const DWELL = 120;
 /** Glide time constant in ms: quick, never floaty. */
@@ -91,7 +78,7 @@ export function CoverFlow(props: {
   const { library } = props;
   const [selected, setSelected] = useState(0);
   const [renaming, setRenaming] = useState(false);
-  // Cases of games in other boxes take the shape of their art once it loads.
+  // A game's case takes the shape of its box art once it loads.
   const [shapes, setShapes] = useState<Record<string, number>>({});
   // While the icon strip is dragged the row follows it between slots too, so
   // scrubbing glides instead of stepping; letting go settles on a case.
@@ -308,6 +295,7 @@ export function CoverFlow(props: {
                   '--a': Math.abs(offset),
                   '--s': Math.sign(offset),
                   aspectRatio: shapes[entry.id],
+                  '--narrow': Math.min((shapes[entry.id] ?? 1) * 1.5, 1),
                   zIndex: 100 - Math.round(Math.abs(offset) * 10),
                 } as CSSProperties
               }
@@ -331,12 +319,12 @@ export function CoverFlow(props: {
                   alt=""
                   draggable={false}
                   onLoad={(event) => {
-                    if (!entry.system || !BOXED.has(entry.system)) return;
+                    if (!entry.emulator) return;
                     const { naturalWidth, naturalHeight } = event.currentTarget;
-                    // Kept within reason, so an odd image can't make a sliver.
+                    // From a tall PSP case to a wide N64 box, but no sliver.
                     const shape = Math.min(
-                      Math.max(naturalWidth / naturalHeight, 2 / 3),
-                      1.4,
+                      Math.max(naturalWidth / naturalHeight, 0.55),
+                      1.5,
                     );
                     setShapes((all) => ({ ...all, [entry.id]: shape }));
                   }}

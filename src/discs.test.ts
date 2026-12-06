@@ -7,6 +7,7 @@ import {
   isoFile,
   playStationSerial,
   type Read,
+  saturnSerial,
 } from './discs.ts';
 
 /** A disc made of byte runs at offsets, zeros elsewhere, of a given size. */
@@ -181,4 +182,16 @@ test('reads a PlayStation serial from a plain or raw disc', async () => {
   }
   assert.equal(await playStationSerial(iso('PLAYSTATION')), null);
   assert.equal(await playStationSerial(disc(64 * 1024, [])), null);
+});
+
+test('reads a Saturn product number from the boot sector', async () => {
+  const boot = (serial: string) =>
+    disc(64 * 1024, [
+      [0, 'SEGA SEGASATURN SEGA ENTERPRISES'],
+      [0x20, serial.padEnd(10)],
+    ]);
+  assert.equal(await saturnSerial(boot('MK-81088')), 'MK-81088');
+  assert.equal(await saturnSerial(boot('mk 81088')), null, 'not a serial');
+  assert.equal(await saturnSerial(boot('')), null);
+  assert.equal(await saturnSerial(disc(64 * 1024, [[0x20, 'MK-81088']])), null);
 });

@@ -1180,9 +1180,10 @@ button.add-orb:active {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--w);
+  /* A case taller than 2:3 narrows instead, so it never outgrows the stage. */
+  width: calc(var(--w) * var(--narrow, 1));
   aspect-ratio: 2 / 3;
-  margin-left: calc(var(--w) / -2);
+  margin-left: calc(var(--w) * var(--narrow, 1) / -2);
   container-type: inline-size;
   border: 1px solid rgb(255 255 255 / 0.7);
   border-radius: 4px 7px 7px 4px;
