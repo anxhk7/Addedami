@@ -1057,6 +1057,10 @@ const createWindow = () => {
     minWidth: 760,
     minHeight: 520,
     backgroundColor: '#d4e1f2',
+    // Packaged builds take the icon from the .exe; in dev it would be Electron's.
+    icon: app.isPackaged
+      ? undefined
+      : path.join(app.getAppPath(), 'src/assets/icons/Addedami-DD.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       devTools: !app.isPackaged,
