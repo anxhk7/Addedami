@@ -19,6 +19,7 @@ export const LIBRETRO = {
     repo: 'Sony_-_PlayStation_Portable',
   },
   saturn: { dat: 'redump/Sega - Saturn', repo: 'Sega_-_Saturn' },
+  dreamcast: { dat: 'redump/Sega - Dreamcast', repo: 'Sega_-_Dreamcast' },
   xbox: { dat: 'redump/Microsoft - Xbox', repo: 'Microsoft_-_Xbox' },
 } as const;
 
@@ -31,8 +32,14 @@ export const datUrl = (system: LibretroSystem) =>
   `https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/${encodeURI(LIBRETRO[system].dat)}.dat`;
 
 /**
- * Each serial in a DAT and the names of the games that carry it. A game is
- * a `game ( ... )` block: its name, then fields such as `serial "BPEE"`.
+ * A serial without dashes or spaces: a Dreamcast disc's MK-5100053 is
+ * MK-51000-53 in the DAT, and both are MK5100053.
+ */
+const bare = (serial: string) => serial.replace(/[\s-]/g, '');
+
+/**
+ * Each serial in a DAT, bare, and the names of the games that carry it. A
+ * game is a `game ( ... )` block: its name, then fields like `serial "BPEE"`.
  */
 export function serialIndex(dat: string): Map<string, string[]> {
   const index = new Map<string, string[]>();
@@ -40,30 +47,41 @@ export function serialIndex(dat: string): Map<string, string[]> {
     const name = /^\s*name "([^"]*)"/m.exec(block)?.[1];
     const serial = /^\s*serial "([^"]*)"/m.exec(block)?.[1];
     if (!name || !serial) continue;
-    const names = index.get(serial) ?? [];
-    index.set(serial, [...names, name]);
+    const names = index.get(bare(serial)) ?? [];
+    index.set(bare(serial), [...names, name]);
   }
   return index;
 }
 
 /**
- * The serials a game may be filed under. Redump lists some of Sega of
- * America's own Saturn games without the MK- their discs carry.
+ * The bare serials a game may be filed under. Redump lists some of Sega of
+ * America's own Saturn and Dreamcast games without the MK- their discs
+ * carry.
  */
 export const serialForms = (system: LibretroSystem, serial: string) =>
-  system === 'saturn' && serial.startsWith('MK-')
-    ? [serial, serial.slice(3)]
-    : [serial];
+  (system === 'saturn' || system === 'dreamcast') && serial.startsWith('MK-')
+    ? [bare(serial), bare(serial.slice(3))]
+    : [bare(serial)];
 
 const REGION_ORDER = ['(USA', '(World', '(Europe'];
 
-/** Names to try for a serial: USA releases first, then World, then Europe. */
+/** A name's languages, like ` (En,Ja,Fr)`. */
+const LANGUAGES =
+  / \([A-Z][a-z](?:-[A-Za-z]+)?(?:,[A-Z][a-z](?:-[A-Za-z]+)?)+\)/;
+
+/**
+ * Names to try for a serial: USA releases first, then World, then Europe.
+ * Some thumbnails leave out the languages, so each is tried without too.
+ */
 export function namesToTry(names: string[]): string[] {
   const rank = (name: string) => {
     const at = REGION_ORDER.findIndex((region) => name.includes(region));
     return at === -1 ? REGION_ORDER.length : at;
   };
-  return [...names].sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+  const best = [...names].sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+  return [
+    ...new Set(best.flatMap((name) => [name, name.replace(LANGUAGES, '')])),
+  ];
 }
 
 /**

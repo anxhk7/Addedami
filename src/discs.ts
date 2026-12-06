@@ -148,15 +148,21 @@ export async function playStationSerial(read: Read): Promise<string | null> {
 }
 
 /**
- * A Saturn game's product number (MK-81088), from its disc's boot sector:
- * the console's mark, the maker's, then the product number, ten bytes.
+ * A Saturn or Dreamcast game's product number (MK-81088), ten bytes from
+ * its disc's boot sector, after the console's and maker's marks; a
+ * Dreamcast disc's also carries its device info and regions first.
  */
-export async function saturnSerial(read: Read): Promise<string | null> {
+export async function segaSerial(read: Read): Promise<string | null> {
   const sector = await sectorsOf(read);
-  const boot = (await sector(0, 0x30)).toString('latin1');
-  if (!boot.startsWith('SEGA SEGASATURN')) return null;
-  const serial = boot.slice(0x20, 0x2a).trim();
-  return /^[A-Z0-9][A-Z0-9-]{2,9}$/.test(serial) ? serial : null;
+  const boot = (await sector(0, 0x50)).toString('latin1');
+  const at = boot.startsWith('SEGA SEGASATURN')
+    ? 0x20
+    : boot.startsWith('SEGA SEGAKATANA')
+      ? 0x40
+      : -1;
+  if (at < 0) return null;
+  const serial = boot.slice(at, at + 10).trim();
+  return /^[A-Z0-9][A-Z0-9 -]{2,9}$/.test(serial) ? serial : null;
 }
 
 /** The serial in a SYSTEM.CNF boot line: cdrom0:\SLUS_203.12;1 is SLUS-20312. */
@@ -244,7 +250,21 @@ export async function isoFile(
  * sheet's tracks sit beside it, so a path in it is never followed elsewhere.
  */
 export function cueDataFile(text: string): string | null {
-  const match = /^\s*FILE\s+(?:"([^"]+)"|(\S+))/im.exec(text);
+  return bareName(/^\s*FILE\s+(?:"([^"]+)"|(\S+))/im.exec(text));
+}
+
+/**
+ * The file a Dreamcast .gdi's track 3 is in, as a bare file name. Track 3
+ * starts the disc's high-density area, where the game and its boot sector
+ * are. Each line is a track: number, sector, type, sector size, file.
+ */
+export function gdiDataFile(text: string): string | null {
+  return bareName(
+    /^[ \t]*3[ \t]+\d+[ \t]+\d+[ \t]+\d+[ \t]+(?:"([^"]+)"|(\S+))/m.exec(text),
+  );
+}
+
+const bareName = (match: RegExpExecArray | null) => {
   const name = match?.[1] ?? match?.[2];
   return name ? (name.split(/[\\/]/).pop() ?? null) : null;
-}
+};
