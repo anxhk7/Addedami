@@ -37,6 +37,8 @@ export const LIBRETRO = {
     dat: 'no-intro/Nintendo - Nintendo 64',
     repo: 'Nintendo_-_Nintendo_64',
   },
+  ps1: { dat: 'redump/Sony - PlayStation', repo: 'Sony_-_PlayStation' },
+  ps2: { dat: 'redump/Sony - PlayStation 2', repo: 'Sony_-_PlayStation_2' },
   psp: {
     dat: 'redump/Sony - PlayStation Portable',
     repo: 'Sony_-_PlayStation_Portable',
@@ -101,7 +103,9 @@ export function datIndex(
           match[1].toUpperCase(),
         )
       : serial
-        ? [bare(serial)]
+        ? // A release's variant follows a slash (SLES-01324/P); its disc
+          // boots as SLES-01324.
+          [bare(serial), bare(serial.split('/')[0])]
         : [];
     for (const key of new Set(keys)) {
       const names = index.get(key) ?? [];

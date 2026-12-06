@@ -83,7 +83,8 @@ launch options, and its icon for you.
   GameCube, Wii, DS, 3DS and PS3 games get theirs from GameTDB, downloaded
   once and kept, and so do Wii U games kept as folders. PS1 and PS2 games
   get theirs by serial from the cover collections PCSX2 and DuckStation
-  use (not from CHD or other compressed images). GBA, N64, PSP, Saturn,
+  use, or from libretro's when those lack it (not from CHD or other
+  compressed images). GBA, N64, PSP, Saturn,
   Dreamcast (`.gdi`) and Xbox games get theirs from libretro's thumbnails,
   found through libretro's game database, which is downloaded once per
   console; so do NES, SNES, Game Boy, Game Boy Color, Genesis, Atari and
