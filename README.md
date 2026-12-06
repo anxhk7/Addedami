@@ -86,7 +86,9 @@ launch options, and its icon for you.
   use (not from CHD or other compressed images). GBA, N64, PSP, Saturn,
   Dreamcast (`.gdi`) and Xbox games get theirs from libretro's thumbnails,
   found through libretro's game database, which is downloaded once per
-  console. Xbox 360
+  console; so do NES, SNES, Game Boy, Game Boy Color, Genesis, Atari and
+  Jaguar games, found by their ROM's checksum (not `.smd` Genesis dumps,
+  which are stored scrambled). Xbox 360
   games get the box art Microsoft's marketplace shows. An emulator game's
   case takes the shape of its box.
   A program's case shows its icon at full size (the 256px one most programs

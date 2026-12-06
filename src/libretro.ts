@@ -1,11 +1,34 @@
 /**
  * Box art from libretro's thumbnail collection. Its images are named after
  * each game's name in libretro's database (No-Intro and Redump DAT files),
- * so a game's serial is first looked up in its console's DAT.
+ * so a game's serial, or its ROM's checksum, is first looked up in its
+ * console's DAT.
  */
+import { crc32 } from 'node:zlib';
 
 /** The consoles looked up this way: their DAT and their thumbnail repo. */
 export const LIBRETRO = {
+  nes: {
+    dat: 'no-intro/Nintendo - Nintendo Entertainment System',
+    repo: 'Nintendo_-_Nintendo_Entertainment_System',
+  },
+  snes: {
+    dat: 'no-intro/Nintendo - Super Nintendo Entertainment System',
+    repo: 'Nintendo_-_Super_Nintendo_Entertainment_System',
+  },
+  gb: { dat: 'no-intro/Nintendo - Game Boy', repo: 'Nintendo_-_Game_Boy' },
+  gbc: {
+    dat: 'no-intro/Nintendo - Game Boy Color',
+    repo: 'Nintendo_-_Game_Boy_Color',
+  },
+  genesis: {
+    dat: 'no-intro/Sega - Mega Drive - Genesis',
+    repo: 'Sega_-_Mega_Drive_-_Genesis',
+  },
+  atari2600: { dat: 'no-intro/Atari - 2600', repo: 'Atari_-_2600' },
+  atari5200: { dat: 'no-intro/Atari - 5200', repo: 'Atari_-_5200' },
+  atari7800: { dat: 'no-intro/Atari - 7800', repo: 'Atari_-_7800' },
+  jaguar: { dat: 'no-intro/Atari - Jaguar', repo: 'Atari_-_Jaguar' },
   gba: {
     dat: 'no-intro/Nintendo - Game Boy Advance',
     repo: 'Nintendo_-_Game_Boy_Advance',
@@ -38,19 +61,64 @@ export const datUrl = (system: LibretroSystem) =>
 const bare = (serial: string) => serial.replace(/[\s-]/g, '');
 
 /**
- * Each serial in a DAT, bare, and the names of the games that carry it. A
- * game is a `game ( ... )` block: its name, then fields like `serial "BPEE"`.
+ * Consoles whose games are found by their ROM's checksum: their cartridges
+ * carry no serial the DATs list.
  */
-export function serialIndex(dat: string): Map<string, string[]> {
+const CARTRIDGES = [
+  'nes',
+  'snes',
+  'gb',
+  'gbc',
+  'genesis',
+  'atari2600',
+  'atari5200',
+  'atari7800',
+  'jaguar',
+] as const;
+const BY_CRC = new Set<string>(CARTRIDGES);
+
+export const isCartridge = (
+  system: string,
+): system is (typeof CARTRIDGES)[number] => BY_CRC.has(system);
+
+/**
+ * A DAT's games by key, for its console: bare serial, or ROM checksum. A
+ * game is a `game ( ... )` block: its name, then fields like `serial "BPEE"`
+ * and a line per ROM with its `crc`. A ROM kept with and without its
+ * header (NES, Atari 7800) is listed both ways, so either matches.
+ */
+export function datIndex(
+  system: LibretroSystem,
+  dat: string,
+): Map<string, string[]> {
   const index = new Map<string, string[]>();
   for (const [, block] of dat.matchAll(/^game \(([\s\S]*?)^\)/gm)) {
     const name = /^\s*name "([^"]*)"/m.exec(block)?.[1];
+    if (!name) continue;
     const serial = /^\s*serial "([^"]*)"/m.exec(block)?.[1];
-    if (!name || !serial) continue;
-    const names = index.get(bare(serial)) ?? [];
-    index.set(bare(serial), [...names, name]);
+    const keys = BY_CRC.has(system)
+      ? [...block.matchAll(/\bcrc ([0-9A-Fa-f]{8})\b/g)].map((match) =>
+          match[1].toUpperCase(),
+        )
+      : serial
+        ? [bare(serial)]
+        : [];
+    for (const key of new Set(keys)) {
+      const names = index.get(key) ?? [];
+      index.set(key, [...names, name]);
+    }
   }
   return index;
+}
+
+/**
+ * A ROM's CRC32 as DATs write it (05FBB855). A SNES dump with a copier's
+ * 512-byte header is checked without it: the DAT lists none.
+ */
+export function romCrc(system: LibretroSystem, rom: Buffer): string {
+  const data =
+    system === 'snes' && rom.length % 1024 === 512 ? rom.subarray(512) : rom;
+  return crc32(data).toString(16).toUpperCase().padStart(8, '0');
 }
 
 /**

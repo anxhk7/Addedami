@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  datIndex,
   datUrl,
   gbaGameCode,
   linkedThumbnail,
   n64GameCode,
   namesToTry,
   pspSerial,
+  romCrc,
   serialForms,
-  serialIndex,
   thumbnailUrl,
   xboxSerial,
 } from './libretro.ts';
@@ -43,13 +44,37 @@ game (
 `;
 
 test('indexes a DAT by serial, keeping every game with it', () => {
-  const index = serialIndex(DAT);
+  const index = datIndex('gba', DAT);
   assert.deepEqual(index.get('BPEJ'), ['Pocket Monsters - Emerald (Japan)']);
   assert.deepEqual(index.get('BPEE'), [
     'Pokemon - Emerald Version (Europe) (Rev 1)',
     'Pokemon - Emerald Version (USA, Europe)',
   ]);
   assert.equal(index.size, 2);
+});
+
+test('indexes a cartridge DAT by every ROM checksum', () => {
+  const dat = `game (
+\tname "Super Mario Bros. (World)"
+\tregion "USA"
+\trom ( name "Super Mario Bros. (World).nes" size 40976 crc 3337ec46 )
+\trom ( name "Super Mario Bros. (World).unh" size 40960 crc D445F698 )
+)
+`;
+  const index = datIndex('nes', dat);
+  assert.deepEqual(index.get('3337EC46'), ['Super Mario Bros. (World)']);
+  assert.deepEqual(index.get('D445F698'), ['Super Mario Bros. (World)']);
+  assert.equal(index.size, 2);
+});
+
+test('checks a ROM as the DAT does, without a SNES copier header', () => {
+  const rom = Buffer.from('hello');
+  assert.equal(romCrc('gb', rom), '3610A686');
+  assert.equal(romCrc('gb', Buffer.from('a')), 'E8B7BE43');
+  const snes = Buffer.alloc(1024, 7);
+  const copied = Buffer.concat([Buffer.alloc(512), snes]);
+  assert.equal(romCrc('snes', copied), romCrc('snes', snes));
+  assert.notEqual(romCrc('genesis', copied), romCrc('genesis', snes));
 });
 
 test('serials are matched bare, Sega MK- ones also without it', () => {
@@ -65,7 +90,7 @@ test('serials are matched bare, Sega MK- ones also without it', () => {
 \tserial "MK-51000-53"
 )
 `;
-  assert.deepEqual(serialIndex(dat).get('MK5100053'), [
+  assert.deepEqual(datIndex('dreamcast', dat).get('MK5100053'), [
     'Sonic Adventure (Europe)',
   ]);
 });

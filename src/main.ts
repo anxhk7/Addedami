@@ -97,16 +97,18 @@ import {
   tgaImage,
 } from './gameicons.ts';
 import {
+  datIndex,
   datUrl,
   gbaGameCode,
+  isCartridge,
   isLibretroSystem,
   type LibretroSystem,
   linkedThumbnail,
   n64GameCode,
   namesToTry,
   pspSerial,
+  romCrc,
   serialForms,
-  serialIndex,
   thumbnailUrl,
   xboxSerial,
 } from './libretro.ts';
@@ -877,8 +879,9 @@ async function coverFile(entry: Entry): Promise<string | null> {
 
 /**
  * Where a game's cover is filed, as `platform/ID`, or null if Addedami has
- * no source for it or can't read its ID. The ID comes from the game file,
- * or for Wii U and PS3 from the files Nintendo and Sony keep beside it.
+ * no source for it or can't read its ID. The ID comes from the game file
+ * (a cartridge's is its checksum), or for Wii U and PS3 from the files
+ * Nintendo and Sony keep beside it.
  */
 async function coverGame(entry: Entry): Promise<string | null> {
   const beside = (...parts: string[]) =>
@@ -924,6 +927,14 @@ async function coverGame(entry: Entry): Promise<string | null> {
   } else if (entry.system === 'saturn' || entry.system === 'dreamcast') {
     const image = await discImage(entry.target);
     found = [entry.system, image ? await readFrom(image, segaSerial) : null];
+  } else if (entry.system && isCartridge(entry.system)) {
+    const stat = await fs.stat(entry.target).catch(() => null);
+    // The largest cartridges (SNES, Genesis, Jaguar) are 6 MB.
+    const rom =
+      stat?.isFile() && stat.size <= 16 * 1024 * 1024
+        ? await fs.readFile(entry.target).catch(() => null)
+        : null;
+    found = [entry.system, rom && romCrc(entry.system, rom)];
   } else if (entry.system === 'xbox' || entry.system === 'xbox360') {
     const id = await readFrom(entry.target, xboxTitleId);
     found =
@@ -1032,7 +1043,7 @@ async function libretroUrls(
 ): Promise<{ url: string; full: boolean }[]> {
   let index = datIndexes.get(system);
   if (!index) {
-    index = loadDat(system).then(serialIndex);
+    index = loadDat(system).then((dat) => datIndex(system, dat));
     // A DAT that couldn't be fetched is tried again on the next lookup.
     index.catch(() => datIndexes.delete(system));
     datIndexes.set(system, index);
