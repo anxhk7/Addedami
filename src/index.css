@@ -682,6 +682,8 @@ button.add-orb:active {
 .tile-art img {
   width: 48px;
   height: 48px;
+  /* PSP and PS3 icons are wide; keep their shape. */
+  object-fit: contain;
 }
 
 .tile-initial {
@@ -1346,6 +1348,7 @@ button.add-orb:active {
 .strip-icon img {
   width: 22px;
   height: 22px;
+  object-fit: contain;
 }
 
 /* Picked up to move: lifted above its neighbors. */

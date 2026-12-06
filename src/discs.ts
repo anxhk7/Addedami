@@ -67,36 +67,77 @@ export async function discSystem(read: Read): Promise<SystemId | null> {
   return null;
 }
 
-/** A file's text from an ISO 9660 disc's top folder, or null. */
-async function readRootFile(
-  sector: (n: number, length?: number) => Promise<Buffer>,
-  volume: Buffer,
+type Sector = (n: number, length?: number) => Promise<Buffer>;
+/** Where a file or folder's data starts, in sectors, and its size. */
+type Extent = { start: number; size: number };
+
+/** The top folder of an ISO 9660 disc, from its volume descriptor. */
+const rootFolder = (volume: Buffer): Extent | null =>
+  volume.length < 190
+    ? null
+    : { start: volume.readUInt32LE(156 + 2), size: volume.readUInt32LE(166) };
+
+/** A file or folder in an ISO 9660 folder, by name, or null. */
+async function findInFolder(
+  sector: Sector,
+  folder: Extent,
   wanted: string,
-): Promise<string | null> {
-  if (volume.length < 190) return null;
-  const start = volume.readUInt32LE(156 + 2);
-  const sectors = Math.min(
-    Math.ceil(volume.readUInt32LE(156 + 10) / SECTOR),
-    8,
-  );
+): Promise<Extent | null> {
+  const sectors = Math.min(Math.ceil(folder.size / SECTOR), 8);
   // Folders are read a sector at a time; in a raw image each has a header.
   for (let n = 0; n < sectors; n++) {
-    const folder = await sector(start + n);
-    for (let at = 0; at < folder.length && folder[at] > 0; at += folder[at]) {
-      const name = folder.toString(
+    const records = await sector(folder.start + n);
+    for (let at = 0; at < records.length && records[at] > 0;) {
+      const name = records.toString(
         'latin1',
         at + 33,
-        at + 33 + folder[at + 32],
+        at + 33 + records[at + 32],
       );
       if (name.toUpperCase().split(';')[0] === wanted) {
-        const length = Math.min(folder.readUInt32LE(at + 10), SECTOR);
-        return (await sector(folder.readUInt32LE(at + 2), length)).toString(
-          'latin1',
-        );
+        return {
+          start: records.readUInt32LE(at + 2),
+          size: records.readUInt32LE(at + 10),
+        };
       }
+      at += records[at];
     }
   }
   return null;
+}
+
+/** A file's text from an ISO 9660 disc's top folder, or null. */
+async function readRootFile(
+  sector: Sector,
+  volume: Buffer,
+  wanted: string,
+): Promise<string | null> {
+  const root = rootFolder(volume);
+  const file = root && (await findInFolder(sector, root, wanted));
+  return file
+    ? (await sector(file.start, Math.min(file.size, SECTOR))).toString('latin1')
+    : null;
+}
+
+/**
+ * A file from a plain ISO 9660 image (2048-byte sectors, like a PSP UMD),
+ * by its path of upper-case names from the top folder. Null if it isn't
+ * there or is over `limit` bytes.
+ */
+export async function isoFile(
+  read: Read,
+  names: string[],
+  limit: number,
+): Promise<Buffer | null> {
+  const sector: Sector = (n, length = SECTOR) => read(n * SECTOR, length);
+  const volume = await sector(16);
+  if (volume.toString('latin1', 1, 6) !== 'CD001') return null;
+  let found = rootFolder(volume);
+  for (const name of names) {
+    if (!found) return null;
+    found = await findInFolder(sector, found, name);
+  }
+  if (!found || found.size > limit) return null;
+  return read(found.start * SECTOR, found.size);
 }
 
 /**
