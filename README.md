@@ -81,8 +81,10 @@ launch options, and its icon for you.
   shows or removes it. Steam games show the cover art Steam already keeps on
   your PC, or the one you set with Set Custom Artwork in Steam;
   GameCube, Wii, DS, 3DS and PS3 games get theirs from GameTDB, downloaded
-  once and kept, and so do Wii U games kept as folders; DS, 3DS, Wii U
-  and PS3 cases take the shape of their box.
+  once and kept, and so do Wii U games kept as folders. PS1 and PS2 games
+  get theirs by serial from the cover collections PCSX2 and DuckStation
+  use (not from CHD or other compressed images). Cases take the shape of
+  their box where it isn't the usual DVD case.
   A program's case shows its icon at full size (the 256px one most programs
   carry), in a case colored from the icon.
   Change cover in any ⋯ menu sets your own image (PNG, JPEG or BMP) as the

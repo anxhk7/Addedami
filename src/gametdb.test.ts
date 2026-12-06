@@ -250,3 +250,13 @@ test('reads a text value from a PARAM.SFO', () => {
   assert.equal(sfoString(sfo, 'TITLE'), null);
   assert.equal(sfoString(Buffer.alloc(8), 'TITLE_ID'), null);
 });
+
+test('PS1 and PS2 covers are looked up by serial', () => {
+  assert.deepEqual(coverUrls('ps2', 'SLUS-21196'), [
+    {
+      url: 'https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/SLUS-21196.jpg',
+      full: false,
+    },
+  ]);
+  assert.match(coverUrls('ps1', 'SLUS-00594')[0].url, /\/psx-covers\//);
+});

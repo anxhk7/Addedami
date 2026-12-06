@@ -23,7 +23,7 @@ import {
   coverUrls,
   dolphinConsole,
   dsGameCode,
-  type GameTdbPlatform,
+  type CoverPlatform,
   n3dsGameCode,
   readGameId,
   readHead,
@@ -78,8 +78,20 @@ import {
   type EmulatorPaths,
   type SystemId,
 } from './emulators.ts';
-import { cueDataFile, discSystem, isoFile, type Read } from './discs.ts';
-import { dsIcon, MAX_ICON_BYTES, pbpIcon, tgaImage } from './gameicons.ts';
+import {
+  cueDataFile,
+  discSystem,
+  isoFile,
+  playStationSerial,
+  type Read,
+} from './discs.ts';
+import {
+  dsIcon,
+  MAX_ICON_BYTES,
+  pbpIcon,
+  pbpParams,
+  tgaImage,
+} from './gameicons.ts';
 import { mainColor } from './color.ts';
 import { largestIcon } from './peicon.ts';
 
@@ -198,16 +210,21 @@ function emulatorList(): EmulatorInfo[] {
  */
 async function detectSystem(file: string): Promise<SystemId | null> {
   if (/^eboot\.bin$/i.test(path.basename(file))) return 'ps3';
-  let target = file;
-  if (path.extname(file).toLowerCase() === '.cue') {
-    const stat = await fs.stat(file);
-    // A cue sheet is text a few lines long; don't read a big file renamed.
-    if (stat.size > 64 * 1024) return null;
-    const track = cueDataFile(await fs.readFile(file, 'latin1'));
-    if (!track) return null;
-    target = path.join(path.dirname(file), track);
-  }
-  return readFrom(target, discSystem);
+  const image = await discImage(file);
+  return image ? readFrom(image, discSystem) : null;
+}
+
+/**
+ * The file a disc's data is in: a .cue sheet's first track, else the file
+ * itself. Null if a .cue sheet can't be read.
+ */
+async function discImage(file: string): Promise<string | null> {
+  if (path.extname(file).toLowerCase() !== '.cue') return file;
+  const stat = await fs.stat(file).catch(() => null);
+  // A cue sheet is text a few lines long; don't read a big file renamed.
+  if (!stat || stat.size > 64 * 1024) return null;
+  const track = cueDataFile(await fs.readFile(file, 'latin1'));
+  return track && path.join(path.dirname(file), track);
 }
 
 /** Runs `use` with reads from the file; null if it can't be opened. */
@@ -833,19 +850,19 @@ async function coverFile(entry: Entry): Promise<string | null> {
     const steam = await steamPath;
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
-  const game = await gameTdbGame(entry);
-  return game ? gameTdbCover(game) : null;
+  const game = await coverGame(entry);
+  return game ? downloadedCover(game) : null;
 }
 
 /**
- * Where GameTDB files a game's art, as `platform/ID`, or null if the game
- * isn't on GameTDB or its ID can't be read. The ID comes from the game file,
+ * Where a game's cover is filed, as `platform/ID`, or null if Addedami has
+ * no source for it or can't read its ID. The ID comes from the game file,
  * or for Wii U and PS3 from the files Nintendo and Sony keep beside it.
  */
-async function gameTdbGame(entry: Entry): Promise<string | null> {
+async function coverGame(entry: Entry): Promise<string | null> {
   const beside = (...parts: string[]) =>
     path.join(path.dirname(entry.target), '..', ...parts);
-  let found: [GameTdbPlatform, string | null] | null = null;
+  let found: [CoverPlatform, string | null] | null = null;
   if (entry.emulator === 'dolphin') {
     found = ['wii', await readGameId(entry.target)];
   } else if (entry.system === 'nds' || entry.system === 'n3ds') {
@@ -867,21 +884,39 @@ async function gameTdbGame(entry: Entry): Promise<string | null> {
       .catch(() => Buffer.alloc(0));
     const id = sfoString(sfo, 'TITLE_ID');
     found = ['ps3', id && /^[A-Z]{4}\d{5}$/.test(id) ? id : null];
+  } else if (entry.system === 'ps1' || entry.system === 'ps2') {
+    found = [entry.system, await playStationGameSerial(entry.target)];
   }
   return found?.[1] ? `${found[0]}/${found[1]}` : null;
 }
 
-const gameTdbCover = coverLookup(downloadGameTdbCover);
+/**
+ * A PS1 or PS2 game's serial (SLUS-00594): from its disc's SYSTEM.CNF, or
+ * the PARAM.SFO of a PS1 game converted for the PSP. Null for compressed
+ * images such as CHD, which hide it.
+ */
+async function playStationGameSerial(file: string): Promise<string | null> {
+  if (path.extname(file).toLowerCase() === '.pbp') {
+    const sfo = await readFrom(file, pbpParams);
+    const id = sfo && sfoString(sfo, 'DISC_ID');
+    return id && /^[A-Z]{4}\d{5}$/.test(id)
+      ? `${id.slice(0, 4)}-${id.slice(4)}`
+      : null;
+  }
+  const image = await discImage(file);
+  return image ? readFrom(image, playStationSerial) : null;
+}
+
+const downloadedCover = coverLookup(downloadCover);
 
 /**
- * Downloads a game's cover from GameTDB once and keeps it in the covers
- * folder. A Wii or GameCube game's full case scan is preferred for its
+ * Downloads a game's cover once and keeps it in the covers folder. A Wii or GameCube game's full case scan is preferred for its
  * resolution; its front is the right-hand part, about 0.7 of its height
- * wide. Throws if GameTDB can't be reached, so the cover is tried again
+ * wide. Throws if the host can't be reached, so the cover is tried again
  * later instead of settling for none.
  */
-async function downloadGameTdbCover(game: string): Promise<string | null> {
-  const [platform, id] = game.split('/') as [GameTdbPlatform, string];
+async function downloadCover(game: string): Promise<string | null> {
+  const [platform, id] = game.split('/') as [CoverPlatform, string];
   // Wii and GameCube covers came first and keep their plain names.
   const name = platform === 'wii' ? id : `${platform}-${id}`;
   const file = path.join(app.getPath('userData'), 'covers', `${name}.jpg`);
@@ -897,7 +932,7 @@ async function downloadGameTdbCover(game: string): Promise<string | null> {
       .fetch(url, { signal: AbortSignal.timeout(20_000) })
       .catch(() => null);
     if (!response || response.status >= 500 || response.status === 429) {
-      throw new Error(`GameTDB unreachable for ${game}`);
+      throw new Error(`No answer for the cover of ${game}`);
     }
     const type = response.headers.get('content-type');
     if (type !== 'image/png' && type !== 'image/jpeg') continue;

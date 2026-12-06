@@ -26,6 +26,8 @@ const BOXED = new Set<string>([
   'gb',
   'gbc',
   'gba',
+  'ps1',
+  'ps2',
   'ps3',
   'wiiu',
 ]);

@@ -93,19 +93,40 @@ const REGIONS: Record<string, string> = {
   U: 'AU',
 };
 
-/** GameTDB's platforms; GameCube games are filed under Wii. */
-export type GameTdbPlatform = 'wii' | 'ds' | '3ds' | 'wiiu' | 'ps3';
+/**
+ * Where a game's cover is filed: GameTDB's platforms (GameCube games are
+ * under Wii), and PS1 and PS2 covers kept by serial.
+ */
+export type CoverPlatform =
+  | 'wii'
+  | 'ds'
+  | '3ds'
+  | 'wiiu'
+  | 'ps3'
+  | 'ps1'
+  | 'ps2';
 
 /**
- * Where GameTDB may have this game's cover, best first, in the game's own
- * region first, then US and EN art. Wii art is a PNG: the full high-res case
- * scan (the front is cut out of it), then the small front cover. The other
- * platforms have a high-res front cover as JPEG, then a small one.
+ * Where a game's cover may be, best first. PS1 and PS2 covers come from the
+ * xlenore collections PCSX2 and DuckStation download from, by serial.
+ * GameTDB has the rest, in the game's own region first, then US and EN art.
+ * Wii art is a PNG: the full high-res case scan (the front is cut out of
+ * it), then the small front cover. The other platforms have a high-res
+ * front cover as JPEG, then a small one.
  */
 export function coverUrls(
-  platform: GameTdbPlatform,
+  platform: CoverPlatform,
   id: string,
 ): { url: string; full: boolean }[] {
+  if (platform === 'ps1' || platform === 'ps2') {
+    const set = platform === 'ps1' ? 'psx' : 'ps2';
+    return [
+      {
+        url: `https://raw.githubusercontent.com/xlenore/${set}-covers/main/covers/default/${id}.jpg`,
+        full: false,
+      },
+    ];
+  }
   // PS3 IDs carry the region third (BLUS30001); Nintendo's fourth.
   const letter = platform === 'ps3' ? PS3_REGIONS[id[2]] : REGIONS[id[3]];
   const regions = [...new Set([letter ?? 'EN', 'US', 'EN'])];

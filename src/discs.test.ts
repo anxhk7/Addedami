@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cueDataFile, discSystem, isoFile, type Read } from './discs.ts';
+import {
+  bootSerial,
+  cueDataFile,
+  discSystem,
+  isoFile,
+  playStationSerial,
+  type Read,
+} from './discs.ts';
 
 /** A disc made of byte runs at offsets, zeros elsewhere, of a given size. */
 function disc(size: number, runs: [number, Buffer | string][]): Read {
@@ -155,4 +162,23 @@ test('reads a file from a folder on an ISO 9660 image', async () => {
   assert.equal(await isoFile(umd, ['PSP_GAME', 'ICON0.PNG'], 4), null);
   assert.equal(await isoFile(umd, ['PSP_GAME', 'PIC1.PNG'], 1024), null);
   assert.equal(await isoFile(disc(48 * 1024, []), ['PSP_GAME'], 1024), null);
+});
+
+test('reads the serial from a SYSTEM.CNF boot line', () => {
+  assert.equal(bootSerial('BOOT2 = cdrom0:\\SLUS_203.12;1\r\n'), 'SLUS-20312');
+  assert.equal(bootSerial('BOOT = cdrom:\\SCUS_944.26;1'), 'SCUS-94426');
+  assert.equal(bootSerial('BOOT=cdrom:SLUS_000.67;1'), 'SLUS-00067');
+  assert.equal(bootSerial('BOOT = cdrom:\\GAME\\sles_123.45;1'), 'SLES-12345');
+  assert.equal(bootSerial('BOOT = cdrom:\\PSX.EXE;1'), null);
+  assert.equal(bootSerial('VMODE = NTSC'), null);
+});
+
+test('reads a PlayStation serial from a plain or raw disc', async () => {
+  const config = 'BOOT2 = cdrom0:\\SLUS_211.96;1\r\nVER = 1.00\r\n';
+  for (const raw of [false, true]) {
+    const image = iso('PLAYSTATION', ['SYSTEM.CNF;1', config], raw);
+    assert.equal(await playStationSerial(image), 'SLUS-21196');
+  }
+  assert.equal(await playStationSerial(iso('PLAYSTATION')), null);
+  assert.equal(await playStationSerial(disc(64 * 1024, [])), null);
 });
