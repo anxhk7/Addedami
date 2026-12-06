@@ -260,3 +260,12 @@ test('PS1 and PS2 covers are looked up by serial', () => {
   ]);
   assert.match(coverUrls('ps1', 'SLUS-00594')[0].url, /\/psx-covers\//);
 });
+
+test('Xbox 360 covers are the marketplace art for the title ID', () => {
+  assert.deepEqual(coverUrls('xbox360', '4d5307e6'), [
+    {
+      url: 'https://download-ssl.xbox.com/content/images/66acd000-77fe-1000-9115-d8024d5307e6/1033/boxartlg.jpg',
+      full: false,
+    },
+  ]);
+});

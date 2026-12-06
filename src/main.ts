@@ -86,6 +86,7 @@ import {
   playStationSerial,
   type Read,
   saturnSerial,
+  xboxTitleId,
 } from './discs.ts';
 import {
   dsIcon,
@@ -106,6 +107,7 @@ import {
   serialForms,
   serialIndex,
   thumbnailUrl,
+  xboxSerial,
 } from './libretro.ts';
 import { mainColor } from './color.ts';
 import { largestIcon } from './peicon.ts';
@@ -918,6 +920,12 @@ async function coverGame(entry: Entry): Promise<string | null> {
   } else if (entry.system === 'saturn') {
     const image = await discImage(entry.target);
     found = ['saturn', image ? await readFrom(image, saturnSerial) : null];
+  } else if (entry.system === 'xbox' || entry.system === 'xbox360') {
+    const id = await readFrom(entry.target, xboxTitleId);
+    found =
+      entry.system === 'xbox'
+        ? ['xbox', xboxSerial(id)]
+        : ['xbox360', id ? id.toString(16).padStart(8, '0') : null];
   }
   return found?.[1] ? `${found[0]}/${found[1]}` : null;
 }

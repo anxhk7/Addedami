@@ -8,6 +8,7 @@ import {
   playStationSerial,
   type Read,
   saturnSerial,
+  xboxTitleId,
 } from './discs.ts';
 
 /** A disc made of byte runs at offsets, zeros elsewhere, of a given size. */
@@ -94,16 +95,74 @@ test('knows PSP, Saturn, Dreamcast and Nintendo discs by their marks', async () 
   assert.equal(await discSystem(magic(0x18, 0x5d1c9ea3)), 'wii');
 });
 
+/**
+ * An Xbox file system at `base` whose top folder holds a program, reached
+ * through the right branch of another entry, in sector 41.
+ */
+function xdvdfs(base: number, name: string, program: Buffer) {
+  const entry = (right: number, sector: number, size: number, file: string) => {
+    const bytes = Buffer.alloc(14 + file.length);
+    bytes.writeUInt16LE(right, 2);
+    bytes.writeUInt32LE(sector, 4);
+    bytes.writeUInt32LE(size, 8);
+    bytes[13] = file.length;
+    bytes.write(file, 14, 'latin1');
+    return bytes;
+  };
+  return disc(base + 41 * 2048 + program.length, [
+    [base + 32 * 2048, 'MICROSOFT*XBOX*MEDIA'],
+    [base + 32 * 2048 + 20, u32le(40)],
+    [base + 32 * 2048 + 24, u32le(2048)],
+    [base + 40 * 2048, entry(8, 0, 0, '$SystemUpdate')],
+    [base + 40 * 2048 + 32, entry(0, 41, program.length, name)],
+    [base + 41 * 2048, program],
+  ]);
+}
+
+/** An Xbox program whose certificate carries a title ID. */
+function xbe(titleId: number, certificate = 0x10180) {
+  const bytes = Buffer.alloc(0x200);
+  bytes.write('XBEH', 0, 'latin1');
+  bytes.writeUInt32LE(0x10000, 0x104);
+  bytes.writeUInt32LE(certificate, 0x118);
+  bytes.writeUInt32LE(titleId, 0x188);
+  return bytes;
+}
+
+/** An Xbox 360 program with an execution info header, if `titleId`. */
+function xex(titleId?: number) {
+  const bytes = Buffer.alloc(0x100);
+  bytes.write('XEX2', 0, 'latin1');
+  bytes.writeUInt32BE(2, 0x14);
+  bytes.writeUInt32BE(0x3ff, 0x18);
+  if (titleId !== undefined) {
+    bytes.writeUInt32BE(0x40006, 0x20);
+    bytes.writeUInt32BE(0x40, 0x24);
+    bytes.writeUInt32BE(titleId, 0x4c);
+  }
+  return bytes;
+}
+
 test('tells Xbox from Xbox 360 by the program in the top folder', async () => {
-  const xdvdfs = (base: number, program: string) =>
-    disc(base + 0x30000, [
-      [base + 0x10000, 'MICROSOFT*XBOX*MEDIA'],
-      [base + 0x10000 + 20, u32le(40)],
-      [base + 0x10000 + 24, u32le(2048)],
-      [base + 40 * 2048 + 14, program],
-    ]);
-  assert.equal(await discSystem(xdvdfs(0, 'default.xbe')), 'xbox');
-  assert.equal(await discSystem(xdvdfs(0x2080000, 'default.xex')), 'xbox360');
+  const halo = xbe(0x4d530004);
+  assert.equal(await discSystem(xdvdfs(0, 'default.xbe', halo)), 'xbox');
+  assert.equal(
+    await discSystem(xdvdfs(0x2080000, 'default.xex', xex())),
+    'xbox360',
+  );
+  assert.equal(await discSystem(xdvdfs(0, 'readme.txt', halo)), null);
+});
+
+test('reads an Xbox or Xbox 360 title ID from the program', async () => {
+  const halo = xdvdfs(0, 'default.xbe', xbe(0x4d530004));
+  assert.equal(await xboxTitleId(halo), 0x4d530004);
+  const halo3 = xdvdfs(0xfd90000, 'Default.xex', xex(0x4d5307e6));
+  assert.equal(await xboxTitleId(halo3), 0x4d5307e6);
+  // A certificate past the program's end, and no execution info.
+  const broken = xbe(0x4d530004, 0x20000);
+  assert.equal(await xboxTitleId(xdvdfs(0, 'default.xbe', broken)), null);
+  assert.equal(await xboxTitleId(xdvdfs(0, 'default.xex', xex())), null);
+  assert.equal(await xboxTitleId(iso('PLAYSTATION')), null);
 });
 
 test('PSP packages hold either a PSP game or a PlayStation one', async () => {

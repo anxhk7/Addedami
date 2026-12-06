@@ -10,6 +10,7 @@ import {
   serialForms,
   serialIndex,
   thumbnailUrl,
+  xboxSerial,
 } from './libretro.ts';
 
 const DAT = `clrmamepro (
@@ -115,4 +116,12 @@ test('puts the dash in a PSP disc ID', () => {
   assert.equal(pspSerial('ULUS10041'), 'ULUS-10041');
   assert.equal(pspSerial('ULUS-10041'), null);
   assert.equal(pspSerial(null), null);
+});
+
+test('an Xbox title ID is filed under its maker and number', () => {
+  assert.equal(xboxSerial(0x4d530004), 'MS-004');
+  assert.equal(xboxSerial(0x45410081), 'EA-129');
+  assert.equal(xboxSerial(0x4d531000), 'MS-4096');
+  assert.equal(xboxSerial(0), null);
+  assert.equal(xboxSerial(null), null);
 });

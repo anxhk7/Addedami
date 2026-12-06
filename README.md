@@ -83,9 +83,10 @@ launch options, and its icon for you.
   GameCube, Wii, DS, 3DS and PS3 games get theirs from GameTDB, downloaded
   once and kept, and so do Wii U games kept as folders. PS1 and PS2 games
   get theirs by serial from the cover collections PCSX2 and DuckStation
-  use (not from CHD or other compressed images). GBA, N64, PSP and Saturn
-  games get theirs from libretro's thumbnails, found through libretro's
-  game database, which is downloaded once per console. An emulator game's
+  use (not from CHD or other compressed images). GBA, N64, PSP, Saturn and
+  Xbox games get theirs from libretro's thumbnails, found through
+  libretro's game database, which is downloaded once per console. Xbox 360
+  games get the box art Microsoft's marketplace shows. An emulator game's
   case takes the shape of its box.
   A program's case shows its icon at full size (the 256px one most programs
   carry), in a case colored from the icon.
