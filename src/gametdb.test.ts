@@ -12,6 +12,7 @@ import {
   n3dsGameCode,
   sfoString,
   wiiuGameId,
+  wiiuProductCode,
 } from './gametdb.ts';
 
 function head(writes: [number, string | number][]) {
@@ -304,4 +305,23 @@ test('Xbox 360 covers are the marketplace art for the title ID', () => {
       full: false,
     },
   ]);
+});
+
+test('reads a Wii U product code from a WUD or WUX', async () => {
+  const disc = Buffer.alloc(0x400);
+  disc.write('WUP-P-AMKE-0-00-00', 0, 'latin1');
+  const read = (bytes: Buffer) => async (at: number, length: number) =>
+    bytes.subarray(at, at + length);
+  assert.equal(await wiiuProductCode(read(disc)), 'AMKE');
+  // Four 0x100-byte disc sectors; sector 0 is stored second, after a
+  // blank one, so its place comes from the table.
+  const wux = Buffer.alloc(0x100 + 0x200);
+  wux.write('WUX0', 0, 'latin1');
+  wux.writeUInt32LE(0x1099d02e, 4);
+  wux.writeUInt32LE(0x100, 8);
+  wux.writeBigUInt64LE(0x400n, 0x10);
+  wux.writeUInt32LE(1, 0x20);
+  disc.copy(wux, 0x200, 0, 0x100);
+  assert.equal(await wiiuProductCode(read(wux)), 'AMKE');
+  assert.equal(await wiiuProductCode(read(Buffer.alloc(0x400))), null);
 });

@@ -84,7 +84,8 @@ launch options, and its icon for you.
   shows or removes it. Steam games show the cover art Steam already keeps on
   your PC, or the one you set with Set Custom Artwork in Steam;
   GameCube, Wii, DS, 3DS and PS3 games get theirs from GameTDB, downloaded
-  once and kept, and so do Wii U games kept as folders. PS1 and PS2 games
+  once and kept, and so do Wii U games kept as folders or as WUD or WUX
+  disc images (or libretro's, when GameTDB lacks it). PS1 and PS2 games
   get theirs by serial from the cover collections PCSX2 and DuckStation
   use, or from libretro's when those lack it. GBA, N64, PSP, Saturn,
   Dreamcast and Xbox games get theirs from libretro's thumbnails, found
