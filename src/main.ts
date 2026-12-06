@@ -31,6 +31,7 @@ import {
   readHead,
   sfoString,
   wiiuGameId,
+  wiiuProductCode,
 } from './gametdb.ts';
 import {
   cleanName,
@@ -106,6 +107,7 @@ import {
   gbaGameCode,
   isCartridge,
   isLibretroSystem,
+  wiiuIds,
   isNameKey,
   type LibretroSystem,
   linkedThumbnail,
@@ -996,7 +998,8 @@ async function coverFile(entry: Entry): Promise<string | null> {
  * Where a game's cover is filed, as `platform/ID`, or null if Addedami has
  * no source for it or can't read its ID. The ID comes from the game file
  * (a cartridge's is its checksum), or for Wii U and PS3 from the files
- * Nintendo and Sony keep beside it.
+ * Nintendo and Sony keep beside it. A Wii U disc's product code is matched
+ * to its full ID in libretro's Wii U DAT.
  */
 async function coverGame(entry: Entry): Promise<string | null> {
   const beside = (...parts: string[]) =>
@@ -1016,6 +1019,9 @@ async function coverGame(entry: Entry): Promise<string | null> {
       .readFile(beside('meta', 'meta.xml'), 'utf8')
       .catch(() => '');
     found = ['wiiu', wiiuGameId(xml)];
+  } else if (entry.system === 'wiiu' && /\.wu[dx]$/i.test(entry.target)) {
+    const code = await readFrom(entry.target, wiiuProductCode);
+    found = ['wiiu', code && (await wiiuDiscId(code))];
   } else if (entry.system === 'ps3') {
     // USRDIR/EBOOT.BIN sits beside the game's PARAM.SFO.
     const sfo = await fs
@@ -1181,6 +1187,16 @@ async function libretroUrls(
     url: thumbnailUrl(system, name),
     full: false,
   }));
+}
+
+/** Wii U GameTDB IDs by product code, built once a run from the DAT. */
+let wiiuIdsByCode: Promise<Map<string, string>> | null = null;
+
+async function wiiuDiscId(code: string): Promise<string | null> {
+  wiiuIdsByCode ??= loadDat('wiiu').then(wiiuIds);
+  // A DAT that couldn't be fetched is tried again on the next lookup.
+  const ids = await wiiuIdsByCode.catch(() => (wiiuIdsByCode = null));
+  return ids?.get(code) ?? null;
 }
 
 const DAT_DAYS = 90;

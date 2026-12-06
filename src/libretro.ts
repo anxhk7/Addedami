@@ -9,43 +9,53 @@ import { crc32 } from 'node:zlib';
 /** The consoles looked up this way: their DAT and their thumbnail repo. */
 export const LIBRETRO = {
   nes: {
-    dat: 'no-intro/Nintendo - Nintendo Entertainment System',
+    dat: 'metadat/no-intro/Nintendo - Nintendo Entertainment System',
     repo: 'Nintendo_-_Nintendo_Entertainment_System',
   },
   snes: {
-    dat: 'no-intro/Nintendo - Super Nintendo Entertainment System',
+    dat: 'metadat/no-intro/Nintendo - Super Nintendo Entertainment System',
     repo: 'Nintendo_-_Super_Nintendo_Entertainment_System',
   },
-  gb: { dat: 'no-intro/Nintendo - Game Boy', repo: 'Nintendo_-_Game_Boy' },
+  gb: {
+    dat: 'metadat/no-intro/Nintendo - Game Boy',
+    repo: 'Nintendo_-_Game_Boy',
+  },
   gbc: {
-    dat: 'no-intro/Nintendo - Game Boy Color',
+    dat: 'metadat/no-intro/Nintendo - Game Boy Color',
     repo: 'Nintendo_-_Game_Boy_Color',
   },
   genesis: {
-    dat: 'no-intro/Sega - Mega Drive - Genesis',
+    dat: 'metadat/no-intro/Sega - Mega Drive - Genesis',
     repo: 'Sega_-_Mega_Drive_-_Genesis',
   },
-  atari2600: { dat: 'no-intro/Atari - 2600', repo: 'Atari_-_2600' },
-  atari5200: { dat: 'no-intro/Atari - 5200', repo: 'Atari_-_5200' },
-  atari7800: { dat: 'no-intro/Atari - 7800', repo: 'Atari_-_7800' },
-  jaguar: { dat: 'no-intro/Atari - Jaguar', repo: 'Atari_-_Jaguar' },
+  atari2600: { dat: 'metadat/no-intro/Atari - 2600', repo: 'Atari_-_2600' },
+  atari5200: { dat: 'metadat/no-intro/Atari - 5200', repo: 'Atari_-_5200' },
+  atari7800: { dat: 'metadat/no-intro/Atari - 7800', repo: 'Atari_-_7800' },
+  jaguar: { dat: 'metadat/no-intro/Atari - Jaguar', repo: 'Atari_-_Jaguar' },
   gba: {
-    dat: 'no-intro/Nintendo - Game Boy Advance',
+    dat: 'metadat/no-intro/Nintendo - Game Boy Advance',
     repo: 'Nintendo_-_Game_Boy_Advance',
   },
   n64: {
-    dat: 'no-intro/Nintendo - Nintendo 64',
+    dat: 'metadat/no-intro/Nintendo - Nintendo 64',
     repo: 'Nintendo_-_Nintendo_64',
   },
-  ps1: { dat: 'redump/Sony - PlayStation', repo: 'Sony_-_PlayStation' },
-  ps2: { dat: 'redump/Sony - PlayStation 2', repo: 'Sony_-_PlayStation_2' },
+  ps1: { dat: 'metadat/redump/Sony - PlayStation', repo: 'Sony_-_PlayStation' },
+  ps2: {
+    dat: 'metadat/redump/Sony - PlayStation 2',
+    repo: 'Sony_-_PlayStation_2',
+  },
   psp: {
-    dat: 'redump/Sony - PlayStation Portable',
+    dat: 'metadat/redump/Sony - PlayStation Portable',
     repo: 'Sony_-_PlayStation_Portable',
   },
-  saturn: { dat: 'redump/Sega - Saturn', repo: 'Sega_-_Saturn' },
-  dreamcast: { dat: 'redump/Sega - Dreamcast', repo: 'Sega_-_Dreamcast' },
-  xbox: { dat: 'redump/Microsoft - Xbox', repo: 'Microsoft_-_Xbox' },
+  saturn: { dat: 'metadat/redump/Sega - Saturn', repo: 'Sega_-_Saturn' },
+  dreamcast: {
+    dat: 'metadat/redump/Sega - Dreamcast',
+    repo: 'Sega_-_Dreamcast',
+  },
+  xbox: { dat: 'metadat/redump/Microsoft - Xbox', repo: 'Microsoft_-_Xbox' },
+  wiiu: { dat: 'dat/Nintendo - Wii U', repo: 'Nintendo_-_Wii_U' },
 } as const;
 
 export type LibretroSystem = keyof typeof LIBRETRO;
@@ -54,7 +64,7 @@ export const isLibretroSystem = (system: string): system is LibretroSystem =>
   Object.hasOwn(LIBRETRO, system);
 
 export const datUrl = (system: LibretroSystem) =>
-  `https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/${encodeURI(LIBRETRO[system].dat)}.dat`;
+  `https://raw.githubusercontent.com/libretro/libretro-database/master/${encodeURI(LIBRETRO[system].dat)}.dat`;
 
 /**
  * A serial without dashes or spaces: a Dreamcast disc's MK-5100053 is
@@ -245,4 +255,16 @@ export function xboxSerial(titleId: number | null): string | null {
   return /^[A-Z]{2}$/.test(maker)
     ? `${maker}-${String(titleId & 0xffff).padStart(3, '0')}`
     : null;
+}
+
+/**
+ * Wii U GameTDB IDs (AMKE01) by the product code a disc carries (AMKE),
+ * from libretro's Wii U DAT: the disc doesn't hold the company code.
+ */
+export function wiiuIds(dat: string): Map<string, string> {
+  return new Map(
+    [...dat.matchAll(/^\s*serial "([A-Z0-9]{4})([A-Z0-9]{2})"/gm)].map(
+      ([, code, company]) => [code, code + company],
+    ),
+  );
 }

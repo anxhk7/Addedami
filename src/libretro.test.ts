@@ -13,6 +13,7 @@ import {
   romCrc,
   serialForms,
   thumbnailUrl,
+  wiiuIds,
   xboxSerial,
 } from './libretro.ts';
 
@@ -210,4 +211,25 @@ game (
     'Pokemon - Edicion Esmeralda (Spain)',
   ]);
   assert.equal(nameKey('(!)'), null);
+});
+
+test('maps a Wii U disc product code to its GameTDB ID', () => {
+  const dat = [
+    'game (',
+    '\tname "Mario Kart 8 (USA)"',
+    '\tserial "AMKE01"',
+    '\trom (',
+    '\t\tname "Mario Kart 8 (USA).wux"',
+    '\t\tserial "AMKE01"',
+    '\t)',
+    ')',
+    'game (',
+    '\tname "Rayman Legends (Europe)"',
+    '\tserial "ARMP41"',
+    ')',
+  ].join('\n');
+  const ids = wiiuIds(dat);
+  assert.equal(ids.get('AMKE'), 'AMKE01');
+  assert.equal(ids.get('ARMP'), 'ARMP41');
+  assert.equal(ids.size, 2);
 });

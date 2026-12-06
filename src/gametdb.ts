@@ -243,6 +243,31 @@ export function wiiuGameId(xml: string): string | null {
 }
 
 /**
+ * A Wii U disc's product code (AMKE) from the start of its image, which
+ * reads WUP-P-AMKE. A WUD is the raw disc. A WUX keeps it in sectors: a
+ * 32-byte header (WUX0, a second magic word, the sector size, the disc's
+ * size), then a u32 per disc sector giving which stored sector holds it,
+ * then the stored sectors from the next sector-size boundary.
+ */
+export async function wiiuProductCode(read: Read): Promise<string | null> {
+  let start = 0;
+  const head = await read(0, 0x24);
+  if (
+    head.length >= 0x24 &&
+    text(head, 0, 4) === 'WUX0' &&
+    head.readUInt32LE(4) === 0x1099d02e
+  ) {
+    const sectorSize = head.readUInt32LE(8);
+    if (sectorSize < 0x100 || sectorSize >= 0x10000000) return null;
+    const sectors = Math.ceil(Number(head.readBigUInt64LE(0x10)) / sectorSize);
+    const table = Math.ceil((0x20 + sectors * 4) / sectorSize) * sectorSize;
+    start = table + head.readUInt32LE(0x20) * sectorSize;
+  }
+  const code = text(await read(start, 10), 0, 10);
+  return /^WUP-[A-Z]-([A-Z0-9]{4})$/.exec(code)?.[1] ?? null;
+}
+
+/**
  * A text value from a PlayStation PARAM.SFO, such as TITLE_ID, or null if
  * it isn't there. Its index lists each key's offset into the key table and
  * its value's offset and length in the data table.
