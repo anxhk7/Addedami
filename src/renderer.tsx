@@ -152,9 +152,10 @@ function App() {
       ? pages.list.find((p) => `page-${p.id}` === from)
       : undefined;
     let next = result.library;
-    if (page) {
+    if (page && !page.system) {
       // Added while a page is open: it stays on that page, unless its
-      // console has a page of its own.
+      // console has a page of its own. A console page keeps only its
+      // console, so anything else goes where Settings sends it.
       const elsewhere = next
         .filter((entry) => !known.has(entry.id))
         .filter((entry) => !consolePage(entry, pages))
