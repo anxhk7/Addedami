@@ -18,7 +18,10 @@ export const SYSTEMS = {
     name: 'GameCube',
     extensions: ['.iso', '.gcm', '.gcz', '.ciso', '.rvz', '.wia'],
   },
-  wii: { name: 'Wii', extensions: ['.iso', '.wbfs', '.rvz', '.wia', '.wad'] },
+  wii: {
+    name: 'Wii',
+    extensions: ['.iso', '.wbfs', '.gcz', '.ciso', '.rvz', '.wia', '.wad'],
+  },
   wiiu: { name: 'Wii U', extensions: ['.wud', '.wux', '.wua', '.rpx'] },
   ps1: {
     name: 'PlayStation',

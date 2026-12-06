@@ -25,6 +25,10 @@ test("a file's console is known by its name only when one fits", () => {
     'gamecube',
     'wii',
   ]);
+  assert.deepEqual(consolesFor('dolphin', 'D:\\Games\\Brawl.gcz'), [
+    'gamecube',
+    'wii',
+  ]);
   assert.deepEqual(consolesFor('dolphin', 'D:\\Games\\Red.gb'), []);
 });
 

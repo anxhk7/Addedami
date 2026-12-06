@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deflateSync } from 'node:zlib';
 import {
   coverLookup,
   coverUrls,
   dolphinConsole,
   dsGameCode,
   gameIdFromHead,
+  gczHead,
   HEAD_SIZE,
   n3dsGameCode,
   sfoString,
@@ -124,7 +126,7 @@ test('tells GameCube from Wii in every Dolphin format it can', () => {
       ],
       'gamecube',
     ],
-    // GCZ compresses the header away.
+    // A GCZ's own bytes don't say; gczHead unpacks its disc header.
     [[[0, 0x01c00bb1]], null],
     [[[0, 'RVZ\x01']], null],
   ];
@@ -137,6 +139,40 @@ test('tells GameCube from Wii in every Dolphin format it can', () => {
   }
   assert.equal(dolphinConsole(Buffer.from('CISO')), null);
   assert.equal(dolphinConsole(Buffer.alloc(0)), null);
+});
+
+/** A two-block GCZ: the disc's first block compressed or stored, then one stored. */
+function gcz(disc: Buffer, compress: boolean) {
+  const blockSize = 0x4000;
+  const first = compress ? deflateSync(disc) : disc;
+  const second = Buffer.alloc(blockSize);
+  const stored = 1n << 63n;
+  const header = Buffer.alloc(0x20 + 2 * 12);
+  header.writeUInt32LE(0xb10bc001, 0);
+  header.writeBigUInt64LE(BigInt(first.length + second.length), 0x08);
+  header.writeBigUInt64LE(BigInt(blockSize * 2), 0x10);
+  header.writeUInt32LE(blockSize, 0x18);
+  header.writeUInt32LE(2, 0x1c);
+  header.writeBigUInt64LE(compress ? 0n : stored, 0x20);
+  header.writeBigUInt64LE(BigInt(first.length) | stored, 0x28);
+  const file = Buffer.concat([header, first, second]);
+  return async (at: number, length: number) => file.subarray(at, at + length);
+}
+
+test('unpacks the disc header from a GCZ', async () => {
+  const disc = head([
+    [0, 'GALE01'],
+    [0x1c, 0xc2339f3d],
+  ]).subarray(0, 0x4000);
+  for (const compress of [true, false]) {
+    const unpacked = await gczHead(gcz(disc, compress));
+    assert.ok(unpacked);
+    assert.equal(gameIdFromHead(unpacked), 'GALE01');
+    assert.equal(dolphinConsole(unpacked), 'gamecube');
+  }
+  const plain = async (at: number, length: number) =>
+    disc.subarray(at, at + length);
+  assert.equal(await gczHead(plain), null);
 });
 
 test('cover URLs try the high-res scan first, in the game region first', () => {
