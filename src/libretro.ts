@@ -84,10 +84,31 @@ export const isCartridge = (
 ): system is (typeof CARTRIDGES)[number] => BY_CRC.has(system);
 
 /**
+ * A game's name as a file might carry it, as an index key: a tilde, then
+ * its words in lower case without accents or punctuation, so
+ * "Crash Bandicoot (USA)" and crash_bandicoot_usa are both
+ * "~crash bandicoot usa". Null if no words are left.
+ */
+export function nameKey(name: string): string | null {
+  const words = name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  return words ? `~${words}` : null;
+}
+
+export const isNameKey = (key: string) => key.startsWith('~');
+
+/**
  * A DAT's games by key, for its console: bare serial, or ROM checksum. A
  * game is a `game ( ... )` block: its name, then fields like `serial "BPEE"`
  * and a line per ROM with its `crc`. A ROM kept with and without its
  * header (NES, Atari 7800) is listed both ways, so either matches.
+ * Each game is also filed by name: its full name, its title before the
+ * first bracket, and that title with a trailing article put first
+ * ("Legend of Zelda, The - ..." as "The Legend of Zelda - ...").
  */
 export function datIndex(
   system: LibretroSystem,
@@ -98,6 +119,12 @@ export function datIndex(
     const name = /^\s*name "([^"]*)"/m.exec(block)?.[1];
     if (!name) continue;
     const serial = /^\s*serial "([^"]*)"/m.exec(block)?.[1];
+    const title = name.split(' (')[0];
+    const named = [
+      name,
+      title,
+      title.replace(/^(.+?), (The|A|An)\b/, '$2 $1'),
+    ].map(nameKey);
     const keys = BY_CRC.has(system)
       ? [...block.matchAll(/\bcrc ([0-9A-Fa-f]{8})\b/g)].map((match) =>
           match[1].toUpperCase(),
@@ -107,9 +134,11 @@ export function datIndex(
           // boots as SLES-01324.
           [bare(serial), bare(serial.split('/')[0])]
         : [];
-    for (const key of new Set(keys)) {
+    for (const key of new Set([...keys, ...named])) {
+      if (!key) continue;
       const names = index.get(key) ?? [];
-      index.set(key, [...names, name]);
+      // Redump lists some games once per track.
+      if (!names.includes(name)) index.set(key, [...names, name]);
     }
   }
   return index;
