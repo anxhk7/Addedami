@@ -110,6 +110,11 @@ Your library is saved to `%APPDATA%\Addedami\library.json`, your emulator
 settings to `emulators.json` in the same folder, and the rest (accent, pages,
 views and the open page) to `settings.json`.
 
+Each time it opens, the installed app looks for a newer release on GitHub
+and downloads it in the background. The new version starts the next time
+Addedami opens, or right away with Restart now under Updates in Settings,
+where Check for updates looks again.
+
 ## Development
 
 Requires Node.js 22 on Windows.
