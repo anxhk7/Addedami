@@ -27,6 +27,11 @@ const api = {
   /** Resolves once the setting is on disk. */
   setSetting: (key: string, value: string): Promise<void> =>
     ipcRenderer.invoke('settings:set', key, value),
+  /** Whether Windows opens Addedami at sign-in; null if it isn't installed. */
+  openAtSignIn: (): Promise<boolean | null> =>
+    ipcRenderer.invoke('startup:get'),
+  setOpenAtSignIn: (on: boolean): Promise<boolean | null> =>
+    ipcRenderer.invoke('startup:set', on),
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
   /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */
   addPrograms: (source: 'programs' | 'steam'): Promise<AddResult> =>
