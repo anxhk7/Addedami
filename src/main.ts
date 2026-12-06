@@ -22,8 +22,13 @@ import {
   coverLookup,
   coverUrls,
   dolphinConsole,
+  dsGameCode,
+  type GameTdbPlatform,
+  n3dsGameCode,
   readGameId,
   readHead,
+  sfoString,
+  wiiuGameId,
 } from './gametdb.ts';
 import {
   cleanName,
@@ -788,23 +793,58 @@ async function coverFile(entry: Entry): Promise<string | null> {
     const steam = await steamPath;
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
+  const game = await gameTdbGame(entry);
+  return game ? gameTdbCover(game) : null;
+}
+
+/**
+ * Where GameTDB files a game's art, as `platform/ID`, or null if the game
+ * isn't on GameTDB or its ID can't be read. The ID comes from the game file,
+ * or for Wii U and PS3 from the files Nintendo and Sony keep beside it.
+ */
+async function gameTdbGame(entry: Entry): Promise<string | null> {
+  const beside = (...parts: string[]) =>
+    path.join(path.dirname(entry.target), '..', ...parts);
+  let found: [GameTdbPlatform, string | null] | null = null;
   if (entry.emulator === 'dolphin') {
-    const gameId = await readGameId(entry.target);
-    return gameId ? gameTdbCover(gameId) : null;
+    found = ['wii', await readGameId(entry.target)];
+  } else if (entry.system === 'nds' || entry.system === 'n3ds') {
+    const head = (await readHead(entry.target)) ?? Buffer.alloc(0);
+    found =
+      entry.system === 'nds'
+        ? ['ds', dsGameCode(head)]
+        : ['3ds', n3dsGameCode(head)];
+  } else if (entry.system === 'wiiu' && /\.rpx$/i.test(entry.target)) {
+    // A game kept as folders: code/<game>.rpx beside meta/meta.xml.
+    const xml = await fs
+      .readFile(beside('meta', 'meta.xml'), 'utf8')
+      .catch(() => '');
+    found = ['wiiu', wiiuGameId(xml)];
+  } else if (entry.system === 'ps3') {
+    // USRDIR/EBOOT.BIN sits beside the game's PARAM.SFO.
+    const sfo = await fs
+      .readFile(beside('PARAM.SFO'))
+      .catch(() => Buffer.alloc(0));
+    const id = sfoString(sfo, 'TITLE_ID');
+    found = ['ps3', id && /^[A-Z]{4}\d{5}$/.test(id) ? id : null];
   }
-  return null;
+  return found?.[1] ? `${found[0]}/${found[1]}` : null;
 }
 
 const gameTdbCover = coverLookup(downloadGameTdbCover);
 
 /**
  * Downloads a game's cover from GameTDB once and keeps it in the covers
- * folder. The full case scan is preferred for its resolution; its front is
- * the right-hand part, about 0.7 of its height wide. Throws if GameTDB can't
- * be reached, so the cover is tried again later instead of settling for none.
+ * folder. A Wii or GameCube game's full case scan is preferred for its
+ * resolution; its front is the right-hand part, about 0.7 of its height
+ * wide. Throws if GameTDB can't be reached, so the cover is tried again
+ * later instead of settling for none.
  */
-async function downloadGameTdbCover(gameId: string): Promise<string | null> {
-  const file = path.join(app.getPath('userData'), 'covers', `${gameId}.jpg`);
+async function downloadGameTdbCover(game: string): Promise<string | null> {
+  const [platform, id] = game.split('/') as [GameTdbPlatform, string];
+  // Wii and GameCube covers came first and keep their plain names.
+  const name = platform === 'wii' ? id : `${platform}-${id}`;
+  const file = path.join(app.getPath('userData'), 'covers', `${name}.jpg`);
   if (
     await fs.stat(file).then(
       (s) => s.isFile(),
@@ -812,14 +852,15 @@ async function downloadGameTdbCover(gameId: string): Promise<string | null> {
     )
   )
     return file;
-  for (const { url, full } of coverUrls(gameId)) {
+  for (const { url, full } of coverUrls(platform, id)) {
     const response = await net
       .fetch(url, { signal: AbortSignal.timeout(20_000) })
       .catch(() => null);
     if (!response || response.status >= 500 || response.status === 429) {
-      throw new Error(`GameTDB unreachable for ${gameId}`);
+      throw new Error(`GameTDB unreachable for ${game}`);
     }
-    if (response.headers.get('content-type') !== 'image/png') continue;
+    const type = response.headers.get('content-type');
+    if (type !== 'image/png' && type !== 'image/jpeg') continue;
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length > 8 * 1024 * 1024) continue;
     let image = nativeImage.createFromBuffer(bytes);

@@ -93,19 +93,96 @@ const REGIONS: Record<string, string> = {
   U: 'AU',
 };
 
+/** GameTDB's platforms; GameCube games are filed under Wii. */
+export type GameTdbPlatform = 'wii' | 'ds' | '3ds' | 'wiiu' | 'ps3';
+
 /**
- * Where GameTDB may have this game's cover, best first: the full high-res
- * case scan (the front is cut out of it), then the small front cover. The
- * game's own region comes first, then US and EN art.
+ * Where GameTDB may have this game's cover, best first, in the game's own
+ * region first, then US and EN art. Wii art is a PNG: the full high-res case
+ * scan (the front is cut out of it), then the small front cover. The other
+ * platforms have a high-res front cover as JPEG, then a small one.
  */
-export function coverUrls(id: string): { url: string; full: boolean }[] {
-  const regions = [...new Set([REGIONS[id[3]] ?? 'EN', 'US', 'EN'])];
-  return [true, false].flatMap((full) =>
+export function coverUrls(
+  platform: GameTdbPlatform,
+  id: string,
+): { url: string; full: boolean }[] {
+  // PS3 IDs carry the region third (BLUS30001); Nintendo's fourth.
+  const letter = platform === 'ps3' ? PS3_REGIONS[id[2]] : REGIONS[id[3]];
+  const regions = [...new Set([letter ?? 'EN', 'US', 'EN'])];
+  const sizes =
+    platform === 'wii'
+      ? [
+          { folder: 'coverfullHQ', full: true },
+          { folder: 'cover', full: false },
+        ]
+      : [
+          { folder: 'coverHQ', full: false },
+          { folder: 'cover', full: false },
+        ];
+  const extension = platform === 'wii' ? 'png' : 'jpg';
+  return sizes.flatMap(({ folder, full }) =>
     regions.map((region) => ({
-      url: `https://art.gametdb.com/wii/${full ? 'coverfullHQ' : 'cover'}/${region}/${id}.png`,
+      url: `https://art.gametdb.com/${platform}/${folder}/${region}/${id}.${extension}`,
       full,
     })),
   );
+}
+
+const PS3_REGIONS: Record<string, string> = { U: 'US', E: 'EN', J: 'JA' };
+
+/** A DS game's code from its ROM header (AMCE), or null for homebrew. */
+export function dsGameCode(head: Buffer): string | null {
+  const code = text(head, 0x0c, 4);
+  return /^[A-Z0-9]{4}$/.test(code) ? code : null;
+}
+
+/**
+ * A 3DS game's code (AMKE) from its product code (CTR-P-AMKE), which sits in
+ * the header of its first partition: at the start of a .cxi, or where a .3ds
+ * or .cci says the partition starts. Null for homebrew and encrypted
+ * containers without one.
+ */
+export function n3dsGameCode(head: Buffer): string | null {
+  let ncch = 0;
+  if (text(head, 0x100, 4) === 'NCSD' && head.length >= 0x124) {
+    ncch = head.readUInt32LE(0x120) * 0x200;
+  }
+  if (text(head, ncch + 0x100, 4) !== 'NCCH') return null;
+  const product = text(head, ncch + 0x150, 16);
+  return /^[CK]TR-[A-Z]-([A-Z0-9]{4})/.exec(product)?.[1] ?? null;
+}
+
+/**
+ * A Wii U game's GameTDB ID (AMKE01) from its meta/meta.xml: the last four
+ * characters of the product code, then the last two of the company code.
+ */
+export function wiiuGameId(xml: string): string | null {
+  const field = (name: string) =>
+    new RegExp(`<${name}[^>]*>([^<]*)</${name}>`).exec(xml)?.[1].trim();
+  const product = /^WUP-[A-Z]-([A-Z0-9]{4})$/.exec(field('product_code') ?? '');
+  const company = /([A-Z0-9]{2})$/.exec(field('company_code') ?? '');
+  return product && company ? product[1] + company[1] : null;
+}
+
+/**
+ * A text value from a PlayStation PARAM.SFO, such as TITLE_ID, or null if
+ * it isn't there. Its index lists each key's offset into the key table and
+ * its value's offset and length in the data table.
+ */
+export function sfoString(sfo: Buffer, key: string): string | null {
+  if (sfo.length < 0x14 || text(sfo, 0, 4) !== '\0PSF') return null;
+  const keys = sfo.readUInt32LE(0x08);
+  const data = sfo.readUInt32LE(0x0c);
+  const count = sfo.readUInt32LE(0x10);
+  for (let i = 0; i < count; i++) {
+    const at = 0x14 + i * 16;
+    if (at + 16 > sfo.length) return null;
+    const name = keys + sfo.readUInt16LE(at);
+    if (text(sfo, name, key.length + 1) !== `${key}\0`) continue;
+    const value = data + sfo.readUInt32LE(at + 12);
+    return text(sfo, value, sfo.readUInt32LE(at + 4)).replace(/\0+$/, '');
+  }
+  return null;
 }
 
 /**
