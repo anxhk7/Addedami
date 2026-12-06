@@ -12,7 +12,13 @@ const config: ForgeConfig = {
   },
   rebuildConfig: {},
   makers: [
-    new MakerSquirrel({ setupIcon: 'src/assets/icons/Addedami-DD.ico' }),
+    new MakerSquirrel({
+      setupIcon: 'src/assets/icons/Addedami-DD.ico',
+      // Installed apps shows this. Squirrel downloads it when installing, so
+      // it must be a URL; without one it shows Electron's icon.
+      iconUrl:
+        'https://raw.githubusercontent.com/anxhk7/Addedami/main/src/assets/icons/Addedami-DD.ico',
+    }),
   ],
   plugins: [
     new VitePlugin({
