@@ -67,7 +67,8 @@ launch options, and its icon for you.
   library after asking; the program itself stays installed. A double-click or
   a held Enter starts it once. If a program, game file or emulator has moved,
   the error offers to locate it, then starts it again.
-- **Rearrange:** drag a tile to a new place, or press Alt+Left and Alt+Right.
+- **Rearrange:** drag a tile to a new place, or press Alt and an arrow key
+  (Up and Down move it a row).
   In cover flow, hold a small icon under the cases until it lifts, then drag
   it.
 - **Select several:** click Select, or Ctrl+click and Shift+click tiles, then
