@@ -76,7 +76,8 @@ launch options, and its icon for you.
   Esc stops selecting.
 - **Cover flow:** switch the Library to a row of cases on a shallow arch.
   Rest the mouse on a case to bring it to the center, or use the arrow keys,
-  the mouse wheel or a click. A strip of small icons under the cases shows
+  the mouse wheel or a click; on a touch screen, swipe the cases or tap one.
+  A strip of small icons under the cases shows
   the whole library: click one to jump to it, or drag the strip to scrub.
   A wider window shows more cases. The name, Play and ⋯ sit right under the
   center case: Enter, Play or a click on the center case launches; ⋯ renames,

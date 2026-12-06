@@ -127,6 +127,12 @@ export function CoverFlow(props: {
     return () => observer.disconnect();
   }, []);
   const hover = useRef<{ index: number; timer: number } | null>(null);
+  const swipe = useRef<{
+    x: number;
+    from: number;
+    down: boolean;
+    moved: boolean;
+  } | null>(null);
 
   function move(step: number) {
     setSelected((index) =>
@@ -165,12 +171,51 @@ export function CoverFlow(props: {
     move(steps);
   }
 
+  // A finger or pen swiped across the cases pulls the row along, a case per
+  // gap between cases, and lets go on the nearest. A tap still picks the case
+  // tapped, or starts the one in the middle.
+  function onStageDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'mouse') return;
+    swipe.current = {
+      x: event.clientX,
+      from: position,
+      down: true,
+      moved: false,
+    };
+  }
+
+  function onStageUp() {
+    if (!swipe.current) return;
+    // Kept until the click that follows, which a swipe swallows.
+    swipe.current.down = false;
+    if (swipe.current.moved) setScrub(null);
+  }
+
   // Resting the mouse on a case brings it to the center. Only pointer moves
   // count, so a case gliding under a still pointer doesn't keep the row going,
   // and the short dwell lets the pointer cross the row without changing it.
-  // Mouse only: a touch has no hover to read.
+  // A touch has no hover to read; it swipes instead.
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== 'mouse') return;
+    const pressed = swipe.current;
+    if (event.pointerType !== 'mouse') {
+      if (!pressed?.down) return;
+      const dx = event.clientX - pressed.x;
+      if (!pressed.moved && Math.abs(dx) < 8) return;
+      if (!pressed.moved) {
+        pressed.moved = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      const at = Math.max(
+        0,
+        Math.min(
+          library.length - 1,
+          pressed.from - dx / (layout.caseWidth * GAP),
+        ),
+      );
+      setScrub(at);
+      setSelected(Math.round(at));
+      return;
+    }
     const cover = (event.target as Element).closest<HTMLElement>('.cover');
     const index = cover ? Number(cover.dataset.index) : -1;
     if (hover.current?.index === index) return;
@@ -314,8 +359,15 @@ export function CoverFlow(props: {
         aria-label={`${props.label}. Left and right arrows choose, Enter starts the one in the middle.`}
         onKeyDown={onKey}
         onWheel={onWheel}
+        onPointerDown={onStageDown}
         onPointerMove={onPointerMove}
+        onPointerUp={onStageUp}
+        onPointerCancel={onStageUp}
         onPointerLeave={stopHover}
+        onClickCapture={(event) => {
+          if (swipe.current?.moved) event.stopPropagation();
+          swipe.current = null;
+        }}
         style={
           {
             '--w': `${layout.caseWidth}px`,
