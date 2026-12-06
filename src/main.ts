@@ -95,6 +95,7 @@ import {
   MAX_ICON_BYTES,
   pbpIcon,
   pbpParams,
+  ps1CardIcon,
   tgaImage,
 } from './gameicons.ts';
 import {
@@ -646,7 +647,8 @@ async function saveIconPng(entry: Entry): Promise<Buffer | null> {
 
 /**
  * The icon a game carries in its own files, as PNG, or null if it has none
- * Addedami reads: a DS banner, a PSP or PS3 ICON0.PNG, a Wii U iconTex.tga.
+ * Addedami reads: a DS banner, a PSP or PS3 ICON0.PNG, a Wii U iconTex.tga,
+ * or a PS1 game's save icon on DuckStation's memory cards.
  */
 async function gameIconPng(entry: Entry): Promise<Buffer | null> {
   const beside = (...parts: string[]) =>
@@ -673,12 +675,63 @@ async function gameIconPng(entry: Entry): Promise<Buffer | null> {
   } else if (entry.system === 'wiiu' && extension === '.rpx') {
     const tga = await small(beside('meta', 'iconTex.tga'));
     icon = tga && tgaImage(tga);
+  } else if (entry.emulator === 'duckstation') {
+    icon = await duckStationSaveIcon(entry.target);
   }
   if (!icon) return null;
   const image = Buffer.isBuffer(icon)
     ? nativeImage.createFromBuffer(icon)
     : nativeImage.createFromBitmap(icon.bgra, icon);
   return image.isEmpty() ? null : image.toPNG();
+}
+
+/**
+ * A PS1 game's save icon from any of DuckStation's memory cards: a card per
+ * game is named after its title in DuckStation's own list, so every card
+ * is searched for a save under the game's serial. Read fresh each time.
+ */
+async function duckStationSaveIcon(file: string): Promise<Icon | null> {
+  const [folder, serial] = await Promise.all([
+    duckStationCards(),
+    playStationGameSerial(file),
+  ]);
+  if (!folder || !serial) return null;
+  const cards = await fs.readdir(folder).catch(() => []);
+  for (const card of cards.filter((name) => /\.mcd$/i.test(name))) {
+    const icon = await readFrom(path.join(folder, card), (read) =>
+      ps1CardIcon(read, serial),
+    );
+    if (icon) return icon;
+  }
+  return null;
+}
+
+/**
+ * DuckStation's memory card folder, where DuckStation looks for its data:
+ * beside it when portable, else Documents if an old install made it there,
+ * else local app data.
+ */
+// shortcut: ignores a memory card folder moved in DuckStation's settings;
+// read [MemoryCards] Directory from its settings.ini if someone's is.
+async function duckStationCards(): Promise<string | null> {
+  const exists = (item: string) =>
+    fs.stat(item).then(
+      () => true,
+      () => false,
+    );
+  const exe = emulatorPaths.duckstation;
+  const beside = exe ? path.dirname(exe) : null;
+  const documents = path.join(app.getPath('documents'), 'DuckStation');
+  const local = process.env.LOCALAPPDATA;
+  const root =
+    beside &&
+    ((await exists(path.join(beside, 'portable.txt'))) ||
+      (await exists(path.join(beside, 'settings.ini'))))
+      ? beside
+      : (await exists(documents))
+        ? documents
+        : local && path.join(local, 'DuckStation');
+  return root ? path.join(root, 'memcards') : null;
 }
 
 /** Dolphin's user folder, looked for where Dolphin itself looks. */

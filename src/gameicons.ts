@@ -39,6 +39,59 @@ export async function dsIcon(read: Read): Promise<Icon | null> {
 }
 
 /**
+ * A PlayStation game's save icon from a memory card (.mcd), for the save
+ * whose name carries the game's serial (BASLUS-00594...). The card's first
+ * block lists its saves, 128 bytes each; a save's own first block holds its
+ * title, a 16-color BGR555 palette whose 0 is see-through, and a 16x16
+ * icon of 4-bit pixels. Drawn four times as large in square pixels, so it
+ * stays sharp when shown larger. Null if the card has no such save.
+ */
+export async function ps1CardIcon(
+  read: Read,
+  serial: string,
+): Promise<Icon | null> {
+  const bare = (text: string) => text.replace(/[^A-Z0-9]/g, '');
+  const directory = await read(0, 0x800);
+  if (directory.length < 0x800 || directory.toString('latin1', 0, 2) !== 'MC') {
+    return null;
+  }
+  for (let block = 1; block < 16; block++) {
+    // 0x51 marks the first block of a save; its name follows at 0x0A.
+    if (directory[block * 128] !== 0x51) continue;
+    const name = directory.toString(
+      'latin1',
+      block * 128 + 0x0a,
+      block * 128 + 0x1e,
+    );
+    if (bare(name.slice(2, 12)) !== bare(serial)) continue;
+    const save = await read(block * 0x2000, 0x100);
+    if (save.length < 0x100 || save.toString('latin1', 0, 2) !== 'SC') continue;
+    const size = 64;
+    const bgra = Buffer.alloc(size * size * 4);
+    let drawn = false;
+    for (let i = 0; i < 256; i++) {
+      const byte = save[0x80 + (i >> 1)];
+      const color = save.readUInt16LE(
+        0x60 + (i & 1 ? byte >> 4 : byte & 15) * 2,
+      );
+      if (!color) continue;
+      drawn = true;
+      for (let dy = 0; dy < 4; dy++) {
+        for (let dx = 0; dx < 4; dx++) {
+          const to = (((i >> 4) * 4 + dy) * size + (i % 16) * 4 + dx) * 4;
+          bgra[to] = scale((color >> 10) & 31);
+          bgra[to + 1] = scale((color >> 5) & 31);
+          bgra[to + 2] = scale(color & 31);
+          bgra[to + 3] = 255;
+        }
+      }
+    }
+    if (drawn) return { width: size, height: size, bgra };
+  }
+  return null;
+}
+
+/**
  * A part of a PSP package (EBOOT.PBP), PSP games and PlayStation games
  * converted for the PSP alike: 0 is PARAM.SFO, 1 is ICON0.PNG. Its header
  * lists where each part starts; a part runs to the start of the next.
