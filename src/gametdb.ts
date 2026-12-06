@@ -107,3 +107,25 @@ export function coverUrls(id: string): { url: string; full: boolean }[] {
     })),
   );
 }
+
+/**
+ * Looks each game's cover up once per run, however many ask at once. A
+ * lookup that fails (GameTDB unreachable) is forgotten, so the next view of
+ * the game tries again; one that found no cover is kept.
+ */
+export function coverLookup(
+  load: (gameId: string) => Promise<string | null>,
+): (gameId: string) => Promise<string | null> {
+  const covers = new Map<string, Promise<string | null>>();
+  return (gameId) => {
+    let cover = covers.get(gameId);
+    if (!cover) {
+      cover = load(gameId).catch(() => {
+        covers.delete(gameId);
+        return null;
+      });
+      covers.set(gameId, cover);
+    }
+    return cover;
+  };
+}
