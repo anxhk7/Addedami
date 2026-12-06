@@ -16,8 +16,8 @@
     "package": "electron-forge package",
     "make": "electron-forge make",
     "release": "electron-forge release",
-    "lint": "oxlint --deny-warnings && oxfmt --check --ignore-path=.gitignore --ignore-path=.git/info/exclude",
-    "lint:fix": "oxlint --fix && oxfmt --write --ignore-path=.gitignore --ignore-path=.git/info/exclude",
+    "lint": "oxlint --deny-warnings && oxfmt --check",
+    "lint:fix": "oxlint --fix && oxfmt --write",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/*.test.ts"
   },
