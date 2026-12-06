@@ -1079,23 +1079,27 @@ async function libretroUrls(
   }));
 }
 
+const DAT_DAYS = 90;
+
 /**
- * A console's DAT from libretro's database, downloaded once and kept in
- * the dats folder. Throws if it can't be fetched.
+ * A console's DAT from libretro's database, kept in the dats folder and
+ * fetched again once it's 90 days old, so games dumped since are found.
+ * An old one is still used while a new one can't be fetched. Throws if
+ * there's none.
  */
-// shortcut: a kept DAT is never refreshed, so games dumped after it was
-// fetched aren't found; refetch DATs older than a few months if that bites.
 async function loadDat(system: LibretroSystem): Promise<string> {
   const file = path.join(app.getPath('userData'), 'dats', `${system}.dat`);
-  const kept = await fs.readFile(file, 'utf8').catch(() => null);
-  if (kept) return kept;
+  const stat = await fs.stat(file).catch(() => null);
+  const kept = stat && (await fs.readFile(file, 'utf8').catch(() => null));
+  const age = stat ? (Date.now() - stat.mtimeMs) / 86_400_000 : Infinity;
+  if (kept && age < DAT_DAYS) return kept;
   const response = await net
     .fetch(datUrl(system), { signal: AbortSignal.timeout(60_000) })
     .catch(() => null);
-  if (!response?.ok) throw new Error(`No ${system} DAT`);
-  const text = await response.text();
-  if (text.length > 32 * 1024 * 1024 || !text.includes('game (')) {
-    throw new Error(`Not a ${system} DAT`);
+  const text = response?.ok ? await response.text().catch(() => null) : null;
+  if (!text || text.length > 32 * 1024 * 1024 || !text.includes('game (')) {
+    if (kept) return kept;
+    throw new Error(`No ${system} DAT`);
   }
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, text);
