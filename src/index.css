@@ -1019,7 +1019,7 @@ button.add-orb:active {
 .add-menu-item:hover,
 .add-menu-item:focus-visible {
   background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
-  outline: none;
+  outline-offset: -2px;
 }
 
 .select-toggle[aria-pressed='true'] {
@@ -1575,7 +1575,7 @@ button.add-orb:active {
 .add-emulator:focus-visible {
   border-color: oklch(from var(--accent) 0.6 min(c, 0.1) h);
   background-color: rgb(255 255 255 / 0.55);
-  outline: none;
+  outline-offset: -2px;
 }
 
 .add-emulator-orb {
@@ -1652,7 +1652,7 @@ button.add-orb:active {
 .console-tile:hover,
 .console-tile:focus-visible {
   background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
-  outline: none;
+  outline-offset: -2px;
 }
 
 .console-grid {
@@ -1765,7 +1765,7 @@ button.add-orb:active {
 .console-menu-item:enabled:hover,
 .console-menu-item:focus-visible {
   background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
-  outline: none;
+  outline-offset: -2px;
 }
 
 .console-menu-item:disabled {
@@ -1981,7 +1981,7 @@ button.add-orb:active {
 .icon-choice:hover,
 .icon-choice:focus-visible {
   background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
-  outline: none;
+  outline-offset: -2px;
 }
 
 /* Quiet arrows beside Remove: the order matters less than the name. */
@@ -2160,7 +2160,7 @@ button.add-orb:active {
 .page-choice:hover,
 .page-choice:focus-visible {
   background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
-  outline: none;
+  outline-offset: -2px;
 }
 
 .move-select {
