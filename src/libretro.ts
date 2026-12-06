@@ -19,6 +19,7 @@ export const LIBRETRO = {
     repo: 'Sony_-_PlayStation_Portable',
   },
   saturn: { dat: 'redump/Sega - Saturn', repo: 'Sega_-_Saturn' },
+  xbox: { dat: 'redump/Microsoft - Xbox', repo: 'Microsoft_-_Xbox' },
 } as const;
 
 export type LibretroSystem = keyof typeof LIBRETRO;
@@ -113,4 +114,16 @@ export function n64GameCode(head: Buffer): string | null {
 export function pspSerial(discId: string | null): string | null {
   const match = /^([A-Z]{4})(\d{5})$/.exec(discId ?? '');
   return match ? `${match[1]}-${match[2]}` : null;
+}
+
+/**
+ * An Xbox title ID's serial in the DAT's form: its maker's two letters,
+ * then its number (0x4D530004 is MS-004). Null if it has no maker letters.
+ */
+export function xboxSerial(titleId: number | null): string | null {
+  if (titleId === null) return null;
+  const maker = String.fromCharCode(titleId >>> 24, (titleId >>> 16) & 0xff);
+  return /^[A-Z]{2}$/.test(maker)
+    ? `${maker}-${String(titleId & 0xffff).padStart(3, '0')}`
+    : null;
 }

@@ -45,6 +45,16 @@ export async function discSystem(read: Read): Promise<SystemId | null> {
     }
   }
 
+  const program = await xboxProgram(read);
+  if (!program) return null;
+  return program.name === 'default.xex' ? 'xbox360' : 'xbox';
+}
+
+/**
+ * The program an Xbox or Xbox 360 disc starts, from the top folder of its
+ * file system: where it is and how big, or null if it isn't such a disc.
+ */
+async function xboxProgram(read: Read) {
   for (const base of XBOX_BASES) {
     const descriptor = await read(base + 32 * SECTOR, 28);
     if (descriptor.toString('latin1', 0, 20) !== 'MICROSOFT*XBOX*MEDIA') {
@@ -54,10 +64,61 @@ export async function discSystem(read: Read): Promise<SystemId | null> {
       base + descriptor.readUInt32LE(20) * SECTOR,
       Math.min(descriptor.readUInt32LE(24), 0x10000),
     );
-    const names = root.toString('latin1').toLowerCase();
-    if (names.includes('default.xex')) return 'xbox360';
-    if (names.includes('default.xbe')) return 'xbox';
+    // A folder is a tree of entries: the left and right entries' offsets in
+    // 4-byte words, the file's sector and size, its attributes, its name.
+    const seen = new Set<number>();
+    const todo = [0];
+    for (let at = todo.pop(); at !== undefined; at = todo.pop()) {
+      if (seen.has(at) || at + 14 > root.length) continue;
+      seen.add(at);
+      const name = root
+        .toString('latin1', at + 14, at + 14 + root[at + 13])
+        .toLowerCase();
+      if (name === 'default.xbe' || name === 'default.xex') {
+        return {
+          name,
+          start: base + root.readUInt32LE(at + 4) * SECTOR,
+          size: root.readUInt32LE(at + 8),
+        };
+      }
+      for (const next of [root.readUInt16LE(at), root.readUInt16LE(at + 2)]) {
+        if (next && next !== 0xffff) todo.push(next * 4);
+      }
+    }
     return null;
+  }
+  return null;
+}
+
+/**
+ * An Xbox or Xbox 360 game's title ID (0x4D530004), from the program its
+ * disc starts, or null. An Xbox program (XBE) keeps it in its certificate;
+ * an Xbox 360 one (XEX2) in its execution info header.
+ */
+export async function xboxTitleId(read: Read): Promise<number | null> {
+  const program = await xboxProgram(read);
+  if (!program) return null;
+  const head = await read(program.start, 0x11c);
+  const at = async (offset: number, bigEndian: boolean) => {
+    if (offset < 0 || offset + 4 > program.size) return null;
+    const id = await read(program.start + offset, 4);
+    if (id.length < 4) return null;
+    return bigEndian ? id.readUInt32BE() : id.readUInt32LE();
+  };
+  const magic = head.toString('latin1', 0, 4);
+  if (magic === 'XBEH' && head.length === 0x11c) {
+    // The certificate's address is where it lands in memory, from the base.
+    const certificate = head.readUInt32LE(0x118) - head.readUInt32LE(0x104);
+    return at(certificate + 8, false);
+  }
+  if (magic === 'XEX2' && head.length >= 0x18) {
+    const count = Math.min(head.readUInt32BE(0x14), 64);
+    const headers = await read(program.start + 0x18, count * 8);
+    for (let i = 0; i + 8 <= headers.length; i += 8) {
+      if (headers.readUInt32BE(i) === 0x40006) {
+        return at(headers.readUInt32BE(i + 4) + 0x0c, true);
+      }
+    }
   }
   return null;
 }

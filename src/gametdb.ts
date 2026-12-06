@@ -104,11 +104,13 @@ export type CoverPlatform =
   | 'wiiu'
   | 'ps3'
   | 'ps1'
-  | 'ps2';
+  | 'ps2'
+  | 'xbox360';
 
 /**
  * Where a game's cover may be, best first. PS1 and PS2 covers come from the
  * xlenore collections PCSX2 and DuckStation download from, by serial.
+ * Xbox 360 covers are Microsoft's own marketplace art, by title ID in hex.
  * GameTDB has the rest, in the game's own region first, then US and EN art.
  * Wii art is a PNG: the full high-res case scan (the front is cut out of
  * it), then the small front cover. The other platforms have a high-res
@@ -123,6 +125,14 @@ export function coverUrls(
     return [
       {
         url: `https://raw.githubusercontent.com/xlenore/${set}-covers/main/covers/default/${id}.jpg`,
+        full: false,
+      },
+    ];
+  }
+  if (platform === 'xbox360') {
+    return [
+      {
+        url: `https://download-ssl.xbox.com/content/images/66acd000-77fe-1000-9115-d802${id}/1033/boxartlg.jpg`,
         full: false,
       },
     ];
