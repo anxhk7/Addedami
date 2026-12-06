@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Read } from './discs.ts';
-import { dsIcon, pbpIcon, tgaImage } from './gameicons.ts';
+import { dsIcon, pbpIcon, pbpParams, tgaImage } from './gameicons.ts';
 
 const reader =
   (bytes: Buffer): Read =>
@@ -48,6 +48,11 @@ test('reads ICON0.PNG out of a PSP package', async () => {
   pbp.writeUInt32LE(0x2d, 0x10);
   pbp.write('icon!', 0x28, 'latin1');
   assert.equal((await pbpIcon(reader(pbp)))?.toString('latin1'), 'icon!');
+  pbp.writeUInt32LE(0x28, 0x08);
+  assert.equal(await pbpParams(reader(pbp)), null, 'empty PARAM.SFO');
+  pbp.writeUInt32LE(0x24, 0x08);
+  pbp.write('sfo!', 0x24, 'latin1');
+  assert.equal((await pbpParams(reader(pbp)))?.toString('latin1'), 'sfo!');
   pbp.writeUInt32LE(0x28, 0x10);
   assert.equal(await pbpIcon(reader(pbp)), null, 'no icon');
   assert.equal(await pbpIcon(reader(Buffer.alloc(0x40))), null, 'not a PBP');

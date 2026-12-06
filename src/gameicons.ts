@@ -1,7 +1,7 @@
 import type { Read } from './discs.ts';
 import type { Icon } from './saveicons.ts';
 
-/** Larger than any icon a game carries; a bigger one is a bad offset. */
+/** Larger than any icon or PARAM.SFO a game carries: past it, an offset is bad. */
 export const MAX_ICON_BYTES = 1024 * 1024;
 
 const scale = (five: number) => (five << 3) | (five >> 2);
@@ -39,20 +39,23 @@ export async function dsIcon(read: Read): Promise<Icon | null> {
 }
 
 /**
- * The ICON0.PNG in a PSP package (EBOOT.PBP), PSP games and PlayStation
- * games converted for the PSP alike. Its header lists where each part
- * starts; the icon runs to the start of the next.
+ * A part of a PSP package (EBOOT.PBP), PSP games and PlayStation games
+ * converted for the PSP alike: 0 is PARAM.SFO, 1 is ICON0.PNG. Its header
+ * lists where each part starts; a part runs to the start of the next.
  */
-export async function pbpIcon(read: Read): Promise<Buffer | null> {
+async function pbpPart(read: Read, part: number): Promise<Buffer | null> {
   const head = await read(0, 0x28);
   if (head.length < 0x28 || head.toString('latin1', 0, 4) !== '\0PBP') {
     return null;
   }
-  const start = head.readUInt32LE(0x0c);
-  const length = head.readUInt32LE(0x10) - start;
+  const start = head.readUInt32LE(0x08 + part * 4);
+  const length = head.readUInt32LE(0x0c + part * 4) - start;
   if (length <= 0 || length > MAX_ICON_BYTES) return null;
   return read(start, length);
 }
+
+export const pbpParams = (read: Read) => pbpPart(read, 0);
+export const pbpIcon = (read: Read) => pbpPart(read, 1);
 
 /**
  * An uncompressed true-color TGA, such as a Wii U game's meta/iconTex.tga.

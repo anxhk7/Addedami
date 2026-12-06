@@ -29,12 +29,7 @@ export async function discSystem(read: Read): Promise<SystemId | null> {
       : 'psp';
   }
 
-  // A raw image keeps each sector's header: 16 bytes, 24 in mode 2.
-  const raw = head.subarray(0, 12).equals(SYNC);
-  const skip = raw ? (head[15] === 2 ? 24 : 16) : 0;
-  const sector = (n: number, length = SECTOR) =>
-    read(raw ? n * 2352 + skip : n * SECTOR, length);
-
+  const sector = await sectorsOf(read);
   const boot = (await sector(0, 16)).toString('latin1');
   if (boot.startsWith('SEGA SEGASATURN')) return 'saturn';
   if (boot.startsWith('SEGA SEGAKATANA')) return 'dreamcast';
@@ -68,6 +63,37 @@ export async function discSystem(read: Read): Promise<SystemId | null> {
 }
 
 type Sector = (n: number, length?: number) => Promise<Buffer>;
+
+/** Reads a disc image's logical sectors, whether it's plain or raw. */
+async function sectorsOf(read: Read): Promise<Sector> {
+  const head = await read(0, 16);
+  // A raw image keeps each sector's header: 16 bytes, 24 in mode 2.
+  const raw = head.length === 16 && head.subarray(0, 12).equals(SYNC);
+  const skip = raw ? (head[15] === 2 ? 24 : 16) : 0;
+  return (n, length = SECTOR) =>
+    read(raw ? n * 2352 + skip : n * SECTOR, length);
+}
+
+/**
+ * A PlayStation or PlayStation 2 game's serial (SLUS-00594), from the
+ * program its disc's SYSTEM.CNF boots, or null.
+ */
+export async function playStationSerial(read: Read): Promise<string | null> {
+  const sector = await sectorsOf(read);
+  const volume = await sector(16);
+  if (volume.toString('latin1', 1, 6) !== 'CD001') return null;
+  const config = await readRootFile(sector, volume, 'SYSTEM.CNF');
+  return config && bootSerial(config);
+}
+
+/** The serial in a SYSTEM.CNF boot line: cdrom0:\SLUS_203.12;1 is SLUS-20312. */
+export function bootSerial(config: string): string | null {
+  const match =
+    /^\s*BOOT2?\s*=\s*cdrom0?:\\?(?:[^;\r\n]*[\\/])?([A-Z]{4})[_-](\d{3})\.?(\d{2})/im.exec(
+      config,
+    );
+  return match ? `${match[1].toUpperCase()}-${match[2]}${match[3]}` : null;
+}
 /** Where a file or folder's data starts, in sectors, and its size. */
 type Extent = { start: number; size: number };
 
