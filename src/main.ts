@@ -103,9 +103,11 @@ import {
   gbaGameCode,
   isCartridge,
   isLibretroSystem,
+  isNameKey,
   type LibretroSystem,
   linkedThumbnail,
   n64GameCode,
+  nameKey,
   namesToTry,
   pspSerial,
   romCrc,
@@ -875,7 +877,15 @@ async function coverFile(entry: Entry): Promise<string | null> {
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
   const game = await coverGame(entry);
-  return game ? downloadedCover(game) : null;
+  const cover = game && (await downloadedCover(game));
+  if (cover) return cover;
+  // A game whose ID can't be read (a CHD, say), or found nothing, may be
+  // named after its game.
+  const named =
+    entry.system && isLibretroSystem(entry.system)
+      ? nameKey(path.parse(entry.target).name)
+      : null;
+  return named ? downloadedCover(`${entry.system}/${named}`) : null;
 }
 
 /**
@@ -1010,7 +1020,9 @@ async function* coverUrlsFor(
   platform: CoverPlatform | LibretroSystem,
   id: string,
 ) {
-  if (isCoverPlatform(platform)) yield* coverUrls(platform, id);
+  if (isCoverPlatform(platform) && !isNameKey(id)) {
+    yield* coverUrls(platform, id);
+  }
   if (isLibretroSystem(platform)) yield* await libretroUrls(platform, id);
 }
 
@@ -1046,7 +1058,7 @@ async function fetchImage(
 /** Each console's DAT, as serials and the games carrying them, once a run. */
 const datIndexes = new Map<LibretroSystem, Promise<Map<string, string[]>>>();
 
-/** Where libretro may have a game's box art, by its serial. */
+/** Where libretro may have a game's box art, by its serial or name key. */
 async function libretroUrls(
   system: LibretroSystem,
   serial: string,
@@ -1059,9 +1071,8 @@ async function libretroUrls(
     datIndexes.set(system, index);
   }
   const games = await index;
-  const names = serialForms(system, serial).flatMap(
-    (form) => games.get(form) ?? [],
-  );
+  const keys = isNameKey(serial) ? [serial] : serialForms(system, serial);
+  const names = keys.flatMap((key) => games.get(key) ?? []);
   return namesToTry(names).map((name) => ({
     url: thumbnailUrl(system, name),
     full: false,

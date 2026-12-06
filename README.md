@@ -83,13 +83,14 @@ launch options, and its icon for you.
   GameCube, Wii, DS, 3DS and PS3 games get theirs from GameTDB, downloaded
   once and kept, and so do Wii U games kept as folders. PS1 and PS2 games
   get theirs by serial from the cover collections PCSX2 and DuckStation
-  use, or from libretro's when those lack it (not from CHD or other
-  compressed images). GBA, N64, PSP, Saturn,
-  Dreamcast (`.gdi`) and Xbox games get theirs from libretro's thumbnails,
-  found through libretro's game database, which is downloaded once per
-  console; so do NES, SNES, Game Boy, Game Boy Color, Genesis, Atari and
-  Jaguar games, found by their ROM's checksum (not `.smd` Genesis dumps,
-  which are stored scrambled). Xbox 360
+  use, or from libretro's when those lack it. GBA, N64, PSP, Saturn,
+  Dreamcast and Xbox games get theirs from libretro's thumbnails, found
+  through libretro's game database, which is downloaded once per console;
+  so do NES, SNES, Game Boy, Game Boy Color, Genesis, Atari and Jaguar
+  games, found by their ROM's checksum. When a game's ID can't be read (a
+  CHD or other compressed image, a Dreamcast `.cdi`) or finds nothing, its
+  file name is looked up instead, so name files after their game:
+  `Crash Bandicoot (USA).chd` or just `Crash Bandicoot.chd`. Xbox 360
   games get the box art Microsoft's marketplace shows. An emulator game's
   case takes the shape of its box.
   A program's case shows its icon at full size (the 256px one most programs

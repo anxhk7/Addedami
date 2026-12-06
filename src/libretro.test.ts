@@ -6,6 +6,8 @@ import {
   gbaGameCode,
   linkedThumbnail,
   n64GameCode,
+  isNameKey,
+  nameKey,
   namesToTry,
   pspSerial,
   romCrc,
@@ -50,7 +52,8 @@ test('indexes a DAT by serial, keeping every game with it', () => {
     'Pokemon - Emerald Version (Europe) (Rev 1)',
     'Pokemon - Emerald Version (USA, Europe)',
   ]);
-  assert.equal(index.size, 2);
+  const ids = [...index.keys()].filter((key) => !isNameKey(key));
+  assert.equal(ids.length, 2);
 });
 
 test('a serial with a variant is also filed under the disc serial', () => {
@@ -75,7 +78,8 @@ test('indexes a cartridge DAT by every ROM checksum', () => {
   const index = datIndex('nes', dat);
   assert.deepEqual(index.get('3337EC46'), ['Super Mario Bros. (World)']);
   assert.deepEqual(index.get('D445F698'), ['Super Mario Bros. (World)']);
-  assert.equal(index.size, 2);
+  const ids = [...index.keys()].filter((key) => !isNameKey(key));
+  assert.equal(ids.length, 2);
 });
 
 test('checks a ROM as the DAT does, without a SNES copier header', () => {
@@ -180,4 +184,30 @@ test('an Xbox title ID is filed under its maker and number', () => {
   assert.equal(xboxSerial(0x4d531000), 'MS-4096');
   assert.equal(xboxSerial(0), null);
   assert.equal(xboxSerial(null), null);
+});
+
+test('files games by the names a file might carry', () => {
+  const dat = `game (
+\tname "Legend of Zelda, The - A Link to the Past (USA)"
+\trom ( name "z.sfc" crc 777ACA45 )
+)
+game (
+\tname "Pokemon - Edicion Esmeralda (Spain)"
+\tserial "BPES"
+)
+`;
+  const zelda = 'Legend of Zelda, The - A Link to the Past (USA)';
+  const snes = datIndex('snes', dat);
+  for (const file of [
+    zelda,
+    'The Legend of Zelda - A Link to the Past',
+    'legend_of_zelda_the_a_link_to_the_past',
+  ]) {
+    assert.deepEqual(snes.get(nameKey(file) ?? ''), [zelda], file);
+  }
+  const gba = datIndex('gba', dat);
+  assert.deepEqual(gba.get(nameKey('Pokémon - Edición Esmeralda') ?? ''), [
+    'Pokemon - Edicion Esmeralda (Spain)',
+  ]);
+  assert.equal(nameKey('(!)'), null);
 });
