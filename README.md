@@ -78,7 +78,9 @@ launch options, and its icon for you.
   center case: Enter, Play or a click on the center case launches; ⋯ renames,
   shows or removes it. Steam games show the cover art Steam already keeps on
   your PC, or the one you set with Set Custom Artwork in Steam;
-  GameCube and Wii games get theirs from GameTDB, downloaded once and kept.
+  GameCube, Wii, DS, 3DS and PS3 games get theirs from GameTDB, downloaded
+  once and kept, and so do Wii U games kept as folders; DS and 3DS cases
+  take the shape of their box.
   A program's case shows its icon at full size (the 256px one most programs
   carry), in a case colored from the icon.
   Change cover in any ⋯ menu sets your own image (PNG, JPEG or BMP) as the

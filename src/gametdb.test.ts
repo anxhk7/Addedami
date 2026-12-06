@@ -4,8 +4,12 @@ import {
   coverLookup,
   coverUrls,
   dolphinConsole,
+  dsGameCode,
   gameIdFromHead,
   HEAD_SIZE,
+  n3dsGameCode,
+  sfoString,
+  wiiuGameId,
 } from './gametdb.ts';
 
 function head(writes: [number, string | number][]) {
@@ -136,7 +140,7 @@ test('tells GameCube from Wii in every Dolphin format it can', () => {
 });
 
 test('cover URLs try the high-res scan first, in the game region first', () => {
-  const urls = coverUrls('GALP01');
+  const urls = coverUrls('wii', 'GALP01');
   assert.deepEqual(urls[0], {
     url: 'https://art.gametdb.com/wii/coverfullHQ/EN/GALP01.png',
     full: true,
@@ -145,7 +149,7 @@ test('cover URLs try the high-res scan first, in the game region first', () => {
     urls.map((u) => u.url.split('/').slice(4, 6).join('/')),
     ['coverfullHQ/EN', 'coverfullHQ/US', 'cover/EN', 'cover/US'],
   );
-  assert.equal(coverUrls('RMCJ01')[0].url.split('/')[5], 'JA');
+  assert.equal(coverUrls('wii', 'RMCJ01')[0].url.split('/')[5], 'JA');
 });
 
 test('a cover lookup is kept unless it failed', async () => {
@@ -164,4 +168,85 @@ test('a cover lookup is kept unless it failed', async () => {
   assert.equal(await cover('RMCJ01'), null);
   assert.equal(await cover('RMCJ01'), null);
   assert.deepEqual(calls, ['GALP01', 'GALP01', 'RMCJ01']);
+});
+
+test('other platforms try the high-res front cover, as JPEG', () => {
+  assert.equal(
+    coverUrls('ds', 'AMCP')[0].url,
+    'https://art.gametdb.com/ds/coverHQ/EN/AMCP.jpg',
+  );
+  assert.deepEqual(
+    coverUrls('ps3', 'BLJM60001').map((u) => u.url.split('/').slice(4, 6)),
+    [
+      ['coverHQ', 'JA'],
+      ['coverHQ', 'US'],
+      ['coverHQ', 'EN'],
+      ['cover', 'JA'],
+      ['cover', 'US'],
+      ['cover', 'EN'],
+    ],
+  );
+  assert.equal(coverUrls('wiiu', 'AMKE01')[0].full, false);
+});
+
+test('reads a DS game code, not homebrew placeholders', () => {
+  assert.equal(dsGameCode(head([[0x0c, 'AMCE']])), 'AMCE');
+  assert.equal(dsGameCode(head([[0x0c, '####']])), null);
+  assert.equal(dsGameCode(Buffer.alloc(0)), null);
+});
+
+test('reads a 3DS game code from a .cxi or from inside a .3ds', () => {
+  const cxi = head([
+    [0x100, 'NCCH'],
+    [0x150, 'CTR-P-AMKE'],
+  ]);
+  assert.equal(n3dsGameCode(cxi), 'AMKE');
+  const cart = head([
+    [0x100, 'NCSD'],
+    [0x4100, 'NCCH'],
+    [0x4150, 'KTR-P-CB8E'],
+  ]);
+  cart.writeUInt32LE(0x20, 0x120);
+  assert.equal(n3dsGameCode(cart), 'CB8E');
+  cart.writeUInt32LE(0x40, 0x120);
+  assert.equal(n3dsGameCode(cart), null, 'no partition header there');
+  assert.equal(n3dsGameCode(head([[0x100, 'NCCH']])), null, 'homebrew');
+});
+
+test('builds a Wii U game ID from meta.xml', () => {
+  const meta = (product: string, company: string) =>
+    `<?xml version="1.0"?><menu>
+  <product_code type="string" length="32">${product}</product_code>
+  <company_code type="string" length="8">${company}</company_code>
+</menu>`;
+  assert.equal(wiiuGameId(meta('WUP-P-AMKE', '0001')), 'AMKE01');
+  assert.equal(wiiuGameId(meta('WUP-P-ARPE', '008P')), 'ARPE8P');
+  assert.equal(wiiuGameId(meta('', '0001')), null);
+  assert.equal(wiiuGameId(''), null);
+});
+
+test('reads a text value from a PARAM.SFO', () => {
+  // Two entries: APP_VER, then TITLE_ID.
+  const sfo = Buffer.alloc(0x60);
+  sfo.write('\0PSF', 0, 'latin1');
+  sfo.writeUInt32LE(0x101, 4);
+  sfo.writeUInt32LE(0x34, 0x08);
+  sfo.writeUInt32LE(0x48, 0x0c);
+  sfo.writeUInt32LE(2, 0x10);
+  const entry = (at: number, key: number, length: number, data: number) => {
+    sfo.writeUInt16LE(key, at);
+    sfo.writeUInt16LE(0x0204, at + 2);
+    sfo.writeUInt32LE(length, at + 4);
+    sfo.writeUInt32LE(length + 2, at + 8);
+    sfo.writeUInt32LE(data, at + 12);
+  };
+  entry(0x14, 0, 6, 0);
+  entry(0x24, 8, 10, 8);
+  sfo.write('APP_VER\0TITLE_ID\0', 0x34, 'latin1');
+  sfo.write('01.00\0', 0x48, 'latin1');
+  sfo.write('BLUS30001\0', 0x50, 'latin1');
+  assert.equal(sfoString(sfo, 'TITLE_ID'), 'BLUS30001');
+  assert.equal(sfoString(sfo, 'APP_VER'), '01.00');
+  assert.equal(sfoString(sfo, 'TITLE'), null);
+  assert.equal(sfoString(Buffer.alloc(8), 'TITLE_ID'), null);
 });
