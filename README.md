@@ -17,7 +17,9 @@ launch options, and its icon for you.
   added later; Addedami reads each disc to tell GameCube from Wii. Its tab
   shows the console's logo, with the page's name beside it if you rename
   it. Anything
-  else added while a page is open goes on that page; move
+  else added while a page is open goes on that page, except on a console
+  page: there, other games and programs go where Settings sends them, and
+  move to their own console's page once it's made. Move
   one with its ⋯ menu, or several with Select. Each page keeps its own grid
   or cover flow view, and the game it had selected and where it was
   scrolled while you're on another page. Addedami opens on the last page
