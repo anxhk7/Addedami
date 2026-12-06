@@ -122,8 +122,18 @@ import {
 import { mainColor } from './color.ts';
 import { largestIcon } from './peicon.ts';
 
+// Squirrel keeps each version in its own folder and starts the newest
+// through Update.exe, so that's what Windows runs at sign-in.
+const loginItem = {
+  path: path.resolve(path.dirname(process.execPath), '..', 'Update.exe'),
+  args: ['--processStart', `"${path.basename(process.execPath)}"`],
+};
+
 // Squirrel runs the app with install/uninstall flags to manage shortcuts.
 if (started) {
+  if (process.argv.includes('--squirrel-uninstall')) {
+    app.setLoginItemSettings({ ...loginItem, openAtLogin: false });
+  }
   app.quit();
 }
 
@@ -1234,6 +1244,18 @@ function registerIpc() {
     if (!changed) return;
     settings = changed;
     return saveSettings();
+  });
+  // Null when not installed, as in development: there's no Update.exe.
+  // Windows' own Startup apps switch counts, so read whether it will run.
+  ipcMain.handle('startup:get', async () =>
+    (await isFile(loginItem.path))
+      ? app.getLoginItemSettings(loginItem).executableWillLaunchAtLogin
+      : null,
+  );
+  ipcMain.handle('startup:set', async (_event, on: unknown) => {
+    if (typeof on !== 'boolean' || !(await isFile(loginItem.path))) return null;
+    app.setLoginItemSettings({ ...loginItem, openAtLogin: on, enabled: on });
+    return app.getLoginItemSettings(loginItem).executableWillLaunchAtLogin;
   });
   ipcMain.handle('library:list', () => library);
   // Steam games come as the .url shortcuts Steam puts on the desktop.

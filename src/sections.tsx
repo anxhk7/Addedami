@@ -704,6 +704,7 @@ export function SettingsSection(props: {
             emulators={props.emulators}
             onChange={props.onPages}
           />
+          <StartupSetting />
         </div>
         <div className="settings-column">
           <fieldset className="setting">
@@ -758,6 +759,35 @@ export function SettingsSection(props: {
         </div>
       </div>
     </>
+  );
+}
+
+function StartupSetting() {
+  // Undefined until main answers; null when the app isn't installed.
+  const [on, setOn] = useState<boolean | null>();
+  useEffect(() => {
+    window.addedami.openAtSignIn().then(setOn);
+  }, []);
+  return (
+    <fieldset className="setting">
+      <legend>Startup</legend>
+      <label className="switch">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={on === true}
+          disabled={on == null}
+          onChange={(event) =>
+            window.addedami.setOpenAtSignIn(event.target.checked).then(setOn)
+          }
+        />
+        <span className="switch-track" aria-hidden="true" />
+        Open Addedami when you sign in to Windows
+      </label>
+      {on === null && (
+        <p className="hint">Only the installed app can open at sign-in.</p>
+      )}
+    </fieldset>
   );
 }
 

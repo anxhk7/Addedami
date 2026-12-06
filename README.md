@@ -105,6 +105,8 @@ launch options, and its icon for you.
   cover, for games and programs alike; Addedami keeps a copy, so the original
   can move. Use the original goes back.
 - Pick an accent color in Settings; the whole interface re-tints to match.
+- Settings can have Windows open Addedami when you sign in. It's off until
+  you turn it on, and uninstalling turns it off.
 
 Your library is saved to `%APPDATA%\Addedami\library.json`, your emulator
 settings to `emulators.json` in the same folder, and the rest (accent, pages,
