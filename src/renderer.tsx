@@ -569,6 +569,16 @@ function Aurora() {
   );
 }
 
+// Each repeat of a held Enter clicks the focused button again; only the
+// press should, so a held Enter starts a program once.
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+  },
+  true,
+);
+
 // Settings come first so the first render already has them. If they can't
 // be loaded, the app still opens with the defaults.
 loadSettings().finally(() =>
