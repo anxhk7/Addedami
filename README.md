@@ -37,8 +37,8 @@ launch options, and its icon for you.
   saved in Dolphin shows its own save icon, read from Dolphin's save data;
   until then it shows Dolphin's icon. A PS1 game saved on one of
   DuckStation's memory cards shows its save icon the same way. DS, PSP and
-  PS3 games, and Wii U games kept as folders, show the icon they carry;
-  other games show their emulator's icon.
+  PS3 games, 3DS games dumped decrypted, and Wii U games kept as folders,
+  show the icon they carry; other games show their emulator's icon.
   - GameCube and Wii: Dolphin
   - NES: FCEUX, Nestopia UE, puNES, Mesen
   - Super Nintendo: Snes9x, bsnes, Mesen

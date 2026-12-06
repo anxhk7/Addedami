@@ -39,6 +39,64 @@ export async function dsIcon(read: Read): Promise<Icon | null> {
 }
 
 /**
+ * A 3DS game's 48x48 icon from its SMDH: the "icon" file in the ExeFS of
+ * its first partition (NCCH), which sits at the start of a .cxi or where a
+ * .3ds or .cci says; a .3dsx gives its SMDH's offset in its own header.
+ * Pixels are RGB565 in 8x8 tiles, six across, each tile in Z-order. Null
+ * for an encrypted dump, whose ExeFS can't be read.
+ */
+export async function n3dsIcon(read: Read): Promise<Icon | null> {
+  const head = await read(0, 0x200);
+  let at: number | null = null;
+  if (head.toString('latin1', 0, 4) === '3DSX') {
+    // Only a header longer than the basic 0x20 bytes has the SMDH's offset.
+    if (head.length >= 0x24 && head.readUInt16LE(4) > 0x20) {
+      at = head.readUInt32LE(0x20);
+    }
+  } else {
+    let ncch = 0;
+    if (
+      head.toString('latin1', 0x100, 0x104) === 'NCSD' &&
+      head.length >= 0x124
+    ) {
+      ncch = head.readUInt32LE(0x120) * 0x200;
+    }
+    const header = await read(ncch, 0x200);
+    if (header.toString('latin1', 0x100, 0x104) !== 'NCCH') return null;
+    const exefs = ncch + header.readUInt32LE(0x1a0) * 0x200;
+    // Ten file entries: an 8-byte name, then the offset past this header.
+    const files = await read(exefs, 0xa0);
+    for (let i = 0; i + 16 <= files.length; i += 16) {
+      if (files.toString('latin1', i, i + 8) === 'icon\0\0\0\0') {
+        at = exefs + 0x200 + files.readUInt32LE(i + 8);
+      }
+    }
+  }
+  if (at === null) return null;
+  const smdh = await read(at, 0x36c0);
+  if (smdh.length < 0x36c0 || smdh.toString('latin1', 0, 4) !== 'SMDH') {
+    return null;
+  }
+  const bgra = Buffer.alloc(48 * 48 * 4);
+  for (let i = 0; i < 48 * 48; i++) {
+    const tile = i >> 6;
+    const z = i & 63;
+    const x = (tile % 6) * 8 + ((z & 1) | ((z >> 1) & 2) | ((z >> 2) & 4));
+    const y =
+      Math.floor(tile / 6) * 8 +
+      (((z >> 1) & 1) | ((z >> 2) & 2) | ((z >> 3) & 4));
+    const color = smdh.readUInt16LE(0x24c0 + i * 2);
+    const green = (color >> 5) & 63;
+    const to = (y * 48 + x) * 4;
+    bgra[to] = scale(color & 31);
+    bgra[to + 1] = (green << 2) | (green >> 4);
+    bgra[to + 2] = scale(color >> 11);
+    bgra[to + 3] = 255;
+  }
+  return { width: 48, height: 48, bgra };
+}
+
+/**
  * A PlayStation game's save icon from a memory card (.mcd), for the save
  * whose name carries the game's serial (BASLUS-00594...). The card's first
  * block lists its saves, 128 bytes each; a save's own first block holds its
