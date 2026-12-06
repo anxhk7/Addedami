@@ -19,8 +19,16 @@ import {
 import { CheckIcon, EntryIcon, PlayIcon } from './icons.tsx';
 import type { Launching } from './sections.tsx';
 
-/** Handhelds whose boxes aren't 2:3: their cases take their art's shape. */
-const BOXED = new Set<string>(['nds', 'n3ds', 'gb', 'gbc', 'gba']);
+/** Consoles whose boxes aren't 2:3: their cases take their art's shape. */
+const BOXED = new Set<string>([
+  'nds',
+  'n3ds',
+  'gb',
+  'gbc',
+  'gba',
+  'ps3',
+  'wiiu',
+]);
 
 /** How long the pointer rests on a case before it slides to the center. */
 const DWELL = 120;
@@ -81,7 +89,7 @@ export function CoverFlow(props: {
   const { library } = props;
   const [selected, setSelected] = useState(0);
   const [renaming, setRenaming] = useState(false);
-  // Cases of handheld games take the shape of their box art once it loads.
+  // Cases of games in other boxes take the shape of their art once it loads.
   const [shapes, setShapes] = useState<Record<string, number>>({});
   // While the icon strip is dragged the row follows it between slots too, so
   // scrubbing glides instead of stepping; letting go settles on a case.
