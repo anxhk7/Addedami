@@ -52,10 +52,22 @@ test('indexes a DAT by serial, keeping every game with it', () => {
   assert.equal(index.size, 2);
 });
 
-test('a Saturn MK- serial is also tried without it', () => {
-  assert.deepEqual(serialForms('saturn', 'MK-81307'), ['MK-81307', '81307']);
-  assert.deepEqual(serialForms('saturn', 'T-4305G'), ['T-4305G']);
-  assert.deepEqual(serialForms('psp', 'MK-12345'), ['MK-12345']);
+test('serials are matched bare, Sega MK- ones also without it', () => {
+  assert.deepEqual(serialForms('saturn', 'MK-81307'), ['MK81307', '81307']);
+  assert.deepEqual(serialForms('saturn', 'T-4305G'), ['T4305G']);
+  assert.deepEqual(serialForms('psp', 'MK-12345'), ['MK12345']);
+  assert.deepEqual(serialForms('dreamcast', 'MK-5100053'), [
+    'MK5100053',
+    '5100053',
+  ]);
+  const dat = `game (
+\tname "Sonic Adventure (Europe)"
+\tserial "MK-51000-53"
+)
+`;
+  assert.deepEqual(serialIndex(dat).get('MK5100053'), [
+    'Sonic Adventure (Europe)',
+  ]);
 });
 
 test('tries USA releases first, then World, then Europe', () => {
@@ -73,6 +85,14 @@ test('tries USA releases first, then World, then Europe', () => {
       'Halo (Japan)',
     ],
   );
+  assert.deepEqual(namesToTry(['Crazy Taxi (USA) (En,Ja)']), [
+    'Crazy Taxi (USA) (En,Ja)',
+    'Crazy Taxi (USA)',
+  ]);
+  assert.deepEqual(namesToTry(['Shenmue (Europe) (Disc 1) (En,Pt-BR)']), [
+    'Shenmue (Europe) (Disc 1) (En,Pt-BR)',
+    'Shenmue (Europe) (Disc 1)',
+  ]);
 });
 
 test('names thumbnails the way libretro does', () => {

@@ -4,10 +4,11 @@ import {
   bootSerial,
   cueDataFile,
   discSystem,
+  gdiDataFile,
   isoFile,
   playStationSerial,
   type Read,
-  saturnSerial,
+  segaSerial,
   xboxTitleId,
 } from './discs.ts';
 
@@ -249,8 +250,40 @@ test('reads a Saturn product number from the boot sector', async () => {
       [0, 'SEGA SEGASATURN SEGA ENTERPRISES'],
       [0x20, serial.padEnd(10)],
     ]);
-  assert.equal(await saturnSerial(boot('MK-81088')), 'MK-81088');
-  assert.equal(await saturnSerial(boot('mk 81088')), null, 'not a serial');
-  assert.equal(await saturnSerial(boot('')), null);
-  assert.equal(await saturnSerial(disc(64 * 1024, [[0x20, 'MK-81088']])), null);
+  assert.equal(await segaSerial(boot('MK-81088')), 'MK-81088');
+  assert.equal(await segaSerial(boot('mk 81088')), null, 'not a serial');
+  assert.equal(await segaSerial(boot('')), null);
+  assert.equal(await segaSerial(disc(64 * 1024, [[0x20, 'MK-81088']])), null);
+});
+
+test('reads a Dreamcast product number from a plain or raw track', async () => {
+  const ip = 'SEGA SEGAKATANA SEGA ENTERPRISES5A68 GD-ROM1/1  JUE     ';
+  const plain = disc(64 * 1024, [
+    [0, ip],
+    [0x40, 'MK-5100053'],
+  ]);
+  assert.equal(await segaSerial(plain), 'MK-5100053');
+  // A raw mode 1 sector: its data follows a 16-byte header.
+  const raw = disc(64 * 1024, [
+    [0, Buffer.from('00ffffffffffffffffffff00000000', 'hex')],
+    [15, Buffer.from([1])],
+    [16, ip],
+    [16 + 0x40, 'T-8101N   '],
+  ]);
+  assert.equal(await segaSerial(raw), 'T-8101N');
+});
+
+test('a .gdi names its track 3 file, never a path elsewhere', () => {
+  const gdi = [
+    '3',
+    '1 0 4 2352 track01.bin 0',
+    '2 756 0 2352 track02.raw 0',
+    '3 45000 4 2352 "Crazy Taxi (Track 3).bin" 0',
+  ].join('\r\n');
+  assert.equal(gdiDataFile(gdi), 'Crazy Taxi (Track 3).bin');
+  assert.equal(
+    gdiDataFile('3\n3 45000 4 2048 ../x/track03.iso 0'),
+    'track03.iso',
+  );
+  assert.equal(gdiDataFile('2\n1 0 4 2352 track01.bin 0'), null);
 });

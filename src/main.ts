@@ -82,10 +82,11 @@ import {
 import {
   cueDataFile,
   discSystem,
+  gdiDataFile,
   isoFile,
   playStationSerial,
   type Read,
-  saturnSerial,
+  segaSerial,
   xboxTitleId,
 } from './discs.ts';
 import {
@@ -223,7 +224,8 @@ function emulatorList(): EmulatorInfo[] {
 
 /**
  * The console a game file is for, read from the disc, or null if it can't be
- * told. A .cue is followed to its first track; a PS3 game is its EBOOT.BIN.
+ * told. A .cue or .gdi is followed to its data track; a PS3 game is its
+ * EBOOT.BIN.
  */
 async function detectSystem(file: string): Promise<SystemId | null> {
   if (/^eboot\.bin$/i.test(path.basename(file))) return 'ps3';
@@ -232,15 +234,17 @@ async function detectSystem(file: string): Promise<SystemId | null> {
 }
 
 /**
- * The file a disc's data is in: a .cue sheet's first track, else the file
- * itself. Null if a .cue sheet can't be read.
+ * The file a disc's data is in: a .cue sheet's first track, a Dreamcast
+ * .gdi's track 3, else the file itself. Null if a sheet can't be read.
  */
 async function discImage(file: string): Promise<string | null> {
-  if (path.extname(file).toLowerCase() !== '.cue') return file;
+  const sheet = path.extname(file).toLowerCase();
+  if (sheet !== '.cue' && sheet !== '.gdi') return file;
   const stat = await fs.stat(file).catch(() => null);
-  // A cue sheet is text a few lines long; don't read a big file renamed.
+  // A sheet is text a few lines long; don't read a big file renamed.
   if (!stat || stat.size > 64 * 1024) return null;
-  const track = cueDataFile(await fs.readFile(file, 'latin1'));
+  const text = await fs.readFile(file, 'latin1');
+  const track = sheet === '.cue' ? cueDataFile(text) : gdiDataFile(text);
   return track && path.join(path.dirname(file), track);
 }
 
@@ -917,9 +921,9 @@ async function coverGame(entry: Entry): Promise<string | null> {
             isoFile(read, ['PSP_GAME', 'PARAM.SFO'], MAX_ICON_BYTES),
           );
     found = ['psp', pspSerial(sfo && sfoString(sfo, 'DISC_ID'))];
-  } else if (entry.system === 'saturn') {
+  } else if (entry.system === 'saturn' || entry.system === 'dreamcast') {
     const image = await discImage(entry.target);
-    found = ['saturn', image ? await readFrom(image, saturnSerial) : null];
+    found = [entry.system, image ? await readFrom(image, segaSerial) : null];
   } else if (entry.system === 'xbox' || entry.system === 'xbox360') {
     const id = await readFrom(entry.target, xboxTitleId);
     found =
