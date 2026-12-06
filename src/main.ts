@@ -18,7 +18,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import started from 'electron-squirrel-startup';
-import { coverUrls, dolphinConsole, readGameId, readHead } from './gametdb.ts';
+import {
+  coverLookup,
+  coverUrls,
+  dolphinConsole,
+  readGameId,
+  readHead,
+} from './gametdb.ts';
 import {
   cleanName,
   isInLibrary,
@@ -789,22 +795,13 @@ async function coverFile(entry: Entry): Promise<string | null> {
   return null;
 }
 
-/** Each GameTDB cover is looked up once per run, however many ask at once. */
-const gameTdbCovers = new Map<string, Promise<string | null>>();
-
-function gameTdbCover(gameId: string): Promise<string | null> {
-  let cover = gameTdbCovers.get(gameId);
-  if (!cover) {
-    cover = downloadGameTdbCover(gameId);
-    gameTdbCovers.set(gameId, cover);
-  }
-  return cover;
-}
+const gameTdbCover = coverLookup(downloadGameTdbCover);
 
 /**
  * Downloads a game's cover from GameTDB once and keeps it in the covers
  * folder. The full case scan is preferred for its resolution; its front is
- * the right-hand part, about 0.7 of its height wide.
+ * the right-hand part, about 0.7 of its height wide. Throws if GameTDB can't
+ * be reached, so the cover is tried again later instead of settling for none.
  */
 async function downloadGameTdbCover(gameId: string): Promise<string | null> {
   const file = path.join(app.getPath('userData'), 'covers', `${gameId}.jpg`);
@@ -819,7 +816,10 @@ async function downloadGameTdbCover(gameId: string): Promise<string | null> {
     const response = await net
       .fetch(url, { signal: AbortSignal.timeout(20_000) })
       .catch(() => null);
-    if (response?.headers.get('content-type') !== 'image/png') continue;
+    if (!response || response.status >= 500 || response.status === 429) {
+      throw new Error(`GameTDB unreachable for ${gameId}`);
+    }
+    if (response.headers.get('content-type') !== 'image/png') continue;
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length > 8 * 1024 * 1024) continue;
     let image = nativeImage.createFromBuffer(bytes);

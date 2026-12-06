@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  coverLookup,
   coverUrls,
   dolphinConsole,
   gameIdFromHead,
@@ -145,4 +146,22 @@ test('cover URLs try the high-res scan first, in the game region first', () => {
     ['coverfullHQ/EN', 'coverfullHQ/US', 'cover/EN', 'cover/US'],
   );
   assert.equal(coverUrls('RMCJ01')[0].url.split('/')[5], 'JA');
+});
+
+test('a cover lookup is kept unless it failed', async () => {
+  const calls: string[] = [];
+  let online = false;
+  const cover = coverLookup(async (id) => {
+    calls.push(id);
+    if (!online) throw new Error('offline');
+    return id === 'GALP01' ? 'GALP01.jpg' : null;
+  });
+  assert.equal(await cover('GALP01'), null);
+  online = true;
+  const [first, second] = [cover('GALP01'), cover('GALP01')];
+  assert.equal(await first, 'GALP01.jpg');
+  assert.equal(await second, 'GALP01.jpg');
+  assert.equal(await cover('RMCJ01'), null);
+  assert.equal(await cover('RMCJ01'), null);
+  assert.deepEqual(calls, ['GALP01', 'GALP01', 'RMCJ01']);
 });
