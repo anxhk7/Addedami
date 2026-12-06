@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Read } from './discs.ts';
-import { dsIcon, pbpIcon, pbpParams, tgaImage } from './gameicons.ts';
+import {
+  dsIcon,
+  pbpIcon,
+  pbpParams,
+  ps1CardIcon,
+  tgaImage,
+} from './gameicons.ts';
 
 const reader =
   (bytes: Buffer): Read =>
@@ -103,4 +109,34 @@ test('decodes uncompressed TGA, bottom-up or top-down', () => {
     '16-bit',
   );
   assert.equal(tgaImage(Buffer.alloc(10)), null);
+});
+
+test('finds a PS1 save icon on a memory card by serial', async () => {
+  const card = Buffer.alloc(128 * 1024);
+  card.write('MC', 0, 'latin1');
+  // Two saves: another game's in block 1, Metal Gear Solid's in block 2.
+  for (const [block, name] of [
+    [1, 'BASCUS-94426CTR'],
+    [2, 'BASLUS-00594MGS'],
+  ] as const) {
+    card[block * 128] = 0x51;
+    card.write(name, block * 128 + 0x0a, 'latin1');
+    card.write('SC', block * 0x2000, 'latin1');
+    card[block * 0x2000 + 2] = 0x11;
+  }
+  // Color 1 is red; the first pixel uses it, the second is see-through.
+  card.writeUInt16LE(0x801f, 2 * 0x2000 + 0x62);
+  card[2 * 0x2000 + 0x80] = 0x01;
+  const icon = await ps1CardIcon(reader(card), 'SLUS-00594');
+  assert.equal(icon?.width, 64);
+  assert.deepEqual(pixel(icon.bgra, 64, 0, 0), [0, 0, 255, 255]);
+  assert.deepEqual(pixel(icon.bgra, 64, 3, 3), [0, 0, 255, 255]);
+  assert.deepEqual(pixel(icon.bgra, 64, 4, 0), [0, 0, 0, 0]);
+  // The other save is blank, and there's no save for a third game.
+  assert.equal(await ps1CardIcon(reader(card), 'SCUS-94426'), null);
+  assert.equal(await ps1CardIcon(reader(card), 'SLUS-01041'), null);
+  assert.equal(
+    await ps1CardIcon(reader(Buffer.alloc(0x800)), 'SLUS-00594'),
+    null,
+  );
 });
