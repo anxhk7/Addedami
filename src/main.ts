@@ -62,6 +62,7 @@ import {
   findSteamGameFolder,
   steamPathFromReg,
 } from './steam.ts';
+import { iniValue, regValue } from './emulator-config.ts';
 import {
   chooseEmulators,
   consolesFor,
@@ -591,20 +592,24 @@ function whenStarted(
   });
 }
 
-/** Steam's install folder, or null if Steam isn't installed. Read once. */
-const steamPath = new Promise<string | null>((resolve) => {
+/** The values under a registry key, as `reg query` prints them; '' if none. */
+function regQuery(key: string): Promise<string> {
   const reg = path.join(
     process.env.SystemRoot ?? 'C:\\Windows',
     'System32',
     'reg.exe',
   );
-  execFile(
-    reg,
-    ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
-    { windowsHide: true },
-    (_error, stdout) => resolve(steamPathFromReg(stdout ?? '')),
+  return new Promise((resolve) =>
+    execFile(reg, ['query', key], { windowsHide: true }, (_error, stdout) =>
+      resolve(stdout ?? ''),
+    ),
   );
-});
+}
+
+/** Steam's install folder, or null if Steam isn't installed. Read once. */
+const steamPath = regQuery('HKCU\\Software\\Valve\\Steam').then(
+  steamPathFromReg,
+);
 
 async function serveCover(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -640,8 +645,10 @@ async function saveIconPng(entry: Entry): Promise<Buffer | null> {
     readGameId(entry.target),
   ]);
   if (!user || !gameId) return null;
+  const saves = await dolphinSaveFolders(user);
   const icon =
-    (await wiiIcon(user, gameId)) ?? (await gameCubeIcon(user, gameId));
+    (await wiiIcon(saves.nand, gameId)) ??
+    (await gameCubeIcon(saves.gameCube, gameId));
   return icon && nativeImage.createFromBitmap(icon.bgra, icon).toPNG();
 }
 
@@ -709,10 +716,8 @@ async function duckStationSaveIcon(file: string): Promise<Icon | null> {
 /**
  * DuckStation's memory card folder, where DuckStation looks for its data:
  * beside it when portable, else Documents if an old install made it there,
- * else local app data.
+ * else local app data; then its memcards folder, unless moved in settings.
  */
-// shortcut: ignores a memory card folder moved in DuckStation's settings;
-// read [MemoryCards] Directory from its settings.ini if someone's is.
 async function duckStationCards(): Promise<string | null> {
   const exists = (item: string) =>
     fs.stat(item).then(
@@ -731,23 +736,35 @@ async function duckStationCards(): Promise<string | null> {
       : (await exists(documents))
         ? documents
         : local && path.join(local, 'DuckStation');
-  return root ? path.join(root, 'memcards') : null;
+  if (!root) return null;
+  // The folder can be moved in its settings, relative to its data folder.
+  const settings = await fs
+    .readFile(path.join(root, 'settings.ini'), 'utf8')
+    .catch(() => '');
+  const moved = iniValue(settings, 'MemoryCards', 'Directory');
+  return path.resolve(root, moved ?? 'memcards');
 }
 
-/** Dolphin's user folder, looked for where Dolphin itself looks. */
-// shortcut: ignores a folder set in Dolphin's registry key (UserConfigPath);
-// read it if someone's saves live there.
+/**
+ * Dolphin's user folder, looked for where Dolphin itself looks: beside it
+ * when portable or set to keep its settings there, then the folder in its
+ * registry key, which Dolphin writes on first run, then the defaults.
+ */
 async function dolphinUserFolder(): Promise<string | null> {
   const exe = emulatorPaths.dolphin;
+  const reg = await regQuery('HKCU\\Software\\Dolphin Emulator');
   const portable =
     exe &&
-    (await fs.stat(path.join(path.dirname(exe), 'portable.txt')).then(
-      (s) => s.isFile(),
-      () => false,
-    ));
+    (Number(regValue(reg, 'LocalUserConfig')) > 0 ||
+      (await fs.stat(path.join(path.dirname(exe), 'portable.txt')).then(
+        (s) => s.isFile(),
+        () => false,
+      )));
   if (exe && portable) {
     return path.join(path.dirname(exe), 'User');
   }
+  const configured = regValue(reg, 'UserConfigPath');
+  if (configured && path.win32.isAbsolute(configured)) return configured;
   // Documents was Dolphin's default before AppData, and still wins if present.
   for (const folder of [
     path.join(app.getPath('documents'), 'Dolphin Emulator'),
@@ -765,14 +782,41 @@ async function dolphinUserFolder(): Promise<string | null> {
   return null;
 }
 
-async function wiiIcon(user: string, gameId: string): Promise<Icon | null> {
+/**
+ * Where Dolphin keeps saves: its Wii NAND, and the folders its GameCube
+ * memory cards and GCI folders are in. Each may be moved in Dolphin.ini; a
+ * card's file name gets the region added, so its whole folder is searched.
+ */
+async function dolphinSaveFolders(user: string) {
+  const ini = await fs
+    .readFile(path.join(user, 'Config', 'Dolphin.ini'), 'utf8')
+    .catch(() => '');
+  const setting = (section: string, key: string) => {
+    const value = iniValue(ini, section, key);
+    return value ? path.resolve(user, value) : null;
+  };
+  const gameCube = [
+    path.join(user, 'GC'),
+    ...['MemcardAPath', 'MemcardBPath'].map((key) => {
+      const card = setting('Core', key);
+      return card && path.dirname(card);
+    }),
+    setting('Core', 'GCIFolderAPath'),
+    setting('Core', 'GCIFolderBPath'),
+  ].filter((folder) => folder !== null);
+  return {
+    nand: setting('General', 'NANDRootPath') ?? path.join(user, 'Wii'),
+    gameCube: [...new Set(gameCube)],
+  };
+}
+
+async function wiiIcon(nand: string, gameId: string): Promise<Icon | null> {
   // Disc games, then WiiWare and Virtual Console.
   for (const type of ['00010000', '00010001']) {
     const banner = await fs
       .readFile(
         path.join(
-          user,
-          'Wii',
+          nand,
           'title',
           type,
           wiiTitleFolder(gameId),
@@ -789,11 +833,15 @@ async function wiiIcon(user: string, gameId: string): Promise<Icon | null> {
 
 /** The icon of the game's first save on a memory card or in a GCI folder. */
 async function gameCubeIcon(
-  user: string,
+  folders: string[],
   gameId: string,
 ): Promise<Icon | null> {
   if (gameId.length !== 6) return null;
-  for (const file of await gameCubeSaveFiles(path.join(user, 'GC'))) {
+  const files = new Set<string>();
+  for (const folder of folders) {
+    for (const file of await gameCubeSaveFiles(folder)) files.add(file);
+  }
+  for (const file of files) {
     const handle = await fs.open(file, 'r').catch(() => null);
     if (!handle) continue;
     const read = async (start: number, length: number) => {
