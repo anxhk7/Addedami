@@ -76,7 +76,8 @@ launch options, and its icon for you.
   the whole library: click one to jump to it, or drag the strip to scrub.
   A wider window shows more cases. The name, Play and ⋯ sit right under the
   center case: Enter, Play or a click on the center case launches; ⋯ renames,
-  shows or removes it. Steam games show the cover art Steam already keeps on your PC;
+  shows or removes it. Steam games show the cover art Steam already keeps on
+  your PC, or the one you set with Set Custom Artwork in Steam;
   GameCube and Wii games get theirs from GameTDB, downloaded once and kept.
   A program's case shows its icon at full size (the 256px one most programs
   carry), in a case colored from the icon.

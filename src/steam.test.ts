@@ -118,3 +118,33 @@ test('finds the cached cover in either library cache layout', async () => {
     await fs.rm(steam, { recursive: true });
   }
 });
+
+test('a cover set in Steam wins over the cached one', async () => {
+  const steam = await fs.mkdtemp(path.join(os.tmpdir(), 'steam-'));
+  const cached = path.join(
+    steam,
+    'appcache',
+    'librarycache',
+    '220',
+    'library_600x900.jpg',
+  );
+  const grid = (account: string, file: string) =>
+    path.join(steam, 'userdata', account, 'config', 'grid', file);
+  const older = grid('111', '220p.png');
+  const newer = grid('222', '220p.jpg');
+  for (const file of [cached, older, newer, grid('111', '220.png')]) {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, '');
+  }
+  await fs.utimes(older, 1, 1);
+  try {
+    // Two accounts set one: the newer. A wide image (no "p") isn't a cover.
+    assert.equal(await findSteamCover(steam, '220'), newer);
+    await fs.rm(newer);
+    assert.equal(await findSteamCover(steam, '220'), older);
+    await fs.rm(older);
+    assert.equal(await findSteamCover(steam, '220'), cached);
+  } finally {
+    await fs.rm(steam, { recursive: true });
+  }
+});
