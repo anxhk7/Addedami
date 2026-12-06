@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cueDataFile, discSystem, type Read } from './discs.ts';
+import { cueDataFile, discSystem, isoFile, type Read } from './discs.ts';
 
 /** A disc made of byte runs at offsets, zeros elsewhere, of a given size. */
 function disc(size: number, runs: [number, Buffer | string][]): Read {
@@ -124,4 +124,35 @@ test('a cue sheet names its first track, never a path elsewhere', () => {
   assert.equal(cueDataFile('REM x\nfile game.bin binary\n'), 'game.bin');
   assert.equal(cueDataFile('FILE "..\\..\\Windows\\a.bin" BINARY'), 'a.bin');
   assert.equal(cueDataFile('TRACK 01 AUDIO'), null);
+});
+
+test('reads a file from a folder on an ISO 9660 image', async () => {
+  const record = (name: string, start: number, size: number) => {
+    const bytes = Buffer.alloc(34 + name.length);
+    bytes[0] = bytes.length;
+    bytes.writeUInt32LE(start, 2);
+    bytes.writeUInt32LE(size, 10);
+    bytes[32] = name.length;
+    bytes.write(name, 33, 'latin1');
+    return bytes;
+  };
+  const umd = disc(24 * 2048, [
+    [16 * 2048 + 1, 'CD001'],
+    [16 * 2048 + 156 + 2, u32le(20)],
+    [16 * 2048 + 166, u32le(2048)],
+    [
+      20 * 2048,
+      Buffer.concat([
+        record('UMD_DATA.BIN;1', 23, 10),
+        record('PSP_GAME', 21, 2048),
+      ]),
+    ],
+    [21 * 2048, record('ICON0.PNG;1', 22, 5)],
+    [22 * 2048, 'icon!'],
+  ]);
+  const icon = await isoFile(umd, ['PSP_GAME', 'ICON0.PNG'], 1024);
+  assert.equal(icon?.toString('latin1'), 'icon!');
+  assert.equal(await isoFile(umd, ['PSP_GAME', 'ICON0.PNG'], 4), null);
+  assert.equal(await isoFile(umd, ['PSP_GAME', 'PIC1.PNG'], 1024), null);
+  assert.equal(await isoFile(disc(48 * 1024, []), ['PSP_GAME'], 1024), null);
 });

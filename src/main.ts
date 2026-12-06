@@ -78,7 +78,8 @@ import {
   type EmulatorPaths,
   type SystemId,
 } from './emulators.ts';
-import { cueDataFile, discSystem, type Read } from './discs.ts';
+import { cueDataFile, discSystem, isoFile, type Read } from './discs.ts';
+import { dsIcon, MAX_ICON_BYTES, pbpIcon, tgaImage } from './gameicons.ts';
 import { mainColor } from './color.ts';
 import { largestIcon } from './peicon.ts';
 
@@ -568,9 +569,11 @@ async function serveCover(request: Request): Promise<Response> {
     const png =
       entry?.emulator === 'dolphin'
         ? await saveIconPng(entry).catch(() => null)
-        : entry && !entry.emulator && !entry.steamAppId
-          ? await largeIcon(entry.target)
-          : null;
+        : entry?.emulator
+          ? await gameIconPng(entry).catch(() => null)
+          : entry && !entry.steamAppId
+            ? await largeIcon(entry.target)
+            : null;
     return png
       ? new Response(new Uint8Array(png), {
           headers: { 'content-type': 'image/png' },
@@ -596,6 +599,43 @@ async function saveIconPng(entry: Entry): Promise<Buffer | null> {
   const icon =
     (await wiiIcon(user, gameId)) ?? (await gameCubeIcon(user, gameId));
   return icon && nativeImage.createFromBitmap(icon.bgra, icon).toPNG();
+}
+
+/**
+ * The icon a game carries in its own files, as PNG, or null if it has none
+ * Addedami reads: a DS banner, a PSP or PS3 ICON0.PNG, a Wii U iconTex.tga.
+ */
+async function gameIconPng(entry: Entry): Promise<Buffer | null> {
+  const beside = (...parts: string[]) =>
+    path.join(path.dirname(entry.target), '..', ...parts);
+  const small = async (file: string) => {
+    const stat = await fs.stat(file).catch(() => null);
+    return stat?.isFile() && stat.size <= MAX_ICON_BYTES
+      ? fs.readFile(file)
+      : null;
+  };
+  const extension = path.extname(entry.target).toLowerCase();
+  let icon: Icon | Buffer | null = null;
+  if (entry.system === 'nds') {
+    icon = await readFrom(entry.target, dsIcon);
+  } else if (extension === '.pbp') {
+    icon = await readFrom(entry.target, pbpIcon);
+  } else if (entry.system === 'psp' && extension === '.iso') {
+    icon = await readFrom(entry.target, (read) =>
+      isoFile(read, ['PSP_GAME', 'ICON0.PNG'], MAX_ICON_BYTES),
+    );
+  } else if (entry.system === 'ps3') {
+    // USRDIR/EBOOT.BIN sits beside the game's ICON0.PNG.
+    icon = await small(beside('ICON0.PNG'));
+  } else if (entry.system === 'wiiu' && extension === '.rpx') {
+    const tga = await small(beside('meta', 'iconTex.tga'));
+    icon = tga && tgaImage(tga);
+  }
+  if (!icon) return null;
+  const image = Buffer.isBuffer(icon)
+    ? nativeImage.createFromBuffer(icon)
+    : nativeImage.createFromBitmap(icon.bgra, icon);
+  return image.isEmpty() ? null : image.toPNG();
 }
 
 /** Dolphin's user folder, looked for where Dolphin itself looks. */
