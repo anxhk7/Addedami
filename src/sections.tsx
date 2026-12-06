@@ -429,7 +429,18 @@ export function LibrarySection(props: {
                   setDragged(null);
                   setPreview(null);
                 }}
-                onNudge={(step) => props.onMove(entry.id, index + step)}
+                onNudge={(step) => {
+                  const row = (at: number) => Math.floor(at / step);
+                  // Up from the top row or down from the bottom one goes
+                  // nowhere; down into a shorter last row goes to its end.
+                  if (
+                    index + step < 0 ||
+                    (step > 1 && row(index) === row(tiles.length - 1))
+                  ) {
+                    return;
+                  }
+                  props.onMove(entry.id, index + step);
+                }}
                 onClick={(event) => onTileClick(entry, event)}
                 onRename={(name) => props.onRename(entry, name)}
                 onShowInFolder={() => props.onShowInFolder(entry)}
@@ -525,7 +536,8 @@ export function LibrarySection(props: {
 /**
  * A program tile. Its actions sit behind the ⋯ button, in a bar over the tile.
  * While selecting (`ticked` isn't null) a click ticks it instead of launching.
- * Dragging it, or Alt+Left and Alt+Right, moves it in the library.
+ * Dragging it, or Alt and an arrow key, moves it in the library; Up and Down
+ * move it a row.
  */
 function Tile(props: {
   entry: Entry;
@@ -566,8 +578,18 @@ function Tile(props: {
         aria-busy={props.launching}
         onClick={props.onClick}
         onKeyDown={(event) => {
+          const grid = event.currentTarget.closest('.grid');
+          // The grid fits as many columns as the window allows.
+          const columns = grid
+            ? getComputedStyle(grid).gridTemplateColumns.split(' ').length
+            : 1;
           const step = event.altKey
-            ? { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+            ? {
+                ArrowLeft: -1,
+                ArrowRight: 1,
+                ArrowUp: -columns,
+                ArrowDown: columns,
+              }[event.key]
             : undefined;
           if (!step) return;
           event.preventDefault();
