@@ -76,7 +76,6 @@ import {
   parseEmulatorPaths,
   plays,
   SYSTEMS,
-  systemsOf,
   type EmulatorInfo,
   type EmulatorKind,
   type EmulatorPaths,
@@ -380,7 +379,9 @@ async function addFromPaths(
           skipped++;
           continue;
         }
-        const consoles = new Set(kinds.flatMap(systemsOf));
+        const consoles = new Set(
+          kinds.flatMap((kind) => consolesFor(kind, source)),
+        );
         const system = consoles.size > 1 ? await detectSystem(source) : null;
         library.push(
           await gameFromPath(
