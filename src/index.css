@@ -1164,6 +1164,8 @@ button.add-orb:active {
 .stage {
   position: relative;
   overflow: hidden;
+  /* A sideways swipe moves the cases, not the page. */
+  touch-action: pan-y;
   user-select: none;
   /* The center case's middle, so the turned cases recede toward it. */
   perspective-origin: 50% calc(100% - var(--w) * (var(--reflection) + 0.75));
