@@ -70,9 +70,10 @@ export async function findSteamGameFolder(
 }
 
 /**
- * The portrait cover Steam cached for a game, or null if it has none. Steam
- * keeps it in the game's library cache folder, either directly or, in newer
- * clients, one folder down under a content hash.
+ * A game's portrait cover: the one the user set in Steam if there is one,
+ * else the one Steam cached, else null. Steam keeps the cached one in the
+ * game's library cache folder, either directly or, in newer clients, one
+ * folder down under a content hash.
  */
 export async function findSteamCover(
   steamPath: string,
@@ -80,6 +81,8 @@ export async function findSteamCover(
 ): Promise<string | null> {
   // The ID becomes part of a path, so it must never be anything but digits.
   if (!/^\d{1,20}$/.test(appId)) return null;
+  const custom = await customSteamCover(steamPath, appId);
+  if (custom) return custom;
   const folder = path.join(steamPath, 'appcache', 'librarycache', appId);
   const name = 'library_600x900.jpg';
   const subfolders = await fs
@@ -100,4 +103,37 @@ export async function findSteamCover(
     }
   }
   return null;
+}
+
+/**
+ * The portrait cover set with Set Custom Artwork in Steam, which saves it as
+ * `<appid>p.png` or `.jpg` in each Steam account's grid folder. With several
+ * accounts on the PC, the newest wins.
+ */
+async function customSteamCover(
+  steamPath: string,
+  appId: string,
+): Promise<string | null> {
+  const userdata = path.join(steamPath, 'userdata');
+  const accounts = await fs
+    .readdir(userdata, { withFileTypes: true })
+    .then((items) => items.filter((item) => item.isDirectory()))
+    .catch(() => []);
+  let newest: { file: string; time: number } | null = null;
+  for (const account of accounts) {
+    for (const extension of ['png', 'jpg']) {
+      const file = path.join(
+        userdata,
+        account.name,
+        'config',
+        'grid',
+        `${appId}p.${extension}`,
+      );
+      const stat = await fs.stat(file).catch(() => null);
+      if (stat?.isFile() && (!newest || stat.mtimeMs > newest.time)) {
+        newest = { file, time: stat.mtimeMs };
+      }
+    }
+  }
+  return newest?.file ?? null;
 }
