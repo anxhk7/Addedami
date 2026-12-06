@@ -1181,8 +1181,6 @@ button.add-orb:active {
   width: var(--w);
   aspect-ratio: 2 / 3;
   margin-left: calc(var(--w) / -2);
-  /* Extra room on the left for the hinge keeps the art optically centered. */
-  padding-left: calc(var(--w) * 0.05);
   container-type: inline-size;
   border: 1px solid rgb(255 255 255 / 0.7);
   border-radius: 4px 7px 7px 4px;
@@ -1225,22 +1223,13 @@ button.add-orb:active {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background:
-    /* The hinge down the left edge. */
-    linear-gradient(
-      90deg,
-      rgb(0 0 0 / 0.3),
-      rgb(0 0 0 / 0.12) 4%,
-      rgb(255 255 255 / 0.4) 5%,
-      rgb(255 255 255 / 0) 7.5%
-    ),
-    /* The diagonal sheen. */
-    linear-gradient(
-      115deg,
-      rgb(255 255 255 / 0.38),
-      rgb(255 255 255 / 0.08) 38%,
-      rgb(255 255 255 / 0) 38.5%
-    );
+  /* The diagonal sheen. */
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0.38),
+    rgb(255 255 255 / 0.08) 38%,
+    rgb(255 255 255 / 0) 38.5%
+  );
   content: '';
   pointer-events: none;
 }
