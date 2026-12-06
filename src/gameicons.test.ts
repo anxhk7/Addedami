@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Read } from './discs.ts';
 import {
   dsIcon,
+  n3dsIcon,
   pbpIcon,
   pbpParams,
   ps1CardIcon,
@@ -139,4 +140,66 @@ test('finds a PS1 save icon on a memory card by serial', async () => {
     await ps1CardIcon(reader(Buffer.alloc(0x800)), 'SLUS-00594'),
     null,
   );
+});
+
+/** An SMDH whose large icon has pixel i (in file order) colored i in RGB565. */
+function smdh() {
+  const bytes = Buffer.alloc(0x36c0);
+  bytes.write('SMDH', 0, 'latin1');
+  for (let i = 0; i < 48 * 48; i++) bytes.writeUInt16LE(i, 0x24c0 + i * 2);
+  return bytes;
+}
+
+/** Pixel i back from its color, undoing the 5- and 6-bit widening. */
+const index = (bgra: Buffer, x: number, y: number) => {
+  const [blue, green, red] = pixel(bgra, 48, x, y);
+  return ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3);
+};
+
+test('decodes a 3DS icon from its tiled pixels, in each file kind', async () => {
+  // A .cxi: NCCH header, ExeFS at media unit 1 with "icon" 0x400 in.
+  const cxi = Buffer.alloc(0x200 + 0x200 + 0x400 + 0x36c0);
+  cxi.write('NCCH', 0x100, 'latin1');
+  cxi.writeUInt32LE(1, 0x1a0);
+  cxi.write('banner', 0x200, 'latin1');
+  cxi.write('icon', 0x210, 'latin1');
+  cxi.writeUInt32LE(0x400, 0x218);
+  smdh().copy(cxi, 0x800);
+  // A .3ds: NCSD header, its first partition at media unit 2.
+  const cci = Buffer.alloc(0x400);
+  cci.write('NCSD', 0x100, 'latin1');
+  cci.writeUInt32LE(2, 0x120);
+  const n3ds = Buffer.concat([cci, cxi]);
+  // A .3dsx with an extended header pointing at its SMDH.
+  const homebrew = Buffer.alloc(0x100 + 0x36c0);
+  homebrew.write('3DSX', 0, 'latin1');
+  homebrew.writeUInt16LE(0x2c, 4);
+  homebrew.writeUInt32LE(0x100, 0x20);
+  smdh().copy(homebrew, 0x100);
+  for (const file of [cxi, n3ds, homebrew]) {
+    const icon = await n3dsIcon(reader(file));
+    assert.ok(icon);
+    assert.equal(icon.width, 48);
+    // Z-order within a tile, then tiles six across.
+    assert.equal(index(icon.bgra, 0, 0), 0);
+    assert.equal(index(icon.bgra, 1, 0), 1);
+    assert.equal(index(icon.bgra, 0, 1), 2);
+    assert.equal(index(icon.bgra, 2, 0), 4);
+    assert.equal(index(icon.bgra, 7, 7), 63);
+    assert.equal(index(icon.bgra, 8, 0), 64);
+    assert.equal(index(icon.bgra, 0, 8), 6 * 64);
+    assert.equal(index(icon.bgra, 47, 47), 48 * 48 - 1);
+  }
+});
+
+test('an encrypted 3DS dump or plain 3DSX has no icon', async () => {
+  const encrypted = Buffer.alloc(0x1000, 0xa5);
+  encrypted.write('NCCH', 0x100, 'latin1');
+  encrypted.writeUInt32LE(1, 0x1a0);
+  assert.equal(await n3dsIcon(reader(encrypted)), null);
+  const plain = Buffer.alloc(0x100);
+  plain.write('3DSX', 0, 'latin1');
+  plain.writeUInt16LE(0x20, 4);
+  assert.equal(await n3dsIcon(reader(plain)), null);
+  assert.equal(await n3dsIcon(reader(Buffer.alloc(0x200))), null);
 });

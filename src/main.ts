@@ -93,6 +93,7 @@ import {
 } from './discs.ts';
 import {
   dsIcon,
+  n3dsIcon,
   MAX_ICON_BYTES,
   pbpIcon,
   pbpParams,
@@ -654,8 +655,8 @@ async function saveIconPng(entry: Entry): Promise<Buffer | null> {
 
 /**
  * The icon a game carries in its own files, as PNG, or null if it has none
- * Addedami reads: a DS banner, a PSP or PS3 ICON0.PNG, a Wii U iconTex.tga,
- * or a PS1 game's save icon on DuckStation's memory cards.
+ * Addedami reads: a DS banner, a 3DS SMDH, a PSP or PS3 ICON0.PNG, a Wii U
+ * iconTex.tga, or a PS1 game's save icon on DuckStation's memory cards.
  */
 async function gameIconPng(entry: Entry): Promise<Buffer | null> {
   const beside = (...parts: string[]) =>
@@ -670,6 +671,8 @@ async function gameIconPng(entry: Entry): Promise<Buffer | null> {
   let icon: Icon | Buffer | null = null;
   if (entry.system === 'nds') {
     icon = await readFrom(entry.target, dsIcon);
+  } else if (entry.system === 'n3ds') {
+    icon = await readFrom(entry.target, n3dsIcon);
   } else if (extension === '.pbp') {
     icon = await readFrom(entry.target, pbpIcon);
   } else if (entry.system === 'psp' && extension === '.iso') {
