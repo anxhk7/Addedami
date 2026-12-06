@@ -104,3 +104,8 @@ npm run make        # build the Windows installer into out/
 ```
 
 Built with Electron, Electron Forge, Vite, React, and TypeScript.
+
+## License
+
+[MIT](LICENSE). The Addedami name, logo and icon are not covered by the
+license.
