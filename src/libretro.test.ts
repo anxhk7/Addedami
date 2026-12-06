@@ -53,6 +53,17 @@ test('indexes a DAT by serial, keeping every game with it', () => {
   assert.equal(index.size, 2);
 });
 
+test('a serial with a variant is also filed under the disc serial', () => {
+  const dat = `game (
+\tname "Gran Turismo (Germany)"
+\tserial "SCES-01324/P"
+)
+`;
+  const index = datIndex('ps1', dat);
+  assert.deepEqual(index.get('SCES01324'), ['Gran Turismo (Germany)']);
+  assert.deepEqual(index.get('SCES01324/P'), ['Gran Turismo (Germany)']);
+});
+
 test('indexes a cartridge DAT by every ROM checksum', () => {
   const dat = `game (
 \tname "Super Mario Bros. (World)"

@@ -97,15 +97,21 @@ const REGIONS: Record<string, string> = {
  * Where a game's cover is filed: GameTDB's platforms (GameCube games are
  * under Wii), and PS1 and PS2 covers kept by serial.
  */
-export type CoverPlatform =
-  | 'wii'
-  | 'ds'
-  | '3ds'
-  | 'wiiu'
-  | 'ps3'
-  | 'ps1'
-  | 'ps2'
-  | 'xbox360';
+const COVER_PLATFORMS = [
+  'wii',
+  'ds',
+  '3ds',
+  'wiiu',
+  'ps3',
+  'ps1',
+  'ps2',
+  'xbox360',
+] as const;
+
+export type CoverPlatform = (typeof COVER_PLATFORMS)[number];
+
+export const isCoverPlatform = (platform: string): platform is CoverPlatform =>
+  (COVER_PLATFORMS as readonly string[]).includes(platform);
 
 /**
  * Where a game's cover may be, best first. PS1 and PS2 covers come from the

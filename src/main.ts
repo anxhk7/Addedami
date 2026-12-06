@@ -25,6 +25,7 @@ import {
   dolphinConsole,
   dsGameCode,
   type CoverPlatform,
+  isCoverPlatform,
   n3dsGameCode,
   readGameId,
   readHead,
@@ -986,10 +987,7 @@ async function downloadCover(game: string): Promise<string | null> {
     )
   )
     return file;
-  const urls = isLibretroSystem(platform)
-    ? await libretroUrls(platform, id)
-    : coverUrls(platform, id);
-  for (const { url, full } of urls) {
+  for await (const { url, full } of coverUrlsFor(platform, id)) {
     let image = await fetchImage(url);
     if (!image) continue;
     if (full) {
@@ -1002,6 +1000,18 @@ async function downloadCover(game: string): Promise<string | null> {
     return file;
   }
   return null;
+}
+
+/**
+ * Where a game's cover may be, best first. PS1 and PS2 games the xlenore
+ * sets miss may be in libretro's; its DAT is only fetched for those.
+ */
+async function* coverUrlsFor(
+  platform: CoverPlatform | LibretroSystem,
+  id: string,
+) {
+  if (isCoverPlatform(platform)) yield* coverUrls(platform, id);
+  if (isLibretroSystem(platform)) yield* await libretroUrls(platform, id);
 }
 
 /**
