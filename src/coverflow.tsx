@@ -29,6 +29,10 @@ const WHEEL_STEP = 60;
 const SLOT = 34;
 /** How long a press on a mini icon lasts before it picks the game up. */
 const HOLD = 350;
+/** How near the strip's ends a carried icon scrolls it, in px. */
+const EDGE = 36;
+/** How fast the strip scrolls under a carried icon, in slots a second. */
+const EDGE_SPEED = 12;
 
 /**
  * Eases a continuous position toward the target index. Every cover is placed
@@ -84,11 +88,18 @@ export function CoverFlow(props: {
   // scrubbing glides instead of stepping; letting go settles on a case.
   const [scrub, setScrub] = useState<number | null>(null);
   const drag = useRef<{
+    // Where the pointer went down; while carrying, where it is now.
     x: number;
     from: number;
     index: number;
     hold: number;
+    // While carrying: where the strip has scrolled to, the way it's
+    // scrolling at an end (-1, 0, 1), and the frame doing it.
+    at: number;
+    edge: number;
+    frame: number;
   } | null>(null);
+  const strip = useRef<HTMLDivElement>(null);
   // A game picked up in the strip to move, and the slot it would land in.
   const [carry, setCarry] = useState<{
     id: string;
@@ -189,6 +200,9 @@ export function CoverFlow(props: {
       x: event.clientX,
       from: position,
       index,
+      at: position,
+      edge: 0,
+      frame: 0,
       // Holding still on an icon picks it up, Wii Menu style; moving first
       // scrubs instead.
       hold:
@@ -201,19 +215,56 @@ export function CoverFlow(props: {
     };
   }
 
-  function onStripMove(event: PointerEvent<HTMLDivElement>) {
-    if (!drag.current) return;
-    const dx = event.clientX - drag.current.x;
-    if (carry) {
-      // shortcut: the strip doesn't scroll while carrying, so one drag moves a
-      // game about half the strip's width; add edge scrolling if that's short.
-      const to = Math.max(
-        0,
-        Math.min(library.length - 1, carry.from + Math.round(dx / SLOT)),
-      );
-      if (to !== carry.to) setCarry({ ...carry, to });
+  /** Lands the carried game in the slot under the pointer. */
+  function aim() {
+    const pressed = drag.current;
+    const box = strip.current?.getBoundingClientRect();
+    if (!pressed || !box) return;
+    const under = (pressed.x - (box.left + box.width / 2)) / SLOT + pressed.at;
+    const to = Math.max(0, Math.min(library.length - 1, Math.round(under)));
+    setCarry((held) => (held && held.to !== to ? { ...held, to } : held));
+  }
+
+  // Held at an end of the strip, a carried game scrolls it, so it can go
+  // anywhere in the library in one drag.
+  function scrollEdge(time: number, last = time) {
+    const pressed = drag.current;
+    if (!pressed?.edge) {
+      if (pressed) pressed.frame = 0;
       return;
     }
+    pressed.at = Math.max(
+      0,
+      Math.min(
+        library.length - 1,
+        pressed.at + (pressed.edge * EDGE_SPEED * (time - last)) / 1000,
+      ),
+    );
+    setScrub(pressed.at);
+    setSelected(Math.round(pressed.at));
+    aim();
+    pressed.frame = requestAnimationFrame((next) => scrollEdge(next, time));
+  }
+
+  function onStripMove(event: PointerEvent<HTMLDivElement>) {
+    if (!drag.current) return;
+    if (carry) {
+      const pressed = drag.current;
+      const box = event.currentTarget.getBoundingClientRect();
+      pressed.x = event.clientX;
+      pressed.edge =
+        event.clientX < box.left + EDGE
+          ? -1
+          : event.clientX > box.right - EDGE
+            ? 1
+            : 0;
+      if (pressed.edge && !pressed.frame) {
+        pressed.frame = requestAnimationFrame((time) => scrollEdge(time));
+      }
+      aim();
+      return;
+    }
+    const dx = event.clientX - drag.current.x;
     const at = Math.max(
       0,
       Math.min(library.length - 1, drag.current.from - dx / SLOT),
@@ -229,7 +280,10 @@ export function CoverFlow(props: {
     const pressed = drag.current;
     drag.current = null;
     setScrub(null);
-    if (pressed) clearTimeout(pressed.hold);
+    if (pressed) {
+      clearTimeout(pressed.hold);
+      cancelAnimationFrame(pressed.frame);
+    }
     if (carry && carry.to !== carry.from) {
       setCarry(null);
       props.onMove(carry.id, carry.to);
@@ -388,6 +442,7 @@ export function CoverFlow(props: {
           current game sits in the frame at the middle, as its case does. */}
       <div className="cover-foot">
         <div
+          ref={strip}
           className={carry ? 'strip carrying' : 'strip'}
           aria-hidden="true"
           onPointerDown={onStripDown}

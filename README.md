@@ -70,7 +70,7 @@ launch options, and its icon for you.
 - **Rearrange:** drag a tile to a new place, or press Alt and an arrow key
   (Up and Down move it a row).
   In cover flow, hold a small icon under the cases until it lifts, then drag
-  it.
+  it; hold it at either end of the strip to scroll further.
 - **Select several:** click Select, or Ctrl+click and Shift+click tiles, then
   move them to another page or remove them all at once. Ctrl+A selects all;
   Esc stops selecting.
