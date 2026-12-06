@@ -125,10 +125,11 @@ import { mainColor } from './color.ts';
 import { largestIcon } from './peicon.ts';
 
 // Squirrel keeps each version in its own folder and starts the newest
-// through Update.exe, so that's what Windows runs at sign-in.
+// through Update.exe, so that's what Windows runs at sign-in. Electron
+// quotes the arguments itself; quoting the name too makes Update.exe fail.
 const loginItem = {
   path: path.resolve(path.dirname(process.execPath), '..', 'Update.exe'),
-  args: ['--processStart', `"${path.basename(process.execPath)}"`],
+  args: ['--processStart', path.basename(process.execPath)],
 };
 
 // Squirrel runs the app with install/uninstall flags to manage shortcuts.
