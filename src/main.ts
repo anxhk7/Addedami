@@ -10,6 +10,7 @@ import {
   session,
   shell,
   type IpcMainInvokeEvent,
+  type NativeImage,
   type OpenDialogOptions,
 } from 'electron';
 import { execFile, spawn } from 'node:child_process';
@@ -84,6 +85,7 @@ import {
   isoFile,
   playStationSerial,
   type Read,
+  saturnSerial,
 } from './discs.ts';
 import {
   dsIcon,
@@ -92,6 +94,19 @@ import {
   pbpParams,
   tgaImage,
 } from './gameicons.ts';
+import {
+  datUrl,
+  gbaGameCode,
+  isLibretroSystem,
+  type LibretroSystem,
+  linkedThumbnail,
+  n64GameCode,
+  namesToTry,
+  pspSerial,
+  serialForms,
+  serialIndex,
+  thumbnailUrl,
+} from './libretro.ts';
 import { mainColor } from './color.ts';
 import { largestIcon } from './peicon.ts';
 
@@ -862,7 +877,7 @@ async function coverFile(entry: Entry): Promise<string | null> {
 async function coverGame(entry: Entry): Promise<string | null> {
   const beside = (...parts: string[]) =>
     path.join(path.dirname(entry.target), '..', ...parts);
-  let found: [CoverPlatform, string | null] | null = null;
+  let found: [CoverPlatform | LibretroSystem, string | null] | null = null;
   if (entry.emulator === 'dolphin') {
     found = ['wii', await readGameId(entry.target)];
   } else if (entry.system === 'nds' || entry.system === 'n3ds') {
@@ -886,6 +901,23 @@ async function coverGame(entry: Entry): Promise<string | null> {
     found = ['ps3', id && /^[A-Z]{4}\d{5}$/.test(id) ? id : null];
   } else if (entry.system === 'ps1' || entry.system === 'ps2') {
     found = [entry.system, await playStationGameSerial(entry.target)];
+  } else if (entry.system === 'gba' || entry.system === 'n64') {
+    const head = (await readHead(entry.target)) ?? Buffer.alloc(0);
+    found =
+      entry.system === 'gba'
+        ? ['gba', gbaGameCode(head)]
+        : ['n64', n64GameCode(head)];
+  } else if (entry.system === 'psp') {
+    const sfo =
+      path.extname(entry.target).toLowerCase() === '.pbp'
+        ? await readFrom(entry.target, pbpParams)
+        : await readFrom(entry.target, (read) =>
+            isoFile(read, ['PSP_GAME', 'PARAM.SFO'], MAX_ICON_BYTES),
+          );
+    found = ['psp', pspSerial(sfo && sfoString(sfo, 'DISC_ID'))];
+  } else if (entry.system === 'saturn') {
+    const image = await discImage(entry.target);
+    found = ['saturn', image ? await readFrom(image, saturnSerial) : null];
   }
   return found?.[1] ? `${found[0]}/${found[1]}` : null;
 }
@@ -910,13 +942,17 @@ async function playStationGameSerial(file: string): Promise<string | null> {
 const downloadedCover = coverLookup(downloadCover);
 
 /**
- * Downloads a game's cover once and keeps it in the covers folder. A Wii or GameCube game's full case scan is preferred for its
- * resolution; its front is the right-hand part, about 0.7 of its height
- * wide. Throws if the host can't be reached, so the cover is tried again
- * later instead of settling for none.
+ * Downloads a game's cover once and keeps it in the covers folder. A Wii or
+ * GameCube game's full case scan is preferred for its resolution; its front
+ * is the right-hand part, about 0.7 of its height wide. Throws if the host
+ * can't be reached, so the cover is tried again later instead of settling
+ * for none.
  */
 async function downloadCover(game: string): Promise<string | null> {
-  const [platform, id] = game.split('/') as [CoverPlatform, string];
+  const [platform, id] = game.split('/') as [
+    CoverPlatform | LibretroSystem,
+    string,
+  ];
   // Wii and GameCube covers came first and keep their plain names.
   const name = platform === 'wii' ? id : `${platform}-${id}`;
   const file = path.join(app.getPath('userData'), 'covers', `${name}.jpg`);
@@ -927,19 +963,12 @@ async function downloadCover(game: string): Promise<string | null> {
     )
   )
     return file;
-  for (const { url, full } of coverUrls(platform, id)) {
-    const response = await net
-      .fetch(url, { signal: AbortSignal.timeout(20_000) })
-      .catch(() => null);
-    if (!response || response.status >= 500 || response.status === 429) {
-      throw new Error(`No answer for the cover of ${game}`);
-    }
-    const type = response.headers.get('content-type');
-    if (type !== 'image/png' && type !== 'image/jpeg') continue;
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > 8 * 1024 * 1024) continue;
-    let image = nativeImage.createFromBuffer(bytes);
-    if (image.isEmpty()) continue;
+  const urls = isLibretroSystem(platform)
+    ? await libretroUrls(platform, id)
+    : coverUrls(platform, id);
+  for (const { url, full } of urls) {
+    let image = await fetchImage(url);
+    if (!image) continue;
     if (full) {
       const { width, height } = image.getSize();
       const front = Math.round(height * 0.7);
@@ -950,6 +979,83 @@ async function downloadCover(game: string): Promise<string | null> {
     return file;
   }
   return null;
+}
+
+/**
+ * An image from the web, or null if there's none at that address. Throws
+ * if the host doesn't answer. A libretro thumbnail kept as a link is
+ * followed once, to the file beside it that it names.
+ */
+async function fetchImage(
+  url: string,
+  follow = true,
+): Promise<NativeImage | null> {
+  const response = await net
+    .fetch(url, { signal: AbortSignal.timeout(20_000) })
+    .catch(() => null);
+  if (!response || response.status >= 500 || response.status === 429) {
+    throw new Error(`No answer from ${new URL(url).host}`);
+  }
+  const type = response.headers.get('content-type') ?? '';
+  if (follow && response.ok && type.startsWith('text/plain')) {
+    const linked = linkedThumbnail(await response.text());
+    return linked
+      ? fetchImage(new URL(encodeURIComponent(linked), url).href, false)
+      : null;
+  }
+  if (type !== 'image/png' && type !== 'image/jpeg') return null;
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > 8 * 1024 * 1024) return null;
+  const image = nativeImage.createFromBuffer(bytes);
+  return image.isEmpty() ? null : image;
+}
+
+/** Each console's DAT, as serials and the games carrying them, once a run. */
+const datIndexes = new Map<LibretroSystem, Promise<Map<string, string[]>>>();
+
+/** Where libretro may have a game's box art, by its serial. */
+async function libretroUrls(
+  system: LibretroSystem,
+  serial: string,
+): Promise<{ url: string; full: boolean }[]> {
+  let index = datIndexes.get(system);
+  if (!index) {
+    index = loadDat(system).then(serialIndex);
+    // A DAT that couldn't be fetched is tried again on the next lookup.
+    index.catch(() => datIndexes.delete(system));
+    datIndexes.set(system, index);
+  }
+  const games = await index;
+  const names = serialForms(system, serial).flatMap(
+    (form) => games.get(form) ?? [],
+  );
+  return namesToTry(names).map((name) => ({
+    url: thumbnailUrl(system, name),
+    full: false,
+  }));
+}
+
+/**
+ * A console's DAT from libretro's database, downloaded once and kept in
+ * the dats folder. Throws if it can't be fetched.
+ */
+// shortcut: a kept DAT is never refreshed, so games dumped after it was
+// fetched aren't found; refetch DATs older than a few months if that bites.
+async function loadDat(system: LibretroSystem): Promise<string> {
+  const file = path.join(app.getPath('userData'), 'dats', `${system}.dat`);
+  const kept = await fs.readFile(file, 'utf8').catch(() => null);
+  if (kept) return kept;
+  const response = await net
+    .fetch(datUrl(system), { signal: AbortSignal.timeout(60_000) })
+    .catch(() => null);
+  if (!response?.ok) throw new Error(`No ${system} DAT`);
+  const text = await response.text();
+  if (text.length > 32 * 1024 * 1024 || !text.includes('game (')) {
+    throw new Error(`Not a ${system} DAT`);
+  }
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, text);
+  return text;
 }
 
 function registerIpc() {

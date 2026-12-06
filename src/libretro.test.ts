@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  datUrl,
+  gbaGameCode,
+  linkedThumbnail,
+  n64GameCode,
+  namesToTry,
+  pspSerial,
+  serialForms,
+  serialIndex,
+  thumbnailUrl,
+} from './libretro.ts';
+
+const DAT = `clrmamepro (
+	name "Nintendo - Game Boy Advance"
+)
+
+game (
+	name "Pocket Monsters - Emerald (Japan)"
+	region "Japan"
+	serial "BPEJ"
+	rom ( name "Pocket Monsters - Emerald (Japan).gba" size 16777216 crc 4881F3F8 serial "BPEJ" )
+)
+
+game (
+	name "Pokemon - Emerald Version (Europe) (Rev 1)"
+	serial "BPEE"
+	rom ( name "x.gba" crc 00000000 serial "BPEE" )
+)
+
+game (
+	name "Pokemon - Emerald Version (USA, Europe)"
+	serial "BPEE"
+	rom ( name "y.gba" crc 00000001 serial "BPEE" )
+)
+
+game (
+	name "No Serial (USA)"
+	rom ( name "z.gba" crc 00000002 )
+)
+`;
+
+test('indexes a DAT by serial, keeping every game with it', () => {
+  const index = serialIndex(DAT);
+  assert.deepEqual(index.get('BPEJ'), ['Pocket Monsters - Emerald (Japan)']);
+  assert.deepEqual(index.get('BPEE'), [
+    'Pokemon - Emerald Version (Europe) (Rev 1)',
+    'Pokemon - Emerald Version (USA, Europe)',
+  ]);
+  assert.equal(index.size, 2);
+});
+
+test('a Saturn MK- serial is also tried without it', () => {
+  assert.deepEqual(serialForms('saturn', 'MK-81307'), ['MK-81307', '81307']);
+  assert.deepEqual(serialForms('saturn', 'T-4305G'), ['T-4305G']);
+  assert.deepEqual(serialForms('psp', 'MK-12345'), ['MK-12345']);
+});
+
+test('tries USA releases first, then World, then Europe', () => {
+  assert.deepEqual(
+    namesToTry([
+      'Halo (Japan)',
+      'Halo - Combat Evolved (Europe)',
+      'Halo - Combat Evolved (USA)',
+      'Halo (World)',
+    ]),
+    [
+      'Halo - Combat Evolved (USA)',
+      'Halo (World)',
+      'Halo - Combat Evolved (Europe)',
+      'Halo (Japan)',
+    ],
+  );
+});
+
+test('names thumbnails the way libretro does', () => {
+  assert.equal(
+    thumbnailUrl('gba', 'Beavis & Butt-Head: Do U. (USA)'),
+    'https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Boxarts/Beavis%20_%20Butt-Head_%20Do%20U.%20(USA).png',
+  );
+  assert.equal(
+    datUrl('psp'),
+    'https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/redump/Sony%20-%20PlayStation%20Portable.dat',
+  );
+});
+
+test('a link names a file beside it, never a path', () => {
+  assert.equal(
+    linkedThumbnail('Game (USA) (v1.05).png'),
+    'Game (USA) (v1.05).png',
+  );
+  assert.equal(linkedThumbnail('../other/Game.png'), null);
+  assert.equal(linkedThumbnail('404: Not Found'), null);
+});
+
+test('reads a GBA game code from its header', () => {
+  const rom = Buffer.alloc(0xc0);
+  rom.write('BPEE', 0xac, 'latin1');
+  assert.equal(gbaGameCode(rom), 'BPEE');
+  assert.equal(gbaGameCode(Buffer.alloc(0xc0)), null);
+});
+
+test('reads an N64 game code in all three byte orders', () => {
+  const z64 = Buffer.alloc(0x40);
+  z64.writeUInt32BE(0x80371240, 0);
+  z64.write('NSME', 0x3b, 'latin1');
+  const v64 = Buffer.from(z64).swap16();
+  const n64 = Buffer.from(z64).swap32();
+  for (const rom of [z64, v64, n64]) assert.equal(n64GameCode(rom), 'NSME');
+  assert.equal(n64GameCode(Buffer.alloc(0x40)), null);
+});
+
+test('puts the dash in a PSP disc ID', () => {
+  assert.equal(pspSerial('ULUS10041'), 'ULUS-10041');
+  assert.equal(pspSerial('ULUS-10041'), null);
+  assert.equal(pspSerial(null), null);
+});

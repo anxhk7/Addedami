@@ -1,0 +1,116 @@
+/**
+ * Box art from libretro's thumbnail collection. Its images are named after
+ * each game's name in libretro's database (No-Intro and Redump DAT files),
+ * so a game's serial is first looked up in its console's DAT.
+ */
+
+/** The consoles looked up this way: their DAT and their thumbnail repo. */
+export const LIBRETRO = {
+  gba: {
+    dat: 'no-intro/Nintendo - Game Boy Advance',
+    repo: 'Nintendo_-_Game_Boy_Advance',
+  },
+  n64: {
+    dat: 'no-intro/Nintendo - Nintendo 64',
+    repo: 'Nintendo_-_Nintendo_64',
+  },
+  psp: {
+    dat: 'redump/Sony - PlayStation Portable',
+    repo: 'Sony_-_PlayStation_Portable',
+  },
+  saturn: { dat: 'redump/Sega - Saturn', repo: 'Sega_-_Saturn' },
+} as const;
+
+export type LibretroSystem = keyof typeof LIBRETRO;
+
+export const isLibretroSystem = (system: string): system is LibretroSystem =>
+  Object.hasOwn(LIBRETRO, system);
+
+export const datUrl = (system: LibretroSystem) =>
+  `https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/${encodeURI(LIBRETRO[system].dat)}.dat`;
+
+/**
+ * Each serial in a DAT and the names of the games that carry it. A game is
+ * a `game ( ... )` block: its name, then fields such as `serial "BPEE"`.
+ */
+export function serialIndex(dat: string): Map<string, string[]> {
+  const index = new Map<string, string[]>();
+  for (const [, block] of dat.matchAll(/^game \(([\s\S]*?)^\)/gm)) {
+    const name = /^\s*name "([^"]*)"/m.exec(block)?.[1];
+    const serial = /^\s*serial "([^"]*)"/m.exec(block)?.[1];
+    if (!name || !serial) continue;
+    const names = index.get(serial) ?? [];
+    index.set(serial, [...names, name]);
+  }
+  return index;
+}
+
+/**
+ * The serials a game may be filed under. Redump lists some of Sega of
+ * America's own Saturn games without the MK- their discs carry.
+ */
+export const serialForms = (system: LibretroSystem, serial: string) =>
+  system === 'saturn' && serial.startsWith('MK-')
+    ? [serial, serial.slice(3)]
+    : [serial];
+
+const REGION_ORDER = ['(USA', '(World', '(Europe'];
+
+/** Names to try for a serial: USA releases first, then World, then Europe. */
+export function namesToTry(names: string[]): string[] {
+  const rank = (name: string) => {
+    const at = REGION_ORDER.findIndex((region) => name.includes(region));
+    return at === -1 ? REGION_ORDER.length : at;
+  };
+  return [...names].sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+}
+
+/**
+ * Where a game's box art is. Thumbnails are named after the game with
+ * &*\/:`<>?\\|" each replaced by an underscore.
+ */
+export const thumbnailUrl = (system: LibretroSystem, name: string) =>
+  `https://raw.githubusercontent.com/libretro-thumbnails/${LIBRETRO[system].repo}/master/Named_Boxarts/${encodeURIComponent(name.replace(/[&*/:`<>?\\|"]/g, '_'))}.png`;
+
+/**
+ * A duplicate thumbnail is kept as a symbolic link, which GitHub serves as
+ * the name of the file it points to. That name, or null if it isn't one.
+ */
+export function linkedThumbnail(body: string): string | null {
+  return /^[^/\\\r\n]{1,250}\.png$/.test(body) ? body : null;
+}
+
+const code = (text: string) => (/^[A-Z0-9]{4}$/.test(text) ? text : null);
+
+/** A GBA game's code from its ROM header (BPEE), or null for homebrew. */
+export const gbaGameCode = (head: Buffer) =>
+  code(head.toString('latin1', 0xac, 0xb0));
+
+/**
+ * An N64 game's code (NSME) from its ROM header. Dumps come in three byte
+ * orders, told apart by the first word: big-endian .z64, .v64 with each
+ * pair of bytes swapped, and .n64 with each four reversed.
+ */
+export function n64GameCode(head: Buffer): string | null {
+  if (head.length < 0x40) return null;
+  const first = head.readUInt32BE(0);
+  const swap =
+    first === 0x80371240
+      ? 0
+      : first === 0x37804012
+        ? 2
+        : first === 0x40123780
+          ? 4
+          : -1;
+  if (swap < 0) return null;
+  const header = Buffer.from(head.subarray(0, 0x40));
+  if (swap === 2) header.swap16();
+  if (swap === 4) header.swap32();
+  return code(header.toString('latin1', 0x3b, 0x3f));
+}
+
+/** A PSP DISC_ID (ULUS10041) in the DAT's form (ULUS-10041), or null. */
+export function pspSerial(discId: string | null): string | null {
+  const match = /^([A-Z]{4})(\d{5})$/.exec(discId ?? '');
+  return match ? `${match[1]}-${match[2]}` : null;
+}
