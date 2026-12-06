@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
+import type { Read } from './discs.ts';
 
 /** Bytes read from the start of a game file; enough for every format below. */
 export const HEAD_SIZE = 0x10000;
@@ -9,7 +11,7 @@ const text = (head: Buffer, at: number, length: number) =>
 /**
  * The GameTDB ID of a GameCube or Wii game, from the first bytes of its
  * file: six characters for discs (GALE01), four for WiiWare and Virtual
- * Console (NAAE). Null for formats that hide it, such as compressed GCZ.
+ * Console (NAAE). A GCZ's head comes unpacked from readHead.
  */
 export function gameIdFromHead(head: Buffer): string | null {
   let id: string;
@@ -42,7 +44,7 @@ export function gameIdFromHead(head: Buffer): string | null {
 /**
  * Whether a Dolphin game is for the GameCube or the Wii. Discs carry a magic
  * word in their header, which compressed formats keep a copy of; WBFS and
- * WAD only hold Wii games. Null when it can't be told, as for GCZ.
+ * WAD only hold Wii games. Null when it can't be told.
  */
 export function dolphinConsole(head: Buffer): 'gamecube' | 'wii' | null {
   const magic = text(head, 0, 4);
@@ -60,14 +62,53 @@ export function dolphinConsole(head: Buffer): 'gamecube' | 'wii' | null {
   return null;
 }
 
-/** The first HEAD_SIZE bytes of a file, or null if it can't be read. */
+/**
+ * The first block of a GCZ (Dolphin's compressed disc image), unpacked: it
+ * starts with the disc's own header. Null if the file isn't one. A 32-byte
+ * header comes first, then each block's offset (its top bit set if it's
+ * stored as is), a checksum per block, and the zlib-compressed blocks.
+ */
+export async function gczHead(read: Read): Promise<Buffer | null> {
+  const header = await read(0, 0x30);
+  if (header.length < 0x30 || header.readUInt32LE(0) !== 0xb10bc001) {
+    return null;
+  }
+  const blockSize = header.readUInt32LE(0x18);
+  const blocks = header.readUInt32LE(0x1c);
+  if (!blocks || blockSize < 0x440 || blockSize > 0x1000000) return null;
+  const stored = 1n << 63n;
+  const first = header.readBigUInt64LE(0x20);
+  const start = first & ~stored;
+  // The next block's offset, or for a lone block the compressed size.
+  const end =
+    blocks > 1
+      ? header.readBigUInt64LE(0x28) & ~stored
+      : header.readBigUInt64LE(0x08);
+  const size = Number(end - start);
+  if (size <= 0 || size > blockSize + 64) return null;
+  const data = await read(0x20 + blocks * 12 + Number(start), size);
+  if (first & stored) return data;
+  try {
+    return inflateSync(data, { maxOutputLength: blockSize });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The first HEAD_SIZE bytes of a file, or of a GCZ's disc; null if it
+ * can't be read.
+ */
 export async function readHead(file: string): Promise<Buffer | null> {
   const handle = await fs.open(file, 'r').catch(() => null);
   if (!handle) return null;
   try {
-    const head = Buffer.alloc(HEAD_SIZE);
-    const { bytesRead } = await handle.read(head, 0, HEAD_SIZE, 0);
-    return head.subarray(0, bytesRead);
+    const read: Read = async (offset, length) => {
+      const bytes = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(bytes, 0, length, offset);
+      return bytes.subarray(0, bytesRead);
+    };
+    return (await gczHead(read)) ?? (await read(0, HEAD_SIZE));
   } finally {
     await handle.close();
   }

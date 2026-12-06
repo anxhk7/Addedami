@@ -315,7 +315,7 @@ async function recordIconColors() {
 /**
  * The console an emulator game is for: by its file name when that fits one
  * console, else read from the file. Undefined when it can't be told, as for
- * a GCZ or a missing file.
+ * a missing file.
  */
 async function consoleOf(
   file: string,
