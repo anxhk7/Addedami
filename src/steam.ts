@@ -120,7 +120,7 @@ export async function findSteamGameFolder(
  * A game's portrait cover: the one the user set in Steam if there is one,
  * else the one Steam cached, else null. Steam keeps the cached one in the
  * game's library cache folder, either directly or, in newer clients, one
- * folder down under a content hash.
+ * folder down under a content hash and named library_capsule.jpg.
  */
 export async function findSteamCover(
   steamPath: string,
@@ -131,15 +131,18 @@ export async function findSteamCover(
   const custom = await customSteamCover(steamPath, appId);
   if (custom) return custom;
   const folder = path.join(steamPath, 'appcache', 'librarycache', appId);
-  const name = 'library_600x900.jpg';
   const subfolders = await fs
     .readdir(folder, { withFileTypes: true })
     .then((items) => items.filter((item) => item.isDirectory()))
     .catch(() => []);
   for (const candidate of [
-    path.join(folder, name),
-    ...subfolders.map((item) => path.join(folder, item.name, name)),
-  ]) {
+    folder,
+    ...subfolders.map((item) => path.join(folder, item.name)),
+  ].flatMap((dir) =>
+    ['library_600x900.jpg', 'library_capsule.jpg'].map((name) =>
+      path.join(dir, name),
+    ),
+  )) {
     if (
       await fs.stat(candidate).then(
         (s) => s.isFile(),

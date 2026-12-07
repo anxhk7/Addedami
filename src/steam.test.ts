@@ -104,8 +104,10 @@ test('finds the cached cover in either library cache layout', async () => {
   const cache = path.join(steam, 'appcache', 'librarycache');
   const flat = path.join(cache, '213610', 'library_600x900.jpg');
   const nested = path.join(cache, '2486820', 'abc123', 'library_600x900.jpg');
+  const capsule = path.join(cache, '252950', 'abc123', 'library_capsule.jpg');
+  const header = path.join(cache, '252950', 'def456', 'library_header.jpg');
   await fs.mkdir(path.join(cache, '2486820', 'def456'), { recursive: true });
-  for (const file of [flat, nested]) {
+  for (const file of [flat, nested, capsule, header]) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, '');
   }
@@ -113,6 +115,7 @@ test('finds the cached cover in either library cache layout', async () => {
   try {
     assert.equal(await findSteamCover(steam, '213610'), flat);
     assert.equal(await findSteamCover(steam, '2486820'), nested);
+    assert.equal(await findSteamCover(steam, '252950'), capsule);
     assert.equal(await findSteamCover(steam, '400'), null);
     assert.equal(await findSteamCover(steam, '999'), null);
     assert.equal(await findSteamCover(steam, '..'), null);
