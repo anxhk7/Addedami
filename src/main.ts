@@ -1369,8 +1369,15 @@ function registerIpc() {
     ) {
       return null;
     }
-    // A start folder that was the program's own folder moves with it.
-    const movesCwd = kind || entry.cwd === path.dirname(entry.target);
+    // A start folder that was the program's own folder moves with it, and
+    // one that's gone is replaced, or launching would fail again.
+    const movesCwd =
+      kind ||
+      entry.cwd.toLowerCase() === path.dirname(entry.target).toLowerCase() ||
+      !(await fs.stat(entry.cwd).then(
+        (stat) => stat.isDirectory(),
+        () => false,
+      ));
     // The file found may be another dump of the game, even another console's.
     const system = kind && (await consoleOf(file, kind));
     library = library.map((item) => {
