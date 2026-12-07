@@ -26,8 +26,8 @@ import {
 } from './sections.tsx';
 import {
   addedSummary,
-  consolePage,
   libraryIndex,
+  ownPage,
   pageKind,
   pageOf,
   parsePages,
@@ -192,13 +192,14 @@ function App() {
       ? pages.list.find((p) => `page-${p.id}` === from)
       : undefined;
     let next = result.library;
-    if (page && !page.system) {
+    if (page && !page.system && !page.steam) {
       // Added while a page is open: it stays on that page, unless its
-      // console has a page of its own. A console page keeps only its
-      // console, so anything else goes where Settings sends it.
+      // console, or Steam, has a page of its own. A console page or the
+      // Steam page keeps only its own, so anything else goes where Settings
+      // sends it.
       const elsewhere = next
         .filter((entry) => !known.has(entry.id))
-        .filter((entry) => !consolePage(entry, pages))
+        .filter((entry) => !ownPage(entry, pages))
         .filter((entry) => pageOf(entry, pages) !== page.id)
         .map((entry) => entry.id);
       if (elsewhere.length > 0) next = await api.setPage(elsewhere, page.id);
@@ -465,6 +466,7 @@ function App() {
         viewKey={page ? `addedami.view.${page.id}` : VIEW_KEY}
         pageId={page?.id ?? null}
         system={page?.system}
+        steam={page?.steam}
         library={shown}
         notice={noticeFor(id)}
         onDismissNotice={() => setNotice(null)}

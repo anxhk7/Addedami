@@ -156,9 +156,11 @@ games show their emulator's icon.
   It holds that console's emulator games, including ones added later;
   Addedami reads each disc to tell GameCube from Wii. Its tab shows the
   console's logo, with the page's name beside it if you rename it.
-- Anything added while a page is open goes on that page. On a console page,
-  other games and programs go where Settings sends them instead, and move to
-  their own console's page once it's made.
+- **Add Steam page** makes a page for your Steam games, including ones added
+  later, so they sit apart from other PC games.
+- Anything added while a page is open goes on that page. On a console page
+  or the Steam page, other games and programs go where Settings sends them
+  instead, and move to their own page once it's made.
 - Move an entry to another page with its ⋯ menu, or several at once with
   Select.
 - Each page keeps its own grid or cover flow view, and the game it had
@@ -212,8 +214,9 @@ games show their emulator's icon.
 - In cover flow, hold a small icon under the cases until it lifts, then drag
   it. Hold it at either end of the strip to scroll further.
 - Sort a page A to Z, or by source: Steam games, then other programs, then
-  emulated games console by console (not on console pages). Each page
-  keeps its own sort. Pick Your order to arrange it by hand again.
+  emulated games console by console (not on console pages or the Steam
+  page). Each page keeps its own sort. Pick Your order to arrange it by hand
+  again.
 - Click Select, or Ctrl+click and Shift+click tiles, then move or remove them
   all at once. Ctrl+A selects all; Esc stops selecting.
 

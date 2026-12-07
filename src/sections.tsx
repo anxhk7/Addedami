@@ -247,6 +247,8 @@ export function LibrarySection(props: {
   pageId: string | null;
   /** A console page's console: Add game starts with its emulator. */
   system?: SystemId;
+  /** Set on the Steam page. */
+  steam?: true;
   library: Entry[];
   notice: Notice | null;
   onDismissNotice: () => void;
@@ -270,8 +272,9 @@ export function LibrarySection(props: {
     props.viewKey,
     VIEWS.map((option) => option.id),
   );
-  // A console page's games all have one source.
-  const sorts = props.system ? SORTS.filter((id) => id !== 'source') : SORTS;
+  // A console page's games, or the Steam page's, all have one source.
+  const sorts =
+    props.system || props.steam ? SORTS.filter((id) => id !== 'source') : SORTS;
   const [sort, setSort] = useChoice(
     pageId ? `addedami.sort.${pageId}` : 'addedami.librarySort',
     sorts,
