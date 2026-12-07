@@ -1480,7 +1480,10 @@ button.add-orb:active {
   white-space: nowrap;
 }
 
+/* Every page stays mounted, each with its own ⋯; unscoped, the bar would
+   anchor to a hidden page's and hide with it. */
 .cover-play {
+  anchor-scope: --cover-more;
   display: flex;
   gap: 10px;
   align-items: center;
