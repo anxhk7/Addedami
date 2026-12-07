@@ -39,22 +39,28 @@ window.addEventListener('drop', (event) => {
     .then((result: AddResult) => dropListeners.forEach((l) => l(result)));
 });
 
-// The renderer's only way to reach the system. Keep it small.
+// The renderer's only way to reach the system. Keep it small. Calls that
+// take nothing still pass on what they're given (`none`), so main can
+// refuse a call made with arguments instead of quietly running it.
 const api = {
   /** Null until settings have been saved once. */
-  settings: (): Promise<Settings | null> => ipcRenderer.invoke('settings:get'),
+  settings: (...none: []): Promise<Settings | null> =>
+    ipcRenderer.invoke('settings:get', ...none),
   /** Resolves once the setting is on disk. */
   setSetting: (key: string, value: string): Promise<void> =>
     ipcRenderer.invoke('settings:set', key, value),
   /** Whether Windows opens Addedami at sign-in; null if it isn't installed. */
-  openAtSignIn: (): Promise<boolean | null> =>
-    ipcRenderer.invoke('startup:get'),
+  openAtSignIn: (...none: []): Promise<boolean | null> =>
+    ipcRenderer.invoke('startup:get', ...none),
   setOpenAtSignIn: (on: boolean): Promise<boolean | null> =>
     ipcRenderer.invoke('startup:set', on),
-  list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
+  list: (...none: []): Promise<Entry[]> =>
+    ipcRenderer.invoke('library:list', ...none),
   /** Programs, Steam games and emulators on this PC, as far as new. */
-  find: (): Promise<{ programs: FoundProgram[]; emulators: FoundEmulator[] }> =>
-    ipcRenderer.invoke('discover:find'),
+  find: (
+    ...none: []
+  ): Promise<{ programs: FoundProgram[]; emulators: FoundEmulator[] }> =>
+    ipcRenderer.invoke('discover:find', ...none),
   /** Asks main to pick another games folder for an emulator Get started shows. */
   pickFoundFolder: (kind: EmulatorKind): Promise<FoundFolder | string | null> =>
     ipcRenderer.invoke('discover:pick-folder', kind),
@@ -96,8 +102,8 @@ const api = {
   /** Opens File Explorer on the program. Resolves to an error message or null. */
   showInFolder: (id: string): Promise<LaunchProblem | null> =>
     ipcRenderer.invoke('library:show', id),
-  emulators: (): Promise<EmulatorInfo[]> =>
-    ipcRenderer.invoke('emulators:list'),
+  emulators: (...none: []): Promise<EmulatorInfo[]> =>
+    ipcRenderer.invoke('emulators:list', ...none),
   /** Asks main to open a file picker for the emulator's .exe. */
   chooseEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:choose', kind),
@@ -109,8 +115,8 @@ const api = {
     ipcRenderer.invoke('emulators:add-folder', kind),
   clearEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:clear', kind),
-  updates: (): Promise<{ version: string; state: UpdateState }> =>
-    ipcRenderer.invoke('updates:get'),
+  updates: (...none: []): Promise<{ version: string; state: UpdateState }> =>
+    ipcRenderer.invoke('updates:get', ...none),
   /** Calls back each time updating moves on. Returns an unsubscribe. */
   onUpdateState: (listener: (state: UpdateState) => void) => {
     const relay = (_event: IpcRendererEvent, state: UpdateState) =>
@@ -120,9 +126,11 @@ const api = {
       ipcRenderer.off('updates:state', relay);
     };
   },
-  checkForUpdates: (): Promise<void> => ipcRenderer.invoke('updates:check'),
+  checkForUpdates: (...none: []): Promise<void> =>
+    ipcRenderer.invoke('updates:check', ...none),
   /** Quits and starts the downloaded version. */
-  restartToUpdate: (): Promise<void> => ipcRenderer.invoke('updates:restart'),
+  restartToUpdate: (...none: []): Promise<void> =>
+    ipcRenderer.invoke('updates:restart', ...none),
 };
 
 contextBridge.exposeInMainWorld('addedami', api);

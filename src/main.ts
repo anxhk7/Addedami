@@ -745,13 +745,34 @@ type SteamGame = { steamAppId: string; name: string; icon: string };
 type EmulatorChoice = { emulator: EmulatorKind; exe: string };
 type FolderChoice = { emulator: EmulatorKind; folder: string };
 /**
- * What scans found, by the ID the page got for each. Kept across scans, so
- * two scans that finish out of order can't strand the page's IDs.
+ * What the latest scan found, by the ID the page got for each. Only the
+ * latest scan's IDs are accepted, and only once: an older page's choices
+ * may no longer be what the user sees.
  */
 const found = new Map<
   string,
   Program | SteamGame | EmulatorChoice | FolderChoice
 >();
+/** Scans started, so one that a newer scan overtook can take its IDs back. */
+let scans = 0;
+
+/** Scans, replacing any IDs an earlier scan made up. */
+async function scan(): Promise<{
+  programs: FoundProgram[];
+  emulators: FoundEmulator[];
+}> {
+  const mine = ++scans;
+  found.clear();
+  const result = await findOnPC();
+  if (mine !== scans) {
+    for (const { id } of result.programs) found.delete(id);
+    for (const emulator of result.emulators) {
+      if (emulator.id) found.delete(emulator.id);
+      for (const { id } of emulator.folders) found.delete(id);
+    }
+  }
+  return result;
+}
 
 /** A games folder to offer, if it holds games not in the library yet. */
 async function foundFolder(
@@ -986,24 +1007,31 @@ async function pickFoundFolder(
  * first, then their folders' games added.
  */
 async function addFound(choices: unknown): Promise<AddResult> {
-  if (!Array.isArray(choices)) return nothingAdded();
+  if (
+    !Array.isArray(choices) ||
+    !choices.every(
+      (choice) =>
+        typeof choice?.id === 'string' && typeof choice.game === 'boolean',
+    )
+  ) {
+    return nothingAdded();
+  }
   const apps: string[] = [];
   const games: string[] = [];
   const steamGames: SteamGame[] = [];
   const setUps: EmulatorChoice[] = [];
   const gameFolders: FolderChoice[] = [];
   const seen = new Set<string>();
-  for (const choice of choices as unknown[]) {
-    if (typeof choice !== 'object' || choice === null) continue;
-    const { id, game } = choice as { id?: unknown; game?: unknown };
-    const item = typeof id === 'string' ? found.get(id) : undefined;
-    if (!item || seen.has(id as string)) continue;
-    seen.add(id as string);
+  for (const { id, game } of choices as { id: string; game: boolean }[]) {
+    const item = found.get(id);
+    if (!item || seen.has(id)) continue;
+    seen.add(id);
     if ('steamAppId' in item) steamGames.push(item);
     else if ('exe' in item) setUps.push(item);
     else if ('folder' in item) gameFolders.push(item);
-    else (game === true ? games : apps).push(item.source);
+    else (game ? games : apps).push(item.source);
   }
+  found.clear();
   // One already set up keeps its .exe.
   const newSetUps = setUps.filter(({ emulator }) => !emulatorPaths[emulator]);
   for (const { emulator, exe } of newSetUps) emulatorPaths[emulator] = exe;
@@ -1732,8 +1760,22 @@ async function loadDat(system: LibretroSystem): Promise<string> {
   return text;
 }
 
+/**
+ * A handler for a call that takes nothing. The bridge passes on whatever
+ * the page gave, so a call with arguments is refused rather than ignored.
+ */
+function noArgs<T>(handler: () => T) {
+  return (_event: IpcMainInvokeEvent, ...args: unknown[]) => {
+    if (args.length > 0) throw new Error('This call takes no arguments.');
+    return handler();
+  };
+}
+
 function registerIpc() {
-  ipcMain.handle('settings:get', () => settings);
+  ipcMain.handle(
+    'settings:get',
+    noArgs(() => settings),
+  );
   ipcMain.handle('settings:set', (_event, key: unknown, value: unknown) => {
     const changed = withSetting(settings, key, value);
     if (!changed) return;
@@ -1742,25 +1784,34 @@ function registerIpc() {
   });
   // Null when not installed, as in development: there's no Update.exe.
   // Windows' own Startup apps switch counts, so read whether it will run.
-  ipcMain.handle('startup:get', async () =>
-    (await isFile(loginItem.path))
-      ? app.getLoginItemSettings(loginItem).executableWillLaunchAtLogin
-      : null,
+  ipcMain.handle(
+    'startup:get',
+    noArgs(async () =>
+      (await isFile(loginItem.path))
+        ? app.getLoginItemSettings(loginItem).executableWillLaunchAtLogin
+        : null,
+    ),
   );
   ipcMain.handle('startup:set', async (_event, on: unknown) => {
     if (typeof on !== 'boolean' || !(await isFile(loginItem.path))) return null;
     app.setLoginItemSettings({ ...loginItem, openAtLogin: on, enabled: on });
     return app.getLoginItemSettings(loginItem).executableWillLaunchAtLogin;
   });
-  ipcMain.handle('library:list', () => library);
-  ipcMain.handle('discover:find', findOnPC);
+  ipcMain.handle(
+    'library:list',
+    noArgs(() => library),
+  );
+  ipcMain.handle('discover:find', noArgs(scan));
   ipcMain.handle('discover:pick-folder', pickFoundFolder);
   ipcMain.handle('discover:add', (_event, choices: unknown) =>
     addFound(choices),
   );
   // Steam games come as the .url shortcuts Steam puts on the desktop.
-  ipcMain.handle('library:add-programs', (event, source: unknown) =>
-    pickAndAdd(
+  ipcMain.handle('library:add-programs', (event, source: unknown) => {
+    if (source !== 'programs' && source !== 'pc-game' && source !== 'steam') {
+      return nothingAdded();
+    }
+    return pickAndAdd(
       event,
       source === 'steam'
         ? {
@@ -1777,9 +1828,9 @@ function registerIpc() {
               { name: 'Programs and shortcuts', extensions: ['exe', 'lnk'] },
             ],
           },
-    ),
-  );
-  ipcMain.handle('emulators:list', emulatorList);
+    );
+  });
+  ipcMain.handle('emulators:list', noArgs(emulatorList));
   ipcMain.handle('emulators:choose', async (event, kind: unknown) => {
     if (!isEmulatorKind(kind)) return emulatorList();
     const result = await openDialog(event, {
@@ -1982,14 +2033,17 @@ function registerIpc() {
       return null;
     },
   );
-  ipcMain.handle('updates:get', () => ({
-    version: app.getVersion(),
-    state: updateState,
-  }));
-  ipcMain.handle('updates:check', () => checkForUpdates());
-  ipcMain.handle('updates:restart', () => {
-    if (updateState === 'ready') autoUpdater.quitAndInstall();
-  });
+  ipcMain.handle(
+    'updates:get',
+    noArgs(() => ({ version: app.getVersion(), state: updateState })),
+  );
+  ipcMain.handle('updates:check', noArgs(checkForUpdates));
+  ipcMain.handle(
+    'updates:restart',
+    noArgs(() => {
+      if (updateState === 'ready') autoUpdater.quitAndInstall();
+    }),
+  );
 }
 
 // Squirrel reads the RELEASES file of the newest GitHub release and
