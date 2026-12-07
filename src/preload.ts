@@ -52,7 +52,7 @@ const api = {
     ipcRenderer.invoke('startup:set', on),
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
   /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */
-  addPrograms: (source: 'programs' | 'steam'): Promise<AddResult> =>
+  addPrograms: (source: 'programs' | 'pc-game' | 'steam'): Promise<AddResult> =>
     ipcRenderer.invoke('library:add-programs', source),
   /** Calls back with the result of each drop. Returns an unsubscribe. */
   onDrop: (listener: DropListener) => {

@@ -1283,7 +1283,7 @@ function registerIpc() {
             filters: [{ name: 'Steam game shortcuts', extensions: ['url'] }],
           }
         : {
-            title: 'Add a program',
+            title: source === 'pc-game' ? 'Add a PC game' : 'Add a program',
             defaultPath: app.getPath('desktop'),
             properties: ['openFile', 'multiSelections'],
             filters: [
@@ -1296,7 +1296,7 @@ function registerIpc() {
   ipcMain.handle('emulators:choose', async (event, kind: unknown) => {
     if (!isEmulatorKind(kind)) return emulatorList();
     const result = await openDialog(event, {
-      title: `Choose ${EMULATORS[kind].name}`,
+      title: `Find ${EMULATORS[kind].name}'s .exe`,
       defaultPath: emulatorPaths[kind] ?? app.getPath('desktop'),
       properties: ['openFile'],
       filters: [{ name: 'Programs', extensions: ['exe'] }],
@@ -1338,7 +1338,7 @@ function registerIpc() {
     const folder = result.filePaths[0];
     const games = await findGames(folder, kind);
     if (games.length === 0) {
-      return nothingAdded([`No ${name} games in ${folder}.`]);
+      return nothingAdded([`No ${name} games in that folder.`]);
     }
     return addFromPaths(games, kind);
   });
@@ -1364,7 +1364,9 @@ function registerIpc() {
     if (!entry || entry.steamAppId) return null;
     const kind = entry.emulator;
     const result = await openDialog(event, {
-      title: `Locate ${entry.name}`,
+      title: kind
+        ? `Find ${entry.name}'s game file`
+        : `Find ${entry.name}'s program`,
       defaultPath: entry.target,
       properties: ['openFile'],
       filters: [

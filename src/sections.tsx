@@ -112,7 +112,8 @@ function NoticeView(props: { notice: Notice | null; onDismiss: () => void }) {
 }
 
 /** Where something is added from, as the Add menu offers it. */
-type Source = 'emulated' | 'steam' | 'programs';
+/** A PC game is added like any program; the source only titles the picker. */
+type Source = 'emulated' | 'steam' | 'programs' | 'pc-game';
 
 const SOURCES: Record<
   Exclude<PageKind, 'apps'>,
@@ -122,7 +123,7 @@ const SOURCES: Record<
     {
       source: 'emulated',
       title: 'Emulated game',
-      detail: 'A disc or cartridge, played in an emulator',
+      detail: 'A game file, played in an emulator',
     },
     {
       source: 'steam',
@@ -130,7 +131,7 @@ const SOURCES: Record<
       detail: 'Its shortcut from your desktop',
     },
     {
-      source: 'programs',
+      source: 'pc-game',
       title: 'PC game',
       detail: 'Its .exe or a shortcut to it',
     },
@@ -138,13 +139,13 @@ const SOURCES: Record<
   items: [
     {
       source: 'programs',
-      title: 'App or program',
+      title: 'Program',
       detail: 'Its .exe or a shortcut to it',
     },
     {
       source: 'emulated',
       title: 'Emulated game',
-      detail: 'A disc or cartridge, played in an emulator',
+      detail: 'A game file, played in an emulator',
     },
     {
       source: 'steam',
@@ -249,7 +250,7 @@ export function LibrarySection(props: {
   onShowInFolder: (entry: Entry) => void;
   onCover: (entry: Entry, how: 'choose' | 'reset') => void;
   onMove: (id: string, to: number) => void;
-  onAdd: (source: 'programs' | 'steam') => void;
+  onAdd: (source: 'programs' | 'pc-game' | 'steam') => void;
   emulators: EmulatorInfo[];
   onChooseEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
   onAddEmulated: (
@@ -378,7 +379,7 @@ export function LibrarySection(props: {
         <div className="empty">
           <p>
             {pageId
-              ? `Nothing on this page yet. Use ${addLabel(kind)} above or drag files onto the window to add them here, or move something here with its ⋯ menu.`
+              ? `Nothing on this page yet. Use ${addLabel(kind)} above, drag files onto the window, or move something here with its ⋯ menu.`
               : `Your library is empty. Use ${addLabel(kind)} above, or drag programs, shortcuts or games onto this window.`}
           </p>
         </div>
@@ -466,7 +467,9 @@ export function LibrarySection(props: {
                   confirming Remove and delete on a second press. */}
               {confirming ? (
                 <Fragment key="confirm">
-                  <p>Remove {ticked.length} from library?</p>
+                  <p>
+                    Remove {countOf(ticked.length, shown)} from your library?
+                  </p>
                   <button
                     className="button plain"
                     autoFocus
@@ -496,7 +499,7 @@ export function LibrarySection(props: {
                   {pageMove && (
                     <select
                       className="move-select"
-                      aria-label="Move the selected to a page"
+                      aria-label="Move selected items to another page"
                       value=""
                       disabled={ticked.length === 0}
                       onChange={(event) => {
@@ -716,8 +719,8 @@ export function SettingsSection(props: {
           <fieldset className="setting">
             <legend>Emulators</legend>
             <p className="hint">
-              Add an emulator here. Add its games with Add games folder, with
-              Add game on the Games page, or by dragging them onto the window.
+              Choose an emulator, then add its games from a folder or drag game
+              files onto the window.
             </p>
             <ul className="emulators">
               {added.map((emulator) => (
@@ -744,7 +747,7 @@ export function SettingsSection(props: {
                       className="button plain"
                       onClick={() => props.onChooseEmulator(emulator.kind)}
                     >
-                      Change executable
+                      Change .exe
                     </button>
                     <button
                       className="button plain"
