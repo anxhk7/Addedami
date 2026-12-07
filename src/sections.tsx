@@ -302,10 +302,11 @@ export function LibrarySection(props: {
   }
 
   function onGridKey(event: KeyboardEvent) {
-    if (!selection) return;
+    // Ctrl+A in a rename field selects its text, not the tiles.
+    if (event.target instanceof HTMLInputElement) return;
     if (event.key === 'Escape') {
-      stopSelecting();
-    } else if (event.key === 'a' && event.ctrlKey) {
+      if (selection) stopSelecting();
+    } else if (event.key.toLowerCase() === 'a' && event.ctrlKey) {
       event.preventDefault();
       setSelection(new Set(library.map((entry) => entry.id)));
     }
@@ -328,6 +329,8 @@ export function LibrarySection(props: {
             onClick={() =>
               selection ? stopSelecting() : setSelection(new Set())
             }
+            // Clicking Select leaves focus here, not in the grid.
+            onKeyDown={onGridKey}
           >
             Select
           </button>
