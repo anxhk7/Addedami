@@ -366,6 +366,8 @@ async function recordConsoles() {
   if (changed) await saveLibrary();
 }
 
+const realPath = (file: string) => fs.realpath(file).catch(() => file);
+
 /**
  * Adds programs and games. A game goes to an emulator for the console it's
  * for: `prefer` when that one plays it (a folder added from its row in
@@ -378,7 +380,10 @@ async function addFromPaths(
   const errors: string[] = [];
   const before = library.length;
   let skipped = 0;
-  for (const source of paths) {
+  for (const given of paths) {
+    // An 8.3 name or a link becomes the file's own path, so a file added
+    // both ways is seen as a duplicate.
+    const source = await realPath(given);
     try {
       if (source.toLowerCase().endsWith('.url')) {
         const entry = await steamFromPath(source);
@@ -409,6 +414,7 @@ async function addFromPaths(
       const shortcut = source.toLowerCase().endsWith('.lnk')
         ? shell.readShortcutLink(source)
         : undefined;
+      if (shortcut?.target) shortcut.target = await realPath(shortcut.target);
       const entry = newEntry(randomUUID(), source, shortcut);
       if (isInLibrary(library, entry)) {
         skipped++;
