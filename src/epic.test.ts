@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  epicBoxArt,
+  epicCatalog,
+  epicGameOf,
+  epicInstall,
+  isEpicContent,
+} from './epic.ts';
+
+const FORTNITE = {
+  AppName: 'Fortnite',
+  MainGameAppName: 'Fortnite',
+  InstallLocation: 'D:/Epic Games/Fortnite',
+  CatalogNamespace: 'fn',
+  CatalogItemId: '4fe75bbc5a674f4f9b356b5c90567da5',
+};
+const GAME = {
+  folder: 'D:\\Epic Games\\Fortnite',
+  namespace: 'fn',
+  id: '4fe75bbc5a674f4f9b356b5c90567da5',
+};
+
+test("a manifest gives its game's folder and catalog item", () => {
+  assert.deepEqual(epicInstall(FORTNITE), GAME);
+  assert.deepEqual(
+    epicInstall({ ...FORTNITE, MainGameAppName: undefined }),
+    GAME,
+  );
+  // An add-on in the game's folder.
+  assert.equal(
+    epicInstall({ ...FORTNITE, AppName: 'aa31f9e94e844b299ca757d1d0b97a09' }),
+    null,
+  );
+  assert.equal(epicInstall({ ...FORTNITE, InstallLocation: 'Fortnite' }), null);
+  assert.equal(epicInstall({ ...FORTNITE, CatalogItemId: '../x' }), null);
+  assert.equal(epicInstall(null), null);
+});
+
+test("a program is an Epic game's when it's in the game's folder", () => {
+  const exe =
+    'D:\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteLauncher.exe';
+  assert.deepEqual(epicGameOf(exe, [GAME]), GAME);
+  assert.deepEqual(epicGameOf(exe.toUpperCase(), [GAME]), GAME);
+  assert.equal(epicGameOf('D:\\Epic Games\\FortniteX\\Game.exe', [GAME]), null);
+});
+
+test("the catalog gives a game's tall art, from Epic's CDN only", () => {
+  const tall =
+    'https://cdn1.epicgames.com/item/fn/Blade_1200x1600-6c88e2d63466451ba341e67e08c33dbc';
+  const item = (url: string) => ({
+    id: GAME.id,
+    namespace: 'fn',
+    keyImages: [
+      { type: 'DieselGameBox', url: 'https://cdn1.epicgames.com/item/fn/w' },
+      { type: 'DieselGameBoxTall', url },
+    ],
+  });
+  const catcache = (items: unknown) =>
+    Buffer.from(JSON.stringify(items)).toString('base64');
+  assert.equal(epicBoxArt(epicCatalog(catcache([item(tall)])), GAME), tall);
+  assert.equal(
+    epicBoxArt(epicCatalog(catcache([item(tall)])), {
+      ...GAME,
+      namespace: 'other',
+    }),
+    null,
+  );
+  assert.equal(
+    epicBoxArt([item('https://example.com/item/fn/tall')], GAME),
+    null,
+  );
+  assert.equal(epicBoxArt([{ id: GAME.id, namespace: 'fn' }], GAME), null);
+  assert.deepEqual(epicCatalog('not base64 json'), []);
+  assert.deepEqual(epicCatalog(catcache({})), []);
+});
+
+test("only Epic's CDN over HTTPS is Epic content", () => {
+  assert.equal(isEpicContent('https://cdn1.epicgames.com/item/fn/x'), true);
+  assert.equal(isEpicContent('http://cdn1.epicgames.com/item/fn/x'), false);
+  assert.equal(isEpicContent('https://cdn1.epicgames.com.evil.net/x'), false);
+  assert.equal(isEpicContent('nonsense'), false);
+});
