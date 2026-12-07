@@ -528,8 +528,8 @@ button.add-orb:active {
   }
 }
 
-/* The same toolbar on every page: the count at the left, then Select, Add
-   and the view switch at the right, so the switch never moves. */
+/* The same toolbar on every page: the count at the left, then Sort, Select,
+   Add and the view switch at the right, so the switch never moves. */
 .toolbar {
   display: flex;
   flex: none;
@@ -2336,7 +2336,8 @@ button.add-orb:active {
   outline-offset: -2px;
 }
 
-.move-select {
+.move-select,
+.sort-select {
   padding: 8px 12px;
   border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
   border-radius: 999px;

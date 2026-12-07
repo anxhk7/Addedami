@@ -75,7 +75,8 @@ export function CoverFlow(props: {
   onShowInFolder: (entry: Entry) => void;
   onCover: (entry: Entry, how: 'choose' | 'reset') => void;
   onRemove: (entry: Entry) => void;
-  onMove: (id: string, to: number) => void;
+  /** Left out on a sorted page: its games can't be picked up to move. */
+  onMove?: (id: string, to: number) => void;
 }) {
   const { library } = props;
   const [selected, setSelected] = useState(0);
@@ -234,7 +235,7 @@ export function CoverFlow(props: {
       // Holding still on an icon picks it up, Wii Menu style; moving first
       // scrubs instead.
       hold:
-        index < 0
+        index < 0 || !props.onMove
           ? 0
           : window.setTimeout(
               () => setCarry({ id: library[index].id, from: index, to: index }),
@@ -314,7 +315,7 @@ export function CoverFlow(props: {
       cancelAnimationFrame(pressed.frame);
     }
     if (carry && carry.to !== carry.from) {
-      props.onMove(carry.id, carry.to);
+      props.onMove?.(carry.id, carry.to);
       // The same game stays in the middle, wherever it now sits.
       setSelected(
         moveEntry(library, carry.id, carry.to).findIndex(

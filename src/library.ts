@@ -4,6 +4,7 @@ import {
   gameName,
   isEmulatorKind,
   isSystemId,
+  SYSTEMS,
   type EmulatorKind,
   type SystemId,
 } from './emulators.ts';
@@ -233,4 +234,32 @@ export function moveEntry<T extends { id: string }>(
   const rest = library.filter((_, index) => index !== from);
   rest.splice(Math.max(0, Math.min(rest.length, to)), 0, library[from]);
   return rest;
+}
+
+/** How a page lists its entries; `own` is the order they were arranged in. */
+export const SORTS = ['own', 'name', 'source'] as const;
+export type Sort = (typeof SORTS)[number];
+
+// Numbers in names count up (Sonic 2 before Sonic 10), and case is ignored.
+const byName = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+}).compare;
+
+/** Steam games, then other programs, then emulated games console by console. */
+const source = (entry: Entry) =>
+  entry.steamAppId
+    ? '0'
+    : entry.emulator
+      ? `2${entry.system ? SYSTEMS[entry.system].name : ''}`
+      : '1';
+
+/** The entries in the given order, A to Z within each source. */
+export function sortEntries(library: Entry[], sort: Sort): Entry[] {
+  if (sort === 'own') return library;
+  return [...library].sort(
+    (a, b) =>
+      (sort === 'source' ? byName(source(a), source(b)) : 0) ||
+      byName(a.name, b.name),
+  );
 }
