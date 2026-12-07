@@ -7,6 +7,7 @@ import {
   GAP,
   MAX_STAGE,
   REFLECTION,
+  wheelSteps,
 } from './coverflow-layout.ts';
 
 test('cases are sized by height, within limits', () => {
@@ -46,4 +47,17 @@ test('a case keeps the standard height when tall, the standard area when wide', 
   }
   // A 3:2 card: one and a half cases wide, two-thirds of a case's height.
   assert.ok(Math.abs(caseScale(1.5) - 1.5) < 1e-9);
+});
+
+test('a mouse notch moves one cover; a touchpad adds up', () => {
+  let left = 0;
+  for (let notch = 0; notch < 5; notch++) {
+    const step = wheelSteps(left, 100);
+    assert.equal(step.steps, 1);
+    left = step.left;
+  }
+  assert.deepEqual(wheelSteps(0, -100), { steps: -1, left: 0 });
+  assert.deepEqual(wheelSteps(0, 20), { steps: 0, left: 20 });
+  assert.deepEqual(wheelSteps(50, 20), { steps: 1, left: 10 });
+  assert.deepEqual(wheelSteps(-50, -20), { steps: -1, left: -10 });
 });
