@@ -246,11 +246,35 @@ export async function isoFile(
 }
 
 /**
- * The data file a .cue sheet's first track is in, as a bare file name: the
- * sheet's tracks sit beside it, so a path in it is never followed elsewhere.
+ * The files a .cue sheet's tracks are in, as bare file names: the sheet's
+ * tracks sit beside it, so a path in it is never followed elsewhere.
  */
-export function cueDataFile(text: string): string | null {
-  return bareName(/^\s*FILE\s+(?:"([^"]+)"|(\S+))/im.exec(text));
+export function cueFiles(text: string): string[] {
+  return Array.from(
+    text.matchAll(/^\s*FILE\s+(?:"([^"]+)"|(\S+))/gim),
+    bareName,
+  ).filter((name) => name !== null);
+}
+
+/** The data file a .cue sheet's first track is in, as a bare file name. */
+export const cueDataFile = (text: string): string | null =>
+  cueFiles(text)[0] ?? null;
+
+/**
+ * What's wrong with a .cue dump, or null if every track file its sheet
+ * lists is beside it: emulators open the sheet and read the tracks from its
+ * folder. `beside` holds the folder's file names in lower case.
+ */
+export function cueProblem(text: string, beside: Set<string>): string | null {
+  const tracks = cueFiles(text);
+  if (tracks.length === 0) {
+    return "something's wrong with the dump: its .cue lists no track files.";
+  }
+  const missing = tracks.filter((track) => !beside.has(track.toLowerCase()));
+  if (missing.length === 0) return null;
+  const names = missing.map((track) => `"${track}"`).join(', ');
+  const verb = missing.length === 1 ? "isn't" : "aren't";
+  return `something's wrong with the dump: ${names} ${verb} beside its .cue. Keep every track file in the .cue's folder.`;
 }
 
 /**
@@ -264,7 +288,7 @@ export function gdiDataFile(text: string): string | null {
   );
 }
 
-const bareName = (match: RegExpExecArray | null) => {
+const bareName = (match: RegExpMatchArray | null) => {
   const name = match?.[1] ?? match?.[2];
   return name ? (name.split(/[\\/]/).pop() ?? null) : null;
 };

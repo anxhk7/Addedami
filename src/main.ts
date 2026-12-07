@@ -108,6 +108,7 @@ import {
 } from './emulators.ts';
 import {
   cueDataFile,
+  cueProblem,
   discSystem,
   gdiDataFile,
   isoFile,
@@ -293,6 +294,27 @@ async function discImage(file: string): Promise<string | null> {
   return track && path.join(path.dirname(file), track);
 }
 
+/**
+ * What's wrong with a .cue game's dump, as a reason, or null. Other game
+ * files have no sheet to check, and a missing sheet is reported as missing.
+ */
+async function dumpProblem(file: string): Promise<string | null> {
+  if (path.extname(file).toLowerCase() !== '.cue') return null;
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat?.isFile()) return null;
+  // A sheet is text a few lines long; a big file renamed lists no tracks.
+  const text = stat.size <= 64 * 1024 ? await fs.readFile(file, 'latin1') : '';
+  const items = await fs
+    .readdir(path.dirname(file), { withFileTypes: true })
+    .catch(() => []);
+  const beside = new Set(
+    items
+      .filter((item) => item.isFile())
+      .map((item) => item.name.toLowerCase()),
+  );
+  return cueProblem(text, beside);
+}
+
 /** Runs `use` with reads from the file; null if it can't be opened. */
 async function readFrom<T>(
   file: string,
@@ -429,6 +451,9 @@ async function addFromPaths(
           skipped++;
           continue;
         }
+        // Before reading the disc: a missing track would read as no console.
+        const problem = await dumpProblem(source);
+        if (problem) throw new Error(problem);
         const consoles = new Set(
           kinds.flatMap((kind) => consolesFor(kind, source)),
         );
@@ -607,6 +632,8 @@ async function launchGame(
       locate: 'game',
     };
   }
+  const problem = await dumpProblem(entry.target);
+  if (problem) return { message: `Couldn't start ${entry.name}: ${problem}` };
   // No shell, and the game path is its own argument, quoted by Node.
   const child = spawn(exe, launchArgs(kind, entry.target), {
     cwd: path.dirname(exe),
