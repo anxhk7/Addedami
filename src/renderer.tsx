@@ -551,7 +551,6 @@ function App() {
           <button
             id="settings-tab"
             className="gear"
-            aria-label="Settings"
             title="Settings"
             aria-current={activeId === 'settings' ? 'page' : undefined}
             aria-controls="settings-panel"

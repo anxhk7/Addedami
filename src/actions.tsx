@@ -162,7 +162,6 @@ export function EntryActions(props: {
           <Fragment key="actions">
             <button
               className="entry-action"
-              aria-label="Rename"
               title="Rename"
               autoFocus
               onClick={() => closeBar(props.onRename)}
@@ -171,7 +170,6 @@ export function EntryActions(props: {
             </button>
             <button
               className="entry-action"
-              aria-label="Show in folder"
               title="Show in folder"
               onClick={() => closeBar(props.onShowInFolder)}
             >
@@ -180,7 +178,6 @@ export function EntryActions(props: {
             {/* With a chosen cover, it also offers to go back to the original. */}
             <button
               className="entry-action"
-              aria-label="Change cover"
               title="Change cover"
               onClick={() =>
                 entry.cover
@@ -193,7 +190,6 @@ export function EntryActions(props: {
             {others.length > 0 && (
               <button
                 className="entry-action"
-                aria-label="Move to another page"
                 title="Move to another page"
                 onClick={() => setMode('move')}
               >
@@ -202,7 +198,6 @@ export function EntryActions(props: {
             )}
             <button
               className="entry-action danger"
-              aria-label="Remove from library"
               title="Remove from library"
               onClick={() => setMode('confirm')}
             >
