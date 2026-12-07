@@ -9,7 +9,14 @@ import {
   type MouseEvent,
   type Ref,
 } from 'react';
-import { idsBetween, moveEntry, type Entry } from './library.ts';
+import {
+  idsBetween,
+  moveEntry,
+  sortEntries,
+  SORTS,
+  type Entry,
+  type Sort,
+} from './library.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
@@ -47,14 +54,19 @@ const VIEWS = [
   { id: 'grid', title: 'Grid', icon: <LibraryIcon /> },
   { id: 'coverflow', title: 'Cover flow', icon: <CoverFlowIcon /> },
 ] as const;
-type View = (typeof VIEWS)[number]['id'];
+const SORT_NAMES: Record<Sort, string> = {
+  own: 'Your order',
+  name: 'A to Z',
+  source: 'By source',
+};
 
-function useView(key: string) {
-  const [view, setView] = useState<View>(() =>
-    getSetting(key) === 'coverflow' ? 'coverflow' : 'grid',
+/** A saved choice; anything else in the setting means the first choice. */
+function useChoice<T extends string>(key: string, choices: readonly T[]) {
+  const [choice, setChoice] = useState<T>(
+    () => choices.find((c) => c === getSetting(key)) ?? choices[0],
   );
-  useEffect(() => setSetting(key, view), [key, view]);
-  return [view, setView] as const;
+  useEffect(() => setSetting(key, choice), [key, choice]);
+  return [choice, setChoice] as const;
 }
 
 /** A result or a problem to show on a page, with ways to act on it. */
@@ -253,9 +265,19 @@ export function LibrarySection(props: {
     kind: EmulatorKind,
   ) => Promise<boolean>;
 }) {
-  const { library, pageId, kind } = props;
+  const { pageId, kind } = props;
+  const [view, setView] = useChoice(
+    props.viewKey,
+    VIEWS.map((option) => option.id),
+  );
+  const [sort, setSort] = useChoice(
+    pageId ? `addedami.sort.${pageId}` : 'addedami.librarySort',
+    SORTS,
+  );
+  // Moves are by index in the page's own order, so a sorted page can't move.
+  const sorted = sort !== 'own';
+  const library = sortEntries(props.library, sort);
   const shown = shownKind(kind, library, Boolean(props.system));
-  const [view, setView] = useView(props.viewKey);
   const [addingGame, setAddingGame] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   // Games are played; anything else, or a program on a mixed page, is opened.
@@ -319,6 +341,21 @@ export function LibrarySection(props: {
       <header className="toolbar">
         <h1 className="visually-hidden">{props.title}</h1>
         <p className="count">{countOf(library.length, shown)}</p>
+        {library.length > 1 && (
+          <select
+            className="sort-select"
+            aria-label="Sort"
+            title="Sort"
+            value={sort}
+            onChange={(event) => setSort(event.target.value as Sort)}
+          >
+            {SORTS.map((id) => (
+              <option key={id} value={id}>
+                {SORT_NAMES[id]}
+              </option>
+            ))}
+          </select>
+        )}
         {view === 'grid' && library.length > 0 && (
           <button
             className="button plain select-toggle"
@@ -388,7 +425,7 @@ export function LibrarySection(props: {
           onShowInFolder={props.onShowInFolder}
           onCover={props.onCover}
           onRemove={(entry) => props.onRemove([entry.id])}
-          onMove={props.onMove}
+          onMove={sorted ? undefined : props.onMove}
         />
       ) : (
         <>
@@ -417,6 +454,7 @@ export function LibrarySection(props: {
                 entry={entry}
                 ticked={selection ? selection.has(entry.id) : null}
                 dragged={entry.id === dragged}
+                movable={!sorted}
                 launching={props.launching?.id === entry.id}
                 onDragStart={() => setDragged(entry.id)}
                 // The others make room as it passes over them.
@@ -539,13 +577,14 @@ export function LibrarySection(props: {
 /**
  * A program tile. Its actions sit behind the ⋯ button, in a bar over the tile.
  * While selecting (`ticked` isn't null) a click ticks it instead of launching.
- * Dragging it, or Alt and an arrow key, moves it in the library; Up and Down
- * move it a row.
+ * Unless the page is sorted, dragging it, or Alt and an arrow key, moves it
+ * in the library; Up and Down move it a row.
  */
 function Tile(props: {
   entry: Entry;
   ticked: boolean | null;
   dragged: boolean;
+  movable: boolean;
   launching: boolean;
   onDragStart: () => void;
   onDragEnter: () => void;
@@ -565,7 +604,7 @@ function Tile(props: {
   return (
     <li
       className={`tile${renaming ? ' renaming' : ''}${ticked ? ' ticked' : ''}${props.dragged ? ' dragged' : ''}${props.launching ? ' launching' : ''}`}
-      draggable={!selecting && !renaming}
+      draggable={props.movable && !selecting && !renaming}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = 'move';
         props.onDragStart();
@@ -586,14 +625,15 @@ function Tile(props: {
           const columns = grid
             ? getComputedStyle(grid).gridTemplateColumns.split(' ').length
             : 1;
-          const step = event.altKey
-            ? {
-                ArrowLeft: -1,
-                ArrowRight: 1,
-                ArrowUp: -columns,
-                ArrowDown: columns,
-              }[event.key]
-            : undefined;
+          const step =
+            event.altKey && props.movable
+              ? {
+                  ArrowLeft: -1,
+                  ArrowRight: 1,
+                  ArrowUp: -columns,
+                  ArrowDown: columns,
+                }[event.key]
+              : undefined;
           if (!step) return;
           event.preventDefault();
           props.onNudge(step);

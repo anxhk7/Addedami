@@ -18,12 +18,16 @@ test('only the app settings are keys', () => {
     'addedami.getStarted',
     'addedami.view.games',
     'addedami.view.page-1_a',
+    'addedami.librarySort',
+    'addedami.sort.games',
   ]) {
     assert.ok(isSettingKey(key), key);
   }
   for (const key of [
     'addedami.view.',
     'addedami.view.a/b',
+    'addedami.sort.',
+    'addedami.sorts.games',
     `addedami.view.${'a'.repeat(65)}`,
     'addedami.other',
     '__proto__',

@@ -10,6 +10,8 @@ import {
   newGameEntry,
   newSteamEntry,
   parseLibrary,
+  sortEntries,
+  type Entry,
 } from './library.ts';
 
 test('an .exe becomes an entry named after the file', () => {
@@ -256,4 +258,46 @@ test('the same file, arguments or Steam game is already in the library', () => {
   assert.ok(!has('', '', '221'));
   // A Steam game's empty target never matches a program's.
   assert.ok(!has(''));
+});
+
+test('a page sorts by name, or by source and then name', () => {
+  const entry = (name: string, more: Partial<Entry> = {}): Entry => ({
+    id: name,
+    name,
+    target: '',
+    args: '',
+    cwd: '',
+    icon: '',
+    ...more,
+  });
+  const library = [
+    entry('valorant'),
+    entry('Sonic 10', { steamAppId: '1' }),
+    entry('Wii Sports', { emulator: 'dolphin', system: 'wii' }),
+    entry('Sonic 2', { steamAppId: '2' }),
+    entry('F-Zero GX', { emulator: 'dolphin', system: 'gamecube' }),
+    entry('Unsorted', { emulator: 'dolphin' }),
+    entry('Aimlabs', { steamAppId: '3' }),
+  ];
+  const names = (sorted: Entry[]) => sorted.map((e) => e.name);
+  assert.equal(sortEntries(library, 'own'), library);
+  assert.deepEqual(names(sortEntries(library, 'name')), [
+    'Aimlabs',
+    'F-Zero GX',
+    'Sonic 2',
+    'Sonic 10',
+    'Unsorted',
+    'valorant',
+    'Wii Sports',
+  ]);
+  assert.deepEqual(names(sortEntries(library, 'source')), [
+    'Aimlabs',
+    'Sonic 2',
+    'Sonic 10',
+    'valorant',
+    'Unsorted',
+    'F-Zero GX',
+    'Wii Sports',
+  ]);
+  assert.equal(library[0].name, 'valorant');
 });

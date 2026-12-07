@@ -1,13 +1,14 @@
 /**
- * The renderer's settings (accent, pages, the open page, each page's view),
+ * The renderer's settings (accent, pages, the open page, each page's view
+ * and sort),
  * kept by main in settings.json under the names they had in localStorage.
  * Each value is checked where it's read; main only bounds what it stores.
  */
 export type Settings = Record<string, string>;
 
-/** A page's view is under its ID, which follows PAGE_ID in library.ts. */
+/** A page's view and sort are under its ID, as PAGE_ID in library.ts. */
 const KEY =
-  /^addedami\.(accent|pages|open|libraryView|getStarted|view\.[\w-]{1,64})$/;
+  /^addedami\.(accent|pages|open|libraryView|librarySort|getStarted|(view|sort)\.[\w-]{1,64})$/;
 /** Room for every page at the longest name, many times over. */
 export const MAX_VALUE = 64 * 1024;
 
