@@ -160,6 +160,12 @@ games show their emulator's icon.
 
 ### Adding
 
+- **Get started** opens on the first start. It offers the programs you use
+  most, ranked from Windows' own count of how long each was in use, then the
+  rest of your Start menu and desktop shortcuts. The top 12 come ticked; with
+  pages on, each can go to Apps or Games. Settings → **Find programs** opens
+  it again, offering only what isn't in your library. It all happens on your
+  PC: nothing is sent anywhere.
 - **Add** sits in each page's toolbar. On Games, choose an emulated game, a
   Steam game (its desktop shortcut) or a PC game (its `.exe` or shortcut). On
   Apps, pick programs and shortcuts, starting on your Desktop. Other pages
@@ -170,7 +176,8 @@ games show their emulator's icon.
   each emulator you've set up, with its consoles and path, and adds a games
   folder for it.
 - Drag programs, shortcuts or games onto the window to add them.
-- A shortcut's arguments and start folder carry over.
+- A shortcut's arguments and start folder carry over. A program added from
+  its `.exe` takes the name Task Manager shows for it.
 - Anything already in the library isn't added twice, and the result says how
   many were added and how many were already there.
 

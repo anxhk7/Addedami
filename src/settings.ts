@@ -6,7 +6,8 @@
 export type Settings = Record<string, string>;
 
 /** A page's view is under its ID, which follows PAGE_ID in library.ts. */
-const KEY = /^addedami\.(accent|pages|open|libraryView|view\.[\w-]{1,64})$/;
+const KEY =
+  /^addedami\.(accent|pages|open|libraryView|getStarted|view\.[\w-]{1,64})$/;
 /** Room for every page at the longest name, many times over. */
 export const MAX_VALUE = 64 * 1024;
 
