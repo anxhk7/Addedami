@@ -1,121 +1,228 @@
-# Addedami
+<p align="center">
+  <img src="docs/readme/banner.png" alt="Addedami" width="640">
+</p>
 
-_Pronounced uh-DEAD-uh-me (/əˈdɛdəmi/)._
+<p align="center">
+  A launcher for your Windows games, emulators and everyday programs.<br>
+  <sub>Pronounced uh-DEAD-uh-me (/əˈdɛdəmi/)</sub>
+</p>
 
-A customizable launcher for Windows games and the programs you use most. Add a
-program or import a desktop shortcut, and Addedami picks up the program, its
-launch options, and its icon for you.
+<p align="center">
+  <a href="https://github.com/anxhk7/Addedami/releases/latest"><b>Download the latest release</b></a>
+  &nbsp;·&nbsp;
+  <a href="#consoles-and-emulators">Consoles and emulators</a>
+  &nbsp;·&nbsp;
+  <a href="#development">Development</a>
+</p>
 
-## Features
+![Cover flow of GameCube and Wii games on a shallow arch, with Super Mario Sunshine in the center and Play under it](docs/readme/coverflow.webp)
 
-- **Pages:** the library starts as two pages, each a tab at the top left:
-  Games (emulator and Steam games) and Apps (everything else). Settings is
-  the gear at the top right. In Settings, add, rename, reorder and remove
-  pages, give each an icon, choose where games and programs go, or turn pages off for
-  one Library. Add console page makes a page for one console, such as
-  GameCube or Wii, that holds that console's emulator games, including ones
-  added later; Addedami reads each disc to tell GameCube from Wii. Its tab
-  shows the console's logo, with the page's name beside it if you rename
-  it. Anything
-  else added while a page is open goes on that page, except on a console
-  page: there, other games and programs go where Settings sends them, and
-  move to their own console's page once it's made. Move
-  one with its ⋯ menu, or several with Select. Each page keeps its own grid
-  or cover flow view, and the game it had selected and where it was
-  scrolled while you're on another page. Addedami opens on the last page
-  you had open.
-- **Add** (in each page's toolbar, beside the count): on Games, choose an
-  emulated game, a Steam game (its desktop shortcut) or a PC game (its
-  `.exe` or shortcut); on Apps, pick programs and shortcuts, opening on your
-  Desktop; other pages offer all of these. A shortcut's arguments and start
-  folder carry over. Anything already in the library isn't added twice, and
-  the result says how many were added and how many were already there.
-- **Emulator games:** Add game, Emulated game offers a game file or a games
-  folder for the emulator set up, with a choice when there are several. The
-  first time, it asks for the console and where its emulator is installed.
-  Emulators can also be set up in Settings, which shows each one's consoles
-  and path and adds a whole games folder at once. Games launch straight into
-  the game; Dolphin closes when the game stops. A GameCube or Wii game you've
-  saved in Dolphin shows its own save icon, read from Dolphin's save data;
-  until then it shows Dolphin's icon. A PS1 game saved on one of
-  DuckStation's memory cards shows its save icon the same way. DS, PSP and
-  PS3 games, 3DS games dumped decrypted, and Wii U games kept as folders,
-  show the icon they carry; other games show their emulator's icon.
-  - GameCube and Wii: Dolphin
-  - NES: FCEUX, Nestopia UE, puNES, Mesen
-  - Super Nintendo: Snes9x, bsnes, Mesen
-  - Nintendo 64: Project64, gopher64, Rosalie's Mupen GUI
-  - Game Boy and Game Boy Color: mGBA, SameBoy, VisualBoyAdvance-M, Mesen
-  - Game Boy Advance: mGBA, VisualBoyAdvance-M
-  - Nintendo DS: melonDS; Nintendo 3DS: Azahar
-  - Genesis: ares; Atari 2600: Stella; Atari 5200: Altirra; Atari 7800:
-    A7800; Atari Jaguar: BigPEmu
-  - Wii U: Cemu
-  - PlayStation: DuckStation; PlayStation 2: PCSX2; PSP: PPSSPP;
-    PlayStation 3: RPCS3 (add the game's `EBOOT.BIN`)
-  - Saturn: Kronos, Ymir; Dreamcast: Flycast, Redream
-  - Xbox: xemu; Xbox 360: Xenia, Xenia Canary
+Add a program, a desktop shortcut or a game file, and Addedami fills in the
+rest: the program to run, its launch options and start folder, its icon, and
+for games, the emulator and the box art. After that, everything you use is one
+click away.
 
-  When several emulators play a system, a game goes to the first one set up
-  in that order. A disc image that several consoles use, like an `.iso`, goes
-  to the console the disc says it's for. A `.chd` can't be read that way, so
-  add those as a games folder of the right emulator. CD-i isn't supported.
+## Highlights
 
-- **Drag and drop:** drop programs, shortcuts or games onto the window to add
-  them.
-- Launch from a grid of tiles. Each tile's ⋯ menu renames it, shows the
-  program in File Explorer (for a Steam game, the folder Steam installed it
-  in), moves it to another page, or removes it from the
-  library after asking; the program itself stays installed. A double-click or
-  a held Enter starts it once. If a program, game file or emulator has moved,
-  the error offers to locate it, then starts it again.
-- **Rearrange:** drag a tile to a new place, or press Alt and an arrow key
-  (Up and Down move it a row).
-  In cover flow, hold a small icon under the cases until it lifts, then drag
-  it; hold it at either end of the strip to scroll further.
-- **Select several:** click Select, or Ctrl+click and Shift+click tiles, then
-  move them to another page or remove them all at once. Ctrl+A selects all;
-  Esc stops selecting.
-- **Cover flow:** switch the Library to a row of cases on a shallow arch.
-  Rest the mouse on a case to bring it to the center, or use the arrow keys,
-  the mouse wheel or a click; on a touch screen, swipe the cases or tap one.
-  A strip of small icons under the cases shows
-  the whole library: click one to jump to it, or drag the strip to scrub.
-  A wider window shows more cases. The name, Play and ⋯ sit right under the
-  center case: Enter, Play or a click on the center case launches; ⋯ renames,
-  shows or removes it. Steam games show the cover art Steam already keeps on
-  your PC, or the one you set with Set Custom Artwork in Steam;
-  GameCube, Wii, DS, 3DS and PS3 games get theirs from GameTDB, downloaded
-  once and kept, and so do Wii U games kept as folders or as WUD or WUX
-  disc images (or libretro's, when GameTDB lacks it). PS1 and PS2 games
-  get theirs by serial from the cover collections PCSX2 and DuckStation
-  use, or from libretro's when those lack it. GBA, N64, PSP, Saturn,
-  Dreamcast and Xbox games get theirs from libretro's thumbnails, found
-  through libretro's game database, which is downloaded once per console;
-  so do NES, SNES, Game Boy, Game Boy Color, Genesis, Atari and Jaguar
-  games, found by their ROM's checksum. When a game's ID can't be read (a
-  CHD or other compressed image, a Dreamcast `.cdi`) or finds nothing, its
-  file name is looked up instead, so name files after their game:
-  `Crash Bandicoot (USA).chd` or just `Crash Bandicoot.chd`. Xbox 360
-  games get the box art Microsoft's marketplace shows. An emulator game's
-  case takes the shape of its box.
-  A program's case shows its icon at full size (the 256px one most programs
-  carry), in a case colored from the icon.
-  Change cover in any ⋯ menu sets your own image (PNG, JPEG or BMP) as the
-  cover, for games and programs alike; Addedami keeps a copy, so the original
-  can move. Use the original goes back.
-- Pick an accent color in Settings; the whole interface re-tints to match.
-- Settings can have Windows open Addedami when you sign in. It's off until
-  you turn it on, and uninstalling turns it off.
+- **One library for everything.** Games and programs sit side by side, on
+  pages you name, order and give icons. A console page gathers one console's
+  games under its logo.
+- **Emulator games start straight into the game.** Tell Addedami where an
+  emulator is, add a games folder, and every game in it is ready to play.
+- **Box art finds itself.** Addedami reads each game's ID from its file and
+  downloads the cover once. Steam games use the art Steam already keeps on
+  your PC.
+- **Cover flow or grid.** Browse cases on an arch with the mouse, keyboard or
+  touch, or switch to a grid of tiles.
+- **Your colors.** Pick an accent color and the whole window re-tints to
+  match.
+- **Updates itself.** New versions download in the background and start the
+  next time you open Addedami.
 
-Your library is saved to `%APPDATA%\Addedami\library.json`, your emulator
-settings to `emulators.json` in the same folder, and the rest (accent, pages,
-views and the open page) to `settings.json`.
+## Get started
 
-Each time it opens, the installed app looks for a newer release on GitHub
-and downloads it in the background. The new version starts the next time
-Addedami opens, or right away with Restart now under Updates in Settings,
-where Check for updates looks again.
+1. Download `Addedami-<version>.Setup.exe` from the
+   [latest release](https://github.com/anxhk7/Addedami/releases/latest) and
+   run it. Addedami runs on Windows 10 and 11.
+2. Windows SmartScreen may warn you, because the installer isn't signed yet.
+   Choose **More info**, then **Run anyway**.
+3. Add something: use **Add** in a page's toolbar, or drag programs, shortcuts
+   or game files onto the window.
+
+![The Apps page in the Leaf accent: a grid of tiles for Firefox, Visual Studio Code, Steam, OBS Studio and other programs](docs/readme/apps.webp)
+
+## Consoles and emulators
+
+Set an emulator up once, in Settings or the first time you add a game for it,
+and Addedami launches its games directly. When you've set up more than one
+emulator for a console, its games go to the first of them in the order below.
+
+### Nintendo
+
+|                                                                  | Console          | Emulators                                                                                                                                                    | Game files                                         |
+| :--------------------------------------------------------------: | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+|   <img src="docs/readme/consoles/nes.png" alt="" width="100">    | NES              | [FCEUX](https://fceux.com/), [Nestopia UE](https://github.com/0ldsk00l/nestopia), [puNES](https://github.com/punesemu/puNES), [Mesen](https://www.mesen.ca/) | `.nes` `.fds` `.unf` `.unif`                       |
+|   <img src="docs/readme/consoles/snes.png" alt="" width="100">   | Super Nintendo   | [Snes9x](https://www.snes9x.com/), [bsnes](https://github.com/bsnes-emu/bsnes), [Mesen](https://www.mesen.ca/)                                               | `.sfc` `.smc`                                      |
+|   <img src="docs/readme/consoles/n64.png" alt="" width="100">    | Nintendo 64      | [Project64](https://www.pj64-emu.com/), [gopher64](https://github.com/gopher64/gopher64), [Rosalie's Mupen GUI](https://github.com/Rosalie241/RMG)           | `.z64` `.n64` `.v64`                               |
+| <img src="docs/readme/consoles/gamecube.png" alt="" width="100"> | GameCube         | [Dolphin](https://dolphin-emu.org/)                                                                                                                          | `.iso` `.gcm` `.gcz` `.ciso` `.rvz` `.wia`         |
+|   <img src="docs/readme/consoles/wii.png" alt="" width="100">    | Wii              | [Dolphin](https://dolphin-emu.org/)                                                                                                                          | `.iso` `.wbfs` `.gcz` `.ciso` `.rvz` `.wia` `.wad` |
+|   <img src="docs/readme/consoles/wiiu.png" alt="" width="100">   | Wii U            | [Cemu](https://cemu.info/)                                                                                                                                   | `.wud` `.wux` `.wua` `.rpx`                        |
+|    <img src="docs/readme/consoles/gb.png" alt="" width="100">    | Game Boy         | [mGBA](https://mgba.io/), [SameBoy](https://sameboy.github.io/), [VisualBoyAdvance-M](https://visualboyadvance-m.org/), [Mesen](https://www.mesen.ca/)       | `.gb`                                              |
+|   <img src="docs/readme/consoles/gbc.png" alt="" width="100">    | Game Boy Color   | [mGBA](https://mgba.io/), [SameBoy](https://sameboy.github.io/), [VisualBoyAdvance-M](https://visualboyadvance-m.org/), [Mesen](https://www.mesen.ca/)       | `.gbc`                                             |
+|   <img src="docs/readme/consoles/gba.png" alt="" width="100">    | Game Boy Advance | [mGBA](https://mgba.io/), [VisualBoyAdvance-M](https://visualboyadvance-m.org/)                                                                              | `.gba`                                             |
+|   <img src="docs/readme/consoles/nds.png" alt="" width="100">    | Nintendo DS      | [melonDS](https://melonds.kuribo64.net/)                                                                                                                     | `.nds`                                             |
+|   <img src="docs/readme/consoles/n3ds.png" alt="" width="100">   | Nintendo 3DS     | [Azahar](https://azahar-emu.org/)                                                                                                                            | `.3ds` `.cci` `.cxi` `.3dsx`                       |
+
+### PlayStation
+
+|                                                             | Console       | Emulators                                   | Game files                                |
+| :---------------------------------------------------------: | ------------- | ------------------------------------------- | ----------------------------------------- |
+| <img src="docs/readme/consoles/ps1.png" alt="" width="100"> | PlayStation   | [DuckStation](https://www.duckstation.org/) | `.cue` `.bin` `.img` `.iso` `.chd` `.pbp` |
+| <img src="docs/readme/consoles/ps2.png" alt="" width="100"> | PlayStation 2 | [PCSX2](https://pcsx2.net/)                 | `.iso` `.chd` `.cso` `.cue`               |
+| <img src="docs/readme/consoles/psp.png" alt="" width="100"> | PSP           | [PPSSPP](https://www.ppsspp.org/)           | `.iso` `.cso` `.pbp` `.chd`               |
+| <img src="docs/readme/consoles/ps3.png" alt="" width="100"> | PlayStation 3 | [RPCS3](https://rpcs3.net/)                 | the game's `EBOOT.BIN`                    |
+
+### Sega
+
+|                                                                   | Console   | Emulators                                                                           | Game files                         |
+| :---------------------------------------------------------------: | --------- | ----------------------------------------------------------------------------------- | ---------------------------------- |
+|  <img src="docs/readme/consoles/genesis.png" alt="" width="100">  | Genesis   | [ares](https://ares-emu.net/)                                                       | `.md` `.gen` `.smd`                |
+|  <img src="docs/readme/consoles/saturn.png" alt="" width="100">   | Saturn    | [Kronos](https://github.com/FCare/Kronos), [Ymir](https://github.com/ymir-emu/Ymir) | `.cue` `.chd` `.iso` `.ccd` `.mds` |
+| <img src="docs/readme/consoles/dreamcast.png" alt="" width="100"> | Dreamcast | [Flycast](https://github.com/flyinghead/flycast), [Redream](https://redream.io/)    | `.gdi` `.cdi` `.chd`               |
+
+### Xbox
+
+|                                                                 | Console  | Emulators                                                                                | Game files     |
+| :-------------------------------------------------------------: | -------- | ---------------------------------------------------------------------------------------- | -------------- |
+|  <img src="docs/readme/consoles/xbox.png" alt="" width="100">   | Xbox     | [xemu](https://xemu.app/)                                                                | `.iso` `.xiso` |
+| <img src="docs/readme/consoles/xbox360.png" alt="" width="100"> | Xbox 360 | [Xenia](https://xenia.jp/), [Xenia Canary](https://github.com/xenia-canary/xenia-canary) | `.iso` `.zar`  |
+
+### Atari
+
+|                                                                   | Console      | Emulators                                          | Game files    |
+| :---------------------------------------------------------------: | ------------ | -------------------------------------------------- | ------------- |
+| <img src="docs/readme/consoles/atari2600.png" alt="" width="100"> | Atari 2600   | [Stella](https://stella-emu.github.io/)            | `.a26`        |
+| <img src="docs/readme/consoles/atari5200.png" alt="" width="100"> | Atari 5200   | [Altirra](https://www.virtualdub.org/altirra.html) | `.a52`        |
+| <img src="docs/readme/consoles/atari7800.png" alt="" width="100"> | Atari 7800   | [A7800](https://github.com/7800-devtools/a7800)    | `.a78`        |
+|  <img src="docs/readme/consoles/jaguar.png" alt="" width="100">   | Atari Jaguar | [BigPEmu](https://www.richwhitehouse.com/jaguar/)  | `.j64` `.jag` |
+
+A disc image that several consoles use, like an `.iso`, goes to the console
+the disc says it's for. A `.chd` can't be read that way, so add those as a
+games folder from the right emulator's row in Settings. CD-i isn't supported.
+
+![Settings: accent colors and library pages on the left, the Dolphin, FCEUX and Snes9x emulators with their console logos on the right](docs/readme/settings.webp)
+
+### Box art
+
+Each cover is downloaded once and kept.
+
+| Consoles                                     | Covers from                                                                                                                                                                                   |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GameCube, Wii, Wii U, DS, 3DS, PlayStation 3 | [GameTDB](https://www.gametdb.com/), or libretro's for Wii U games GameTDB lacks                                                                                                              |
+| PlayStation, PlayStation 2                   | the cover sets DuckStation and PCSX2 use ([PS1](https://github.com/xlenore/psx-covers), [PS2](https://github.com/xlenore/ps2-covers)), or libretro's when those lack one                      |
+| Everything else except Xbox 360              | [libretro's thumbnails](https://github.com/libretro-thumbnails), found through [libretro's game database](https://github.com/libretro/libretro-database) (cartridges by their ROM's checksum) |
+| Xbox 360                                     | the box art Microsoft's marketplace shows                                                                                                                                                     |
+| Steam games                                  | the art Steam keeps on your PC, including art you set with Set Custom Artwork                                                                                                                 |
+
+Wii U games are found when kept as folders or as WUD or WUX disc images.
+When a game's ID can't be read (a CHD or other compressed image, a Dreamcast
+`.cdi`) or finds nothing, its file name is looked up instead, so name files
+after their game: `Crash Bandicoot (USA).chd` or just `Crash Bandicoot.chd`.
+An emulator game's case takes the shape of its box.
+
+Small icons come from the games themselves. A GameCube or Wii game you've
+saved in Dolphin shows its save icon, and so does a PlayStation game saved on
+one of DuckStation's memory cards. DS, PSP and PS3 games, 3DS games dumped
+decrypted, and Wii U games kept as folders show the icon they carry. Other
+games show their emulator's icon.
+
+## Using Addedami
+
+### Pages
+
+- The library starts with two pages, shown as tabs at the top left: Games
+  (emulator, Steam and PC games) and Apps (everything else). Settings is the
+  gear at the top right.
+- In Settings, add, rename, reorder and remove pages and give each an icon,
+  choose where games and programs go, or turn pages off for one library.
+- **Add console page** makes a page for one console, such as GameCube or Wii.
+  It holds that console's emulator games, including ones added later;
+  Addedami reads each disc to tell GameCube from Wii. Its tab shows the
+  console's logo, with the page's name beside it if you rename it.
+- Anything added while a page is open goes on that page. On a console page,
+  other games and programs go where Settings sends them instead, and move to
+  their own console's page once it's made.
+- Move an entry to another page with its ⋯ menu, or several at once with
+  Select.
+- Each page keeps its own grid or cover flow view, and the game it had
+  selected and where it was scrolled while you're on another page. Addedami
+  opens on the last page you had open.
+
+### Adding
+
+- **Add** sits in each page's toolbar. On Games, choose an emulated game, a
+  Steam game (its desktop shortcut) or a PC game (its `.exe` or shortcut). On
+  Apps, pick programs and shortcuts, starting on your Desktop. Other pages
+  offer all of these.
+- **Emulated game** takes a game file or a whole games folder for an emulator
+  you've set up, with a choice when there are several. The first time, it
+  asks for the console and where its emulator is installed. Settings lists
+  each emulator you've set up, with its consoles and path, and adds a games
+  folder for it.
+- Drag programs, shortcuts or games onto the window to add them.
+- A shortcut's arguments and start folder carry over.
+- Anything already in the library isn't added twice, and the result says how
+  many were added and how many were already there.
+
+### Launching
+
+- Click a tile. In cover flow, press Enter, click Play or click the center
+  case. A double-click or a held Enter starts it once.
+- Emulator games start straight into the game, and Dolphin closes when the
+  game stops.
+- If a program, game file or emulator has moved, the error offers to locate
+  it, then starts it again.
+- Each ⋯ menu renames the entry, shows it in File Explorer (for a Steam game,
+  the folder Steam installed it in), changes its cover, moves it to another
+  page, or removes it from the library after asking. The program itself
+  stays installed.
+
+### Arranging and selecting
+
+- Drag a tile to a new place, or press Alt and an arrow key (Up and Down move
+  it a row).
+- In cover flow, hold a small icon under the cases until it lifts, then drag
+  it. Hold it at either end of the strip to scroll further.
+- Click Select, or Ctrl+click and Shift+click tiles, then move or remove them
+  all at once. Ctrl+A selects all; Esc stops selecting.
+
+### Cover flow
+
+- Rest the mouse on a case to bring it to the center, or use the arrow keys,
+  the mouse wheel or a click. On a touch screen, swipe the cases or tap one.
+- The strip of small icons under the cases shows the whole page: click one to
+  jump to it, or drag the strip to scrub. A wider window shows more cases.
+- A program's case shows its icon at full size (most programs carry a 256px
+  one), in a case colored from the icon.
+- **Change cover** in any ⋯ menu sets your own image (PNG, JPEG or BMP) for a
+  game or a program. Addedami keeps a copy, so the original can move. **Use
+  the original** goes back.
+
+### Settings
+
+- **Accent color** re-tints the whole interface.
+- **Startup** has Windows open Addedami when you sign in. It's off until you
+  turn it on, and uninstalling turns it off.
+- **Updates:** each time it opens, the installed app looks for a newer release
+  on GitHub and downloads it in the background. The new version starts the
+  next time Addedami opens, or right away with Restart now. Check for updates
+  looks again.
+
+### Your data
+
+Everything stays in `%APPDATA%\Addedami`: your library in `library.json`,
+your emulators in `emulators.json`, and the rest (accent, pages, views and the
+open page) in `settings.json`.
 
 ## Development
 
@@ -135,4 +242,6 @@ Built with Electron, Electron Forge, Vite, React, and TypeScript.
 ## License
 
 [MIT](LICENSE). The Addedami name, logo and icon are not covered by the
-license.
+license. Console logos are trademarks of their owners and appear only to name
+the consoles each emulator plays; see
+[src/assets/systems/SOURCES.md](src/assets/systems/SOURCES.md).
