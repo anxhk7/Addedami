@@ -270,9 +270,11 @@ export function LibrarySection(props: {
     props.viewKey,
     VIEWS.map((option) => option.id),
   );
+  // A console page's games all have one source.
+  const sorts = props.system ? SORTS.filter((id) => id !== 'source') : SORTS;
   const [sort, setSort] = useChoice(
     pageId ? `addedami.sort.${pageId}` : 'addedami.librarySort',
-    SORTS,
+    sorts,
   );
   // Moves are by index in the page's own order, so a sorted page can't move.
   const sorted = sort !== 'own';
@@ -349,7 +351,7 @@ export function LibrarySection(props: {
             value={sort}
             onChange={(event) => setSort(event.target.value as Sort)}
           >
-            {SORTS.map((id) => (
+            {sorts.map((id) => (
               <option key={id} value={id}>
                 {SORT_NAMES[id]}
               </option>
