@@ -798,12 +798,14 @@ button.add-orb:active {
   padding: 10px;
 }
 
+/* A tile low in the window grows the bar up from its bottom instead. */
 .tile-actions {
   position-anchor: --tile;
   top: calc(anchor(top) + 7px);
   left: calc(anchor(left) + 7px);
   right: calc(anchor(right) + 7px);
   width: auto;
+  position-try-fallbacks: flip-block;
 }
 
 .tile-actions.confirming {
@@ -828,6 +830,21 @@ button.add-orb:active {
 .cover-actions.confirming p {
   margin: 0 4px 0 0;
   white-space: nowrap;
+}
+
+/* Every other page is a choice, so the list scrolls within 60% of the
+   window, below or above a grid tile, and Cancel stays in view. */
+.entry-actions.moving {
+  flex-direction: column;
+  align-items: stretch;
+  max-height: 60vh;
+  padding: 10px;
+  overflow-y: auto;
+}
+
+.entry-actions.moving > .button {
+  position: sticky;
+  bottom: 0;
 }
 
 .entry-actions p {
