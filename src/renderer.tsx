@@ -177,10 +177,15 @@ function App() {
   }, [activeId]);
 
   /**
-   * Shows what an add did, on the page it was added from. Resolves to false
-   * if nothing happened (the picker was canceled).
+   * Shows what an add did, on the page it was added from, with any
+   * emulators it set up. Resolves to false if nothing happened (the picker
+   * was canceled).
    */
-  async function showAdded(result: AddResult, from: string) {
+  async function showAdded(
+    result: AddResult,
+    from: string,
+    setUp: string[] = [],
+  ) {
     const { library: before, pages } = latest.current;
     const known = new Set(before.map((entry) => entry.id));
     const page = pages.split
@@ -225,7 +230,11 @@ function App() {
       pageKind(pages, landed.length > 1 ? null : (landed[0] ?? shownPage)),
       elsewhere,
     );
-    const messages = summary ? [summary, ...result.errors] : result.errors;
+    const messages = [
+      ...(summary ? [summary] : []),
+      ...(setUp.length > 0 ? [`${setUp.join(', ')} set up`] : []),
+      ...result.errors,
+    ];
     if (messages.length === 0) return false;
     setActive(shown);
     setNotice({
@@ -404,8 +413,20 @@ function App() {
     setSetting(GET_STARTED_KEY, 'done');
     setGetStarted(null);
     // It may have set up emulators.
-    api.emulators().then(setEmulators);
-    if (result) showAdded(result, 'settings');
+    api.emulators().then((now) => {
+      setEmulators(now);
+      if (!result) return;
+      const setUp = now.filter(
+        (emulator) =>
+          emulator.path &&
+          !emulators.some((was) => was.kind === emulator.kind && was.path),
+      );
+      showAdded(
+        result,
+        'settings',
+        setUp.map((emulator) => emulator.name),
+      );
+    });
   }
 
   const noticeFor = (id: string) => (notice?.at === id ? notice : null);
