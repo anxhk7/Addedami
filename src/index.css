@@ -1651,7 +1651,7 @@ button.add-orb:active {
   box-shadow: 0 4px 10px -4px var(--shadow);
 }
 
-.found-kind[aria-pressed='true'] {
+.found-kind.game {
   background: var(--accent-surface);
   color: var(--on-accent-surface);
 }
