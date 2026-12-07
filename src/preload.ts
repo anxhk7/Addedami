@@ -5,7 +5,7 @@ import {
   type IpcRendererEvent,
 } from 'electron';
 import type { AddResult, Entry, LaunchProblem } from './library.ts';
-import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
+import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import type { Settings } from './settings.ts';
 import type { FoundEmulator, FoundFolder, FoundProgram } from './discover.ts';
 
@@ -97,6 +97,14 @@ const api = {
   /** Goes back to the entry's own cover, or none. */
   resetCover: (id: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:reset-cover', id),
+  /** The consoles whose cover a PC port can show, and the one it shows. */
+  coverChoices: (
+    id: string,
+  ): Promise<{ systems: SystemId[]; current: SystemId | null }> =>
+    ipcRenderer.invoke('library:cover-choices', id),
+  /** Shows a PC port with its game's cover from one console. */
+  coverFrom: (id: string, system: SystemId): Promise<Entry[]> =>
+    ipcRenderer.invoke('library:cover-from', id, system),
   rename: (id: string, name: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:rename', id, name),
   /** Opens File Explorer on the program. Resolves to an error message or null. */

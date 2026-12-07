@@ -8,7 +8,7 @@ import {
   type WheelEvent,
 } from 'react';
 import { moveEntry, type Entry } from './library.ts';
-import { EntryActions, RenameField } from './actions.tsx';
+import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
 import {
   caseScale,
   coverLayout,
@@ -74,7 +74,7 @@ export function CoverFlow(props: {
   onLaunch: (entry: Entry) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
-  onCover: (entry: Entry, how: 'choose' | 'reset') => void;
+  onCover: (entry: Entry, how: CoverChoice) => void;
   onRemove: (entry: Entry) => void;
   /** Left out on a sorted page: its games can't be picked up to move. */
   onMove?: (id: string, to: number) => void;
@@ -403,10 +403,11 @@ export function CoverFlow(props: {
               {/* Any entry may have art: Steam's, a console cover, a Riot
                   card or one chosen by hand. */}
               <img
-                // A changed cover gets a new address, past the image cache.
-                key={`${entry.cover ?? ''}/${online}`}
+                // A changed cover, or a port's other console, gets a new
+                // address, past the image cache.
+                key={`${entry.cover ?? ''}/${entry.coverSystem ?? ''}/${online}`}
                 className="cover-image"
-                src={`cover://${entry.id}${entry.cover ? `?v=${entry.cover}` : ''}`}
+                src={`cover://${entry.id}?v=${entry.cover ?? ''}${entry.coverSystem ?? ''}`}
                 alt=""
                 draggable={false}
                 onLoad={(event) => {

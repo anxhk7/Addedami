@@ -56,6 +56,29 @@ export const LIBRETRO = {
   },
   xbox: { dat: 'metadat/redump/Microsoft - Xbox', repo: 'Microsoft_-_Xbox' },
   wiiu: { dat: 'dat/Nintendo - Wii U', repo: 'Nintendo_-_Wii_U' },
+  // GameTDB and Microsoft's marketplace have these consoles' covers by ID;
+  // libretro's are for games named after a file, and for PC ports.
+  gamecube: {
+    dat: 'metadat/redump/Nintendo - GameCube',
+    repo: 'Nintendo_-_GameCube',
+  },
+  wii: { dat: 'metadat/redump/Nintendo - Wii', repo: 'Nintendo_-_Wii' },
+  ps3: {
+    dat: 'metadat/redump/Sony - PlayStation 3',
+    repo: 'Sony_-_PlayStation_3',
+  },
+  nds: {
+    dat: 'metadat/no-intro/Nintendo - Nintendo DS',
+    repo: 'Nintendo_-_Nintendo_DS',
+  },
+  n3ds: {
+    dat: 'metadat/no-intro/Nintendo - Nintendo 3DS',
+    repo: 'Nintendo_-_Nintendo_3DS',
+  },
+  xbox360: {
+    dat: 'metadat/redump/Microsoft - Xbox 360',
+    repo: 'Microsoft_-_Xbox_360',
+  },
 } as const;
 
 export type LibretroSystem = keyof typeof LIBRETRO;

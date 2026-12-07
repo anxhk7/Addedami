@@ -5,7 +5,9 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
+import { SYSTEMS, type SystemId } from './emulators.ts';
 import { MAX_NAME, type Entry } from './library.ts';
+import { LOGOS } from './logos.ts';
 import {
   FolderIcon,
   ImageIcon,
@@ -21,6 +23,9 @@ import {
   PageMoveContext,
 } from './pages-ui.tsx';
 
+/** Pick an image, go back to the entry's own cover, or a port's console. */
+export type CoverChoice = 'choose' | 'reset' | SystemId;
+
 /**
  * A program's ⋯ button and the icon bar it opens: rename, show in folder,
  * change cover, move to another page, remove. Nothing destructive is one stray click away;
@@ -33,8 +38,7 @@ export function EntryActions(props: {
   placement: 'tile' | 'cover';
   onRename: () => void;
   onShowInFolder: () => void;
-  /** Pick an image as the cover, or go back to the entry's own. */
-  onCover: (how: 'choose' | 'reset') => void;
+  onCover: (how: CoverChoice) => void;
   onRemove: () => void;
 }) {
   const { entry, placement } = props;
@@ -43,6 +47,12 @@ export function EntryActions(props: {
   const [mode, setMode] = useState<'actions' | 'move' | 'cover' | 'confirm'>(
     'actions',
   );
+  // A PC port's consoles with a cover, and the one it shows.
+  const [ports, setPorts] = useState<{
+    systems: SystemId[];
+    current: SystemId | null;
+  }>({ systems: [], current: null });
+  const consoles = ports.systems.length > 1 ? ports.systems : [];
   const move = useContext(PageMoveContext);
   const others = move
     ? move.pages.filter((page) => page.id !== move.pageOf(entry))
@@ -80,7 +90,7 @@ export function EntryActions(props: {
         id={id}
         ref={bar}
         popover="auto"
-        className={`entry-actions ${placement}-actions${mode === 'actions' ? '' : ' confirming'}${mode === 'move' ? ' moving' : ''}`}
+        className={`entry-actions ${placement}-actions${mode === 'actions' ? '' : ' confirming'}${mode === 'move' || (mode === 'cover' && consoles.length) ? ' moving' : ''}`}
         role="group"
         aria-label={`More actions for ${entry.name}`}
         onKeyDown={onBarKey}
@@ -131,12 +141,27 @@ export function EntryActions(props: {
             >
               Choose another image
             </button>
-            <button
-              className="button plain"
-              onClick={() => closeBar(() => props.onCover('reset'))}
-            >
-              Use the original
-            </button>
+            {entry.cover && (
+              <button
+                className="button plain"
+                onClick={() => closeBar(() => props.onCover('reset'))}
+              >
+                Use the original
+              </button>
+            )}
+            {consoles.map((system) => (
+              <button
+                key={system}
+                className="page-choice"
+                aria-pressed={system === ports.current}
+                onClick={() => closeBar(() => props.onCover(system))}
+              >
+                <ConsoleMark system={system} />
+                <span className={LOGOS[system] ? 'visually-hidden' : undefined}>
+                  {SYSTEMS[system].name}
+                </span>
+              </button>
+            ))}
             <button className="button plain" onClick={() => setMode('actions')}>
               Cancel
             </button>
@@ -175,15 +200,21 @@ export function EntryActions(props: {
             >
               <FolderIcon />
             </button>
-            {/* With a chosen cover, it also offers to go back to the original. */}
+            {/* With a chosen cover, it also offers to go back to the
+                original; a port, to show its game's box from another
+                console. */}
             <button
               className="entry-action"
               title="Change cover"
-              onClick={() =>
-                entry.cover
-                  ? setMode('cover')
-                  : closeBar(() => props.onCover('choose'))
-              }
+              onClick={async () => {
+                const found = await window.addedami.coverChoices(entry.id);
+                setPorts(found);
+                if (entry.cover || found.systems.length > 1) {
+                  setMode('cover');
+                } else {
+                  closeBar(() => props.onCover('choose'));
+                }
+              }}
             >
               <ImageIcon />
             </button>

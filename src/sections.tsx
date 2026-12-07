@@ -18,7 +18,7 @@ import {
   type Sort,
 } from './library.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
-import { EntryActions, RenameField } from './actions.tsx';
+import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
 import {
@@ -257,7 +257,7 @@ export function LibrarySection(props: {
   onRemove: (ids: string[]) => void;
   onRename: (entry: Entry, name: string) => void;
   onShowInFolder: (entry: Entry) => void;
-  onCover: (entry: Entry, how: 'choose' | 'reset') => void;
+  onCover: (entry: Entry, how: CoverChoice) => void;
   onMove: (id: string, to: number) => void;
   onAdd: (source: 'programs' | 'pc-game' | 'steam') => void;
   emulators: EmulatorInfo[];
@@ -598,7 +598,7 @@ function Tile(props: {
   onClick: (event: MouseEvent) => void;
   onRename: (name: string) => void;
   onShowInFolder: () => void;
-  onCover: (how: 'choose' | 'reset') => void;
+  onCover: (how: CoverChoice) => void;
   onRemove: () => void;
 }) {
   const { entry, ticked } = props;
