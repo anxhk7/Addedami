@@ -380,6 +380,8 @@ function App() {
   function endGetStarted(result: AddResult | null) {
     setSetting(GET_STARTED_KEY, 'done');
     setGetStarted(null);
+    // It may have set up emulators.
+    api.emulators().then(setEmulators);
     if (result) showAdded(result, 'settings');
   }
 
@@ -536,6 +538,7 @@ function App() {
               <GetStarted
                 split={pages.split}
                 first={getStarted === 'first'}
+                emulators={emulators}
                 onDone={endGetStarted}
               />
             </section>

@@ -2,11 +2,40 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   byUse,
+  iconExe,
   isOffered,
+  regExportStrings,
   regExportValues,
   userAssistUses,
   type Use,
 } from './discover.ts';
+
+test('reads Uninstall keys: string values and the .exe of an icon', () => {
+  const text = [
+    'Windows Registry Editor Version 5.00',
+    '',
+    '[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\mGBA]',
+    '"DisplayName"="mGBA 0.10.3"',
+    '"DisplayIcon"="\\"C:\\\\Program Files\\\\mGBA\\\\mGBA.exe\\",0"',
+    '"InstallLocation"="C:\\\\Program Files\\\\mGBA\\\\"',
+    '',
+    '[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Other]',
+    '"DisplayIcon"="C:\\\\Other\\\\other.ico"',
+    '"EstimatedSize"=dword:00000400',
+    '',
+  ].join('\r\n');
+  const icons = regExportStrings(text, 'DisplayIcon');
+  assert.deepEqual(icons, [
+    '"C:\\Program Files\\mGBA\\mGBA.exe",0',
+    'C:\\Other\\other.ico',
+  ]);
+  assert.deepEqual(regExportStrings(text, 'InstallLocation'), [
+    'C:\\Program Files\\mGBA\\',
+  ]);
+  assert.equal(iconExe(icons[0]), 'C:\\Program Files\\mGBA\\mGBA.exe');
+  assert.equal(iconExe(icons[1]), null);
+  assert.equal(iconExe('mGBA.exe'), null);
+});
 
 const rot13 = (text: string) =>
   text.replace(/[a-z]/gi, (letter) => {

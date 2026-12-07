@@ -67,12 +67,22 @@ import {
   steamLibraries,
   steamPathFromReg,
 } from './steam.ts';
-import { iniValue, regValue } from './emulator-config.ts';
+import {
+  cemuGameFolders,
+  dolphinGameFolders,
+  gameListFolders,
+  iniValue,
+  regValue,
+} from './emulator-config.ts';
 import {
   byUse,
+  iconExe,
   isOffered,
+  regExportStrings,
   regExportValues,
   userAssistUses,
+  type FoundEmulator,
+  type FoundFolder,
   type FoundProgram,
   type Use,
 } from './discover.ts';
@@ -81,6 +91,7 @@ import {
   chooseEmulators,
   consolesFor,
   EMULATORS,
+  emulatorOfExe,
   emulatorsFor,
   findGames,
   gameExtensions,
@@ -681,6 +692,12 @@ const USER_ASSIST_LISTS = [
   '{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}',
 ];
 const START_MENU = 'Microsoft\\Windows\\Start Menu\\Programs';
+/** Windows' lists of installed programs: 64-bit, 32-bit, the user's own. */
+const UNINSTALL_KEYS = [
+  'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  'HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+];
 /**
  * Start menus and desktops, the user's and everyone's. Only the Start menus
  * are read into their folders: a desktop's folders can hold whole projects,
@@ -725,19 +742,42 @@ function knownFolders(): Record<string, string> {
 
 type Program = { source: string; target: string; args: string };
 type SteamGame = { steamAppId: string; name: string; icon: string };
+type EmulatorChoice = { emulator: EmulatorKind; exe: string };
+type FolderChoice = { emulator: EmulatorKind; folder: string };
 /**
  * What scans found, by the ID the page got for each. Kept across scans, so
  * two scans that finish out of order can't strand the page's IDs.
  */
-const found = new Map<string, Program | SteamGame>();
+const found = new Map<
+  string,
+  Program | SteamGame | EmulatorChoice | FolderChoice
+>();
+
+/** A games folder to offer, if it holds games not in the library yet. */
+async function foundFolder(
+  kind: EmulatorKind,
+  folder: string,
+): Promise<FoundFolder | null> {
+  const games = (await findGames(folder, kind)).filter(
+    (game) => !isInLibrary(library, { target: game, args: '' }),
+  );
+  if (games.length === 0) return null;
+  const id = randomUUID();
+  found.set(id, { emulator: kind, folder });
+  return { id, path: folder, games: games.length };
+}
 
 /**
  * What's on this PC and not in the library: the programs Windows saw used,
  * most used first, then the rest of the Start menu and desktop shortcuts by
- * name, then the installed Steam games by name. Nothing leaves the PC or is
- * kept beyond this run.
+ * name; the installed Steam games by name; and emulators, found among those
+ * programs by file name, with the games folders they list. Nothing leaves
+ * the PC or is kept beyond this run.
  */
-async function findOnPC(): Promise<FoundProgram[]> {
+async function findOnPC(): Promise<{
+  programs: FoundProgram[];
+  emulators: FoundEmulator[];
+}> {
   const steam = await steamPath;
   const libraries = steam ? await steamLibraries(steam) : [];
   // A Steam game's .exe is offered as the Steam game instead.
@@ -804,15 +844,28 @@ async function findOnPC(): Promise<FoundProgram[]> {
     }
   }
   const offered: (Program & { name: string; use: Use | null })[] = [];
+  // The most used copy of each emulator; emulators aren't offered as
+  // programs.
+  const copies = new Map<EmulatorKind, { exe: string; use: Use | null }>();
   for (const program of programs.values()) {
     const file = path.win32.parse(program.source).name;
     if (!isOffered(program.target, file, skipped)) continue;
     if (program.target.toLowerCase() === process.execPath.toLowerCase()) {
       continue;
     }
-    if (isInLibrary(library, program)) continue;
+    const kind = emulatorOfExe(program.target);
+    if (!kind && isInLibrary(library, program)) continue;
     const stat = await fs.stat(program.target).catch(() => null);
     if (!stat?.isFile()) continue;
+    if (kind) {
+      const best = copies.get(kind);
+      const rank = (use: Use | null) =>
+        use ?? { path: '', runs: 0, focusMs: 0, lastRun: 0 };
+      if (!best || byUse(rank(program.use), rank(best.use)) < 0) {
+        copies.set(kind, { exe: program.target, use: program.use });
+      }
+      continue;
+    }
     // Named as adding it will name it.
     const name = cleanName(file) ?? file;
     offered.push({
@@ -866,19 +919,79 @@ async function findOnPC(): Promise<FoundProgram[]> {
     })
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(({ steamAppId: _shown, ...choice }) => choice);
-  return [...programChoices, ...gameChoices];
+  // Installed ones never started from Explorer and without a shortcut, from
+  // Windows' list of installed programs: the .exe their icon comes from.
+  for (const key of UNINSTALL_KEYS) {
+    for (const icon of regExportStrings(await regExport(key), 'DisplayIcon')) {
+      const exe = iconExe(icon);
+      const kind = exe && emulatorOfExe(exe);
+      if (kind && !copies.has(kind) && (await exists(exe))) {
+        copies.set(kind, { exe, use: null });
+      }
+    }
+  }
+  // Set-up emulators are offered only for games folders with new games.
+  const emulators: FoundEmulator[] = [];
+  for (const kind of Object.keys(EMULATORS) as EmulatorKind[]) {
+    const setUp = emulatorPaths[kind];
+    const exe = setUp ?? copies.get(kind)?.exe;
+    if (!exe) continue;
+    const folders: FoundFolder[] = [];
+    for (const folder of await emulatorGameFolders(kind, exe)) {
+      const offer = await foundFolder(kind, folder);
+      if (offer) folders.push(offer);
+    }
+    if (setUp && folders.length === 0) continue;
+    let id: string | null = null;
+    if (!setUp) {
+      id = randomUUID();
+      found.set(id, { emulator: kind, exe });
+    }
+    emulators.push({
+      id,
+      kind,
+      name: EMULATORS[kind].name,
+      path: exe,
+      folders,
+    });
+  }
+  return { programs: [...programChoices, ...gameChoices], emulators };
+}
+
+/**
+ * A games folder the user picks on an emulator's row, offered like a found
+ * one: its offer, a reason it can't be, or null if the picker was canceled.
+ */
+async function pickFoundFolder(
+  event: IpcMainInvokeEvent,
+  kind: unknown,
+): Promise<FoundFolder | string | null> {
+  if (!isEmulatorKind(kind)) return null;
+  const { name } = EMULATORS[kind];
+  const result = await openDialog(event, {
+    title: `Add a folder of ${name} games`,
+    properties: ['openDirectory'],
+  });
+  if (result.canceled) return null;
+  return (
+    (await foundFolder(kind, result.filePaths[0])) ??
+    `No ${name} games in that folder that aren't in your library.`
+  );
 }
 
 /**
  * Adds what scans found, by ID. Programs marked as games go on the page
  * games go to; the rest land where any program does. Steam games are added
- * as if from their shortcut, launching through Steam.
+ * as if from their shortcut, launching through Steam. Emulators are set up
+ * first, then their folders' games added.
  */
 async function addFound(choices: unknown): Promise<AddResult> {
   if (!Array.isArray(choices)) return nothingAdded();
   const apps: string[] = [];
   const games: string[] = [];
   const steamGames: SteamGame[] = [];
+  const setUps: EmulatorChoice[] = [];
+  const gameFolders: FolderChoice[] = [];
   const seen = new Set<string>();
   for (const choice of choices as unknown[]) {
     if (typeof choice !== 'object' || choice === null) continue;
@@ -887,8 +1000,14 @@ async function addFound(choices: unknown): Promise<AddResult> {
     if (!item || seen.has(id as string)) continue;
     seen.add(id as string);
     if ('steamAppId' in item) steamGames.push(item);
+    else if ('exe' in item) setUps.push(item);
+    else if ('folder' in item) gameFolders.push(item);
     else (game === true ? games : apps).push(item.source);
   }
+  // One already set up keeps its .exe.
+  const newSetUps = setUps.filter(({ emulator }) => !emulatorPaths[emulator]);
+  for (const { emulator, exe } of newSetUps) emulatorPaths[emulator] = exe;
+  if (newSetUps.length > 0) await saveEmulators();
   const first = await addFromPaths(apps);
   const before = new Set(library.map((entry) => entry.id));
   const second = await addFromPaths(games);
@@ -905,11 +1024,23 @@ async function addFound(choices: unknown): Promise<AddResult> {
     added++;
   }
   if (second.added > 0 || added > 0) await saveLibrary();
+  // After the games page is set, so emulator games reach their console's page.
+  const folderResults: AddResult[] = [];
+  for (const { emulator, folder } of gameFolders) {
+    // Its emulator was unticked: its games have nothing to play them.
+    if (!emulatorPaths[emulator]) continue;
+    const files = await findGames(folder, emulator);
+    folderResults.push(await addFromPaths(files, emulator));
+  }
+  const results = [first, second, ...folderResults];
   return {
     library,
-    added: first.added + second.added + added,
-    skipped: first.skipped + second.skipped + steamGames.length - added,
-    errors: [...first.errors, ...second.errors],
+    added: added + results.reduce((sum, result) => sum + result.added, 0),
+    skipped:
+      steamGames.length -
+      added +
+      results.reduce((sum, result) => sum + result.skipped, 0),
+    errors: results.flatMap((result) => result.errors),
   };
 }
 
@@ -1028,23 +1159,7 @@ async function duckStationSaveIcon(file: string): Promise<Icon | null> {
  * else local app data; then its memcards folder, unless moved in settings.
  */
 async function duckStationCards(): Promise<string | null> {
-  const exists = (item: string) =>
-    fs.stat(item).then(
-      () => true,
-      () => false,
-    );
-  const exe = emulatorPaths.duckstation;
-  const beside = exe ? path.dirname(exe) : null;
-  const documents = path.join(app.getPath('documents'), 'DuckStation');
-  const local = process.env.LOCALAPPDATA;
-  const root =
-    beside &&
-    ((await exists(path.join(beside, 'portable.txt'))) ||
-      (await exists(path.join(beside, 'settings.ini'))))
-      ? beside
-      : (await exists(documents))
-        ? documents
-        : local && path.join(local, 'DuckStation');
+  const root = await duckStationFolder(emulatorPaths.duckstation);
   if (!root) return null;
   // The folder can be moved in its settings, relative to its data folder.
   const settings = await fs
@@ -1054,13 +1169,96 @@ async function duckStationCards(): Promise<string | null> {
   return path.resolve(root, moved ?? 'memcards');
 }
 
+const exists = (item: string) =>
+  fs.stat(item).then(
+    () => true,
+    () => false,
+  );
+
+/**
+ * DuckStation's data folder, where it looks itself: beside it when
+ * portable, else Documents if an old install made it there, else local app
+ * data.
+ */
+async function duckStationFolder(exe?: string): Promise<string | null> {
+  const beside = exe ? path.dirname(exe) : null;
+  const documents = path.join(app.getPath('documents'), 'DuckStation');
+  const local = process.env.LOCALAPPDATA;
+  return beside &&
+    ((await exists(path.join(beside, 'portable.txt'))) ||
+      (await exists(path.join(beside, 'settings.ini'))))
+    ? beside
+    : (await exists(documents))
+      ? documents
+      : (local && path.join(local, 'DuckStation')) || null;
+}
+
+/**
+ * The folders an emulator lists its games from, in its own settings, where
+ * Addedami knows them: Dolphin, DuckStation, PCSX2 and Cemu. Only folders
+ * that exist; none if its settings can't be found.
+ */
+async function emulatorGameFolders(
+  kind: EmulatorKind,
+  exe: string,
+): Promise<string[]> {
+  const read = (file: string) => fs.readFile(file, 'utf8').catch(() => '');
+  const beside = path.dirname(exe);
+  let folders: string[] = [];
+  if (kind === 'dolphin') {
+    const user = await dolphinUserFolder(exe);
+    if (user) {
+      folders = dolphinGameFolders(
+        await read(path.join(user, 'Config', 'Dolphin.ini')),
+      );
+    }
+  } else if (kind === 'duckstation') {
+    const root = await duckStationFolder(exe);
+    if (root) {
+      folders = gameListFolders(await read(path.join(root, 'settings.ini')));
+    }
+  } else if (kind === 'pcsx2') {
+    // Portable keeps everything beside the .exe, else Documents\PCSX2.
+    const portable =
+      (await exists(path.join(beside, 'portable.ini'))) ||
+      (await exists(path.join(beside, 'portable.txt')));
+    const root = portable
+      ? beside
+      : path.join(app.getPath('documents'), 'PCSX2');
+    folders = gameListFolders(await read(path.join(root, 'inis', 'PCSX2.ini')));
+  } else if (kind === 'cemu') {
+    // Cemu 2 keeps settings in a portable folder beside it, else AppData;
+    // Cemu 1 kept them beside the .exe.
+    for (const file of [
+      path.join(beside, 'portable', 'settings.xml'),
+      path.join(app.getPath('appData'), 'Cemu', 'settings.xml'),
+      path.join(beside, 'settings.xml'),
+    ]) {
+      const xml = await read(file);
+      if (xml) {
+        folders = cemuGameFolders(xml);
+        break;
+      }
+    }
+  }
+  const found: string[] = [];
+  for (const folder of folders) {
+    // A relative one depends on where the emulator runs from; skipped.
+    if (!path.win32.isAbsolute(folder)) continue;
+    const stat = await fs.stat(folder).catch(() => null);
+    if (stat?.isDirectory()) found.push(path.win32.normalize(folder));
+  }
+  return [...new Set(found)];
+}
+
 /**
  * Dolphin's user folder, looked for where Dolphin itself looks: beside it
  * when portable or set to keep its settings there, then the folder in its
  * registry key, which Dolphin writes on first run, then the defaults.
  */
-async function dolphinUserFolder(): Promise<string | null> {
-  const exe = emulatorPaths.dolphin;
+async function dolphinUserFolder(
+  exe = emulatorPaths.dolphin,
+): Promise<string | null> {
   const reg = await regQuery('HKCU\\Software\\Dolphin Emulator');
   const portable =
     exe &&
@@ -1556,6 +1754,7 @@ function registerIpc() {
   });
   ipcMain.handle('library:list', () => library);
   ipcMain.handle('discover:find', findOnPC);
+  ipcMain.handle('discover:pick-folder', pickFoundFolder);
   ipcMain.handle('discover:add', (_event, choices: unknown) =>
     addFound(choices),
   );

@@ -28,6 +28,21 @@ export function iniValue(
   section: string,
   key: string,
 ): string | null {
+  return (
+    iniValues(text, section, (name) => name === key.toLowerCase())[0] ?? null
+  );
+}
+
+/**
+ * Every non-empty value in a section whose key, in lower case, passes
+ * `wanted`, in order. Lists are written as one key repeated or numbered.
+ */
+function iniValues(
+  text: string,
+  section: string,
+  wanted: (key: string) => boolean,
+): string[] {
+  const values: string[] = [];
   let inside = false;
   for (const line of text.split(/\r?\n/)) {
     const header = /^\s*\[(.*)\]\s*$/.exec(line);
@@ -36,9 +51,40 @@ export function iniValue(
       continue;
     }
     const setting = /^\s*([^=;#]+?)\s*=\s*(.*?)\s*$/.exec(line);
-    if (inside && setting?.[1].toLowerCase() === key.toLowerCase()) {
-      return setting[2] || null;
+    if (inside && setting?.[2] && wanted(setting[1].toLowerCase())) {
+      values.push(setting[2]);
     }
   }
-  return null;
+  return values;
+}
+
+/** The game folders in Dolphin.ini: ISOPath0, ISOPath1… under General. */
+export const dolphinGameFolders = (ini: string) =>
+  iniValues(ini, 'General', (key) => /^isopath\d+$/.test(key));
+
+/**
+ * The game folders in DuckStation's settings.ini or PCSX2's PCSX2.ini: both
+ * repeat Paths and RecursivePaths under GameList, one folder each.
+ */
+export const gameListFolders = (ini: string) =>
+  iniValues(
+    ini,
+    'GameList',
+    (key) => key === 'paths' || key === 'recursivepaths',
+  );
+
+const XML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
+/** The game folders in Cemu's settings.xml: GamePaths' Entry elements. */
+export function cemuGameFolders(xml: string): string[] {
+  const list = /<GamePaths>([\s\S]*?)<\/GamePaths>/.exec(xml)?.[1] ?? '';
+  return Array.from(list.matchAll(/<Entry>([^<]+)<\/Entry>/g), (match) =>
+    match[1].replace(/&(\w+);/g, (all, name) => XML_ENTITIES[name] ?? all),
+  );
 }

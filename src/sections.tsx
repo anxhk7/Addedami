@@ -717,14 +717,15 @@ export function SettingsSection(props: {
           <fieldset className="setting">
             <legend>Find programs</legend>
             <p className="hint">
-              Addedami looks for the programs you use most and your Steam games,
-              and offers the ones not in your library. Nothing leaves this PC.
+              Addedami looks for the programs you use most, your Steam games,
+              and emulators with their games folders, and offers what isn't in
+              your library. Nothing leaves this PC.
             </p>
             <button
               className="button plain setting-action"
               onClick={props.onGetStarted}
             >
-              Find programs
+              Find programs and emulators
             </button>
           </fieldset>
           <StartupSetting />

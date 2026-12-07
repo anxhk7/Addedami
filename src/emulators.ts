@@ -60,6 +60,12 @@ export const isSystemId = (value: unknown): value is SystemId =>
 type Emulator = {
   name: string;
   systems: SystemId[];
+  /**
+   * Its .exe's file names, as its downloads name it, to find it on the PC.
+   * A pattern where builds differ (DuckStation's -Release or
+   * -ReleaseLTCG) or where the release doesn't say (Ymir).
+   */
+  exe: RegExp;
   /** Launch arguments; the game path alone if not given. */
   args?: (game: string) => string[];
 };
@@ -74,68 +80,107 @@ export const EMULATORS = {
   dolphin: {
     name: 'Dolphin',
     systems: ['gamecube', 'wii'],
+    exe: /^dolphin\.exe$/i,
     // -b closes Dolphin when the game stops, so it feels like the game itself.
     args: (game) => ['-b', '-e', game],
   },
-  cemu: { name: 'Cemu', systems: ['wiiu'], args: (game) => ['-g', game] },
-  fceux: { name: 'FCEUX', systems: ['nes'] },
-  nestopia: { name: 'Nestopia UE', systems: ['nes'] },
-  punes: { name: 'puNES', systems: ['nes'] },
-  snes9x: { name: 'Snes9x', systems: ['snes'] },
-  bsnes: { name: 'bsnes', systems: ['snes'] },
-  project64: { name: 'Project64', systems: ['n64'] },
-  gopher64: { name: 'gopher64', systems: ['n64'] },
-  rmg: { name: "Rosalie's Mupen GUI", systems: ['n64'] },
-  mgba: { name: 'mGBA', systems: ['gb', 'gbc', 'gba'] },
-  sameboy: { name: 'SameBoy', systems: ['gb', 'gbc'] },
-  vbam: { name: 'VisualBoyAdvance-M', systems: ['gb', 'gbc', 'gba'] },
+  cemu: {
+    name: 'Cemu',
+    systems: ['wiiu'],
+    exe: /^cemu\.exe$/i,
+    args: (game) => ['-g', game],
+  },
+  fceux: { name: 'FCEUX', systems: ['nes'], exe: /^fceux(64)?\.exe$/i },
+  nestopia: { name: 'Nestopia UE', systems: ['nes'], exe: /^nestopia\.exe$/i },
+  punes: { name: 'puNES', systems: ['nes'], exe: /^punes(64)?\.exe$/i },
+  snes9x: { name: 'Snes9x', systems: ['snes'], exe: /^snes9x(-x64)?\.exe$/i },
+  bsnes: { name: 'bsnes', systems: ['snes'], exe: /^bsnes\.exe$/i },
+  project64: { name: 'Project64', systems: ['n64'], exe: /^project64\.exe$/i },
+  // Its download keeps its name: gopher64-windows-x86_64.exe.
+  gopher64: { name: 'gopher64', systems: ['n64'], exe: /^gopher64.*\.exe$/i },
+  rmg: { name: "Rosalie's Mupen GUI", systems: ['n64'], exe: /^rmg\.exe$/i },
+  mgba: { name: 'mGBA', systems: ['gb', 'gbc', 'gba'], exe: /^mgba\.exe$/i },
+  sameboy: { name: 'SameBoy', systems: ['gb', 'gbc'], exe: /^sameboy\.exe$/i },
+  vbam: {
+    name: 'VisualBoyAdvance-M',
+    systems: ['gb', 'gbc', 'gba'],
+    exe: /^visualboyadvance-m\.exe$/i,
+  },
   // After the single-system emulators, so they win when both are set up.
-  mesen: { name: 'Mesen', systems: ['nes', 'snes', 'gb', 'gbc'] },
-  melonds: { name: 'melonDS', systems: ['nds'] },
-  azahar: { name: 'Azahar', systems: ['n3ds'] },
+  mesen: {
+    name: 'Mesen',
+    systems: ['nes', 'snes', 'gb', 'gbc'],
+    exe: /^mesen\.exe$/i,
+  },
+  melonds: { name: 'melonDS', systems: ['nds'], exe: /^melonds\.exe$/i },
+  azahar: { name: 'Azahar', systems: ['n3ds'], exe: /^azahar(-qt)?\.exe$/i },
   // -batch quits the emulator when the game is closed, as Dolphin's -b does.
   duckstation: {
     name: 'DuckStation',
     systems: ['ps1'],
+    exe: /^duckstation-qt.*\.exe$/i,
     args: (game) => ['-batch', '--', game],
   },
   pcsx2: {
     name: 'PCSX2',
     systems: ['ps2'],
+    exe: /^pcsx2(-qt.*)?\.exe$/i,
     args: (game) => ['-batch', '--', game],
   },
-  ppsspp: { name: 'PPSSPP', systems: ['psp'] },
+  ppsspp: { name: 'PPSSPP', systems: ['psp'], exe: /^ppssppwindows.*\.exe$/i },
   rpcs3: {
     name: 'RPCS3',
     systems: ['ps3'],
+    exe: /^rpcs3\.exe$/i,
     args: (game) => ['--no-gui', game],
   },
-  ares: { name: 'ares', systems: ['genesis'] },
+  ares: { name: 'ares', systems: ['genesis'], exe: /^ares\.exe$/i },
   kronos: {
     name: 'Kronos',
     systems: ['saturn'],
+    exe: /^kronos\.exe$/i,
     args: (game) => ['-a', '-i', game],
   },
-  ymir: { name: 'Ymir', systems: ['saturn'] },
-  flycast: { name: 'Flycast', systems: ['dreamcast'] },
-  redream: { name: 'Redream', systems: ['dreamcast'] },
+  ymir: { name: 'Ymir', systems: ['saturn'], exe: /^ymir.*\.exe$/i },
+  flycast: { name: 'Flycast', systems: ['dreamcast'], exe: /^flycast\.exe$/i },
+  redream: { name: 'Redream', systems: ['dreamcast'], exe: /^redream\.exe$/i },
   xemu: {
     name: 'xemu',
     systems: ['xbox'],
+    exe: /^xemu\.exe$/i,
     args: (game) => ['-dvd_path', game],
   },
-  xenia: { name: 'Xenia', systems: ['xbox360'] },
-  xeniacanary: { name: 'Xenia Canary', systems: ['xbox360'] },
-  stella: { name: 'Stella', systems: ['atari2600'] },
-  altirra: { name: 'Altirra', systems: ['atari5200'] },
+  xenia: { name: 'Xenia', systems: ['xbox360'], exe: /^xenia\.exe$/i },
+  xeniacanary: {
+    name: 'Xenia Canary',
+    systems: ['xbox360'],
+    exe: /^xenia_canary\.exe$/i,
+  },
+  stella: { name: 'Stella', systems: ['atari2600'], exe: /^stella\.exe$/i },
+  altirra: {
+    name: 'Altirra',
+    systems: ['atari5200'],
+    exe: /^altirra(64|arm64)?\.exe$/i,
+  },
   // A7800 is built on MAME: the machine first, then the cartridge.
   a7800: {
     name: 'A7800',
     systems: ['atari7800'],
+    exe: /^a7800\.exe$/i,
     args: (game) => ['a7800', '-cart', game],
   },
-  bigpemu: { name: 'BigPEmu', systems: ['jaguar'] },
+  bigpemu: { name: 'BigPEmu', systems: ['jaguar'], exe: /^bigpemu\.exe$/i },
 } satisfies Record<string, Emulator>;
+
+/** The emulator an .exe is, by its file name, or null. */
+export function emulatorOfExe(file: string): EmulatorKind | null {
+  const name = path.win32.basename(file);
+  return (
+    (Object.keys(EMULATORS) as EmulatorKind[]).find((kind) =>
+      EMULATORS[kind].exe.test(name),
+    ) ?? null
+  );
+}
 
 export type EmulatorKind = keyof typeof EMULATORS;
 
