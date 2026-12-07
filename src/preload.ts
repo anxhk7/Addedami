@@ -84,7 +84,7 @@ const api = {
   rename: (id: string, name: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:rename', id, name),
   /** Opens File Explorer on the program. Resolves to an error message or null. */
-  showInFolder: (id: string): Promise<string | null> =>
+  showInFolder: (id: string): Promise<LaunchProblem | null> =>
     ipcRenderer.invoke('library:show', id),
   emulators: (): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:list'),

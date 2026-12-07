@@ -1459,28 +1459,40 @@ function registerIpc() {
       return library;
     },
   );
-  ipcMain.handle('library:show', async (_event, id: unknown) => {
-    const entry = library.find((item) => item.id === id);
-    if (!entry) return 'That program is no longer in your library.';
-    if (entry.steamAppId) {
-      const steam = await steamPath;
-      const folder =
-        steam && (await findSteamGameFolder(steam, entry.steamAppId));
-      if (!folder) {
-        return `Couldn't find where Steam installed ${entry.name}. It may not be installed.`;
+  ipcMain.handle(
+    'library:show',
+    async (_event, id: unknown): Promise<LaunchProblem | null> => {
+      const entry = library.find((item) => item.id === id);
+      if (!entry)
+        return { message: 'That program is no longer in your library.' };
+      if (entry.steamAppId) {
+        const steam = await steamPath;
+        const folder =
+          steam && (await findSteamGameFolder(steam, entry.steamAppId));
+        if (!folder) {
+          return {
+            message: `Couldn't find where Steam installed ${entry.name}. It may not be installed.`,
+          };
+        }
+        // A checked folder, so opening it shows it in File Explorer.
+        const error = await shell.openPath(folder);
+        return error ? { message: error } : null;
       }
-      // A checked folder, so opening it shows it in File Explorer.
-      const error = await shell.openPath(folder);
-      return error || null;
-    }
-    try {
-      await fs.access(entry.target);
-    } catch {
-      return `Couldn't find ${entry.name}'s program file. It may have been moved or uninstalled.`;
-    }
-    shell.showItemInFolder(entry.target);
-    return null;
-  });
+      if (!(await isFile(entry.target))) {
+        return entry.emulator
+          ? {
+              message: `Couldn't show ${entry.name}: its game file isn't at ${entry.target} anymore.`,
+              locate: 'game',
+            }
+          : {
+              message: `Couldn't show ${entry.name}: its program isn't at ${entry.target} anymore. It may have been moved or uninstalled.`,
+              locate: 'program',
+            };
+      }
+      shell.showItemInFolder(entry.target);
+      return null;
+    },
+  );
   ipcMain.handle('updates:get', () => ({
     version: app.getVersion(),
     state: updateState,
