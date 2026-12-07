@@ -1281,7 +1281,9 @@ async function emulatorGameFolders(
     if (!path.win32.isAbsolute(folder)) continue;
     const stat = await fs.stat(folder).catch(() => null);
     if (!stat?.isDirectory()) continue;
-    const key = path.win32.normalize(folder);
+    // Its long path, as adding uses, so an 8.3 folder's games are seen as
+    // already in the library.
+    const key = await realPath(folder);
     found.set(key, recursive || (found.get(key) ?? false));
   }
   return Array.from(found, ([folder, recursive]) => ({
