@@ -209,11 +209,11 @@ export function GetStarted(props: {
               </span>
               <span className="tile-name">{item.name}</span>
             </button>
+            {/* Named by the word it shows, so voice control finds it. */}
             {props.split && on && item.kind === 'program' && (
               <button
-                className="found-kind"
-                aria-pressed={game}
-                aria-label={`${item.name} is a game`}
+                className={game ? 'found-kind game' : 'found-kind'}
+                aria-label={`${game ? 'Game' : 'App'}: ${item.name}`}
                 title={
                   game ? 'Goes to the games page' : 'Goes to the apps page'
                 }
