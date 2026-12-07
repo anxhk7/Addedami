@@ -177,7 +177,7 @@ test('only known emulators at absolute .exe paths are kept', () => {
   assert.equal(isEmulatorKind('__proto__'), false);
 });
 
-test('a games folder scan finds what the emulator plays, a few levels down', async () => {
+test('a games folder scan finds what the emulator plays, a few levels down unless told not to', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'games-'));
   const files = [
     'Melee (USA).iso',
@@ -203,6 +203,12 @@ test('a games folder scan finds what the emulator plays, a few levels down', asy
         path.join('Wii', 'Mario Kart Wii.WBFS'),
         path.join('Wii', 'VC', 'a', 'Super Mario 64.wad'),
       ],
+    );
+    assert.deepEqual(
+      (await findGames(root, 'dolphin', false)).map((file) =>
+        path.relative(root, file),
+      ),
+      ['Melee (USA).iso'],
     );
     assert.deepEqual(
       await findGames(path.join(root, 'missing'), 'dolphin'),

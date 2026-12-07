@@ -58,19 +58,31 @@ function iniValues(
   return values;
 }
 
-/** The game folders in Dolphin.ini: ISOPath0, ISOPath1… under General. */
-export const dolphinGameFolders = (ini: string) =>
-  iniValues(ini, 'General', (key) => /^isopath\d+$/.test(key));
+/** A folder an emulator lists games from; recursive if it looks deeper. */
+export type GameFolder = { path: string; recursive: boolean };
+
+/**
+ * The game folders in Dolphin.ini: ISOPath0, ISOPath1… under General.
+ * RecursiveISOPaths, off unless set, applies to all of them.
+ */
+export function dolphinGameFolders(ini: string): GameFolder[] {
+  const recursive =
+    iniValue(ini, 'General', 'RecursiveISOPaths')?.toLowerCase() === 'true';
+  return iniValues(ini, 'General', (key) => /^isopath\d+$/.test(key)).map(
+    (path) => ({ path, recursive }),
+  );
+}
 
 /**
  * The game folders in DuckStation's settings.ini or PCSX2's PCSX2.ini: both
- * repeat Paths and RecursivePaths under GameList, one folder each.
+ * repeat Paths (that folder only) and RecursivePaths under GameList.
  */
-export const gameListFolders = (ini: string) =>
-  iniValues(
-    ini,
-    'GameList',
-    (key) => key === 'paths' || key === 'recursivepaths',
+export const gameListFolders = (ini: string): GameFolder[] =>
+  ['paths', 'recursivepaths'].flatMap((name) =>
+    iniValues(ini, 'GameList', (key) => key === name).map((path) => ({
+      path,
+      recursive: name === 'recursivepaths',
+    })),
   );
 
 const XML_ENTITIES: Record<string, string> = {
@@ -81,10 +93,17 @@ const XML_ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
-/** The game folders in Cemu's settings.xml: GamePaths' Entry elements. */
-export function cemuGameFolders(xml: string): string[] {
+/**
+ * The game folders in Cemu's settings.xml: GamePaths' Entry elements. Cemu
+ * looks inside their folders.
+ */
+export function cemuGameFolders(xml: string): GameFolder[] {
   const list = /<GamePaths>([\s\S]*?)<\/GamePaths>/.exec(xml)?.[1] ?? '';
-  return Array.from(list.matchAll(/<Entry>([^<]+)<\/Entry>/g), (match) =>
-    match[1].replace(/&(\w+);/g, (all, name) => XML_ENTITIES[name] ?? all),
-  );
+  return Array.from(list.matchAll(/<Entry>([^<]+)<\/Entry>/g), (match) => ({
+    path: match[1].replace(
+      /&(\w+);/g,
+      (all, name) => XML_ENTITIES[name] ?? all,
+    ),
+    recursive: true,
+  }));
 }

@@ -19,8 +19,11 @@ test("reads each emulator's own list of game folders", () => {
     'ISOPath2 = not a game folder',
   ].join('\r\n');
   assert.deepEqual(dolphinGameFolders(dolphin), [
-    'D:\\Games\\Wii',
-    'E:\\GameCube',
+    { path: 'D:\\Games\\Wii', recursive: true },
+    { path: 'E:\\GameCube', recursive: true },
+  ]);
+  assert.deepEqual(dolphinGameFolders('[General]\nISOPath0 = D:\\GC'), [
+    { path: 'D:\\GC', recursive: false },
   ]);
   const duckstation = [
     '[GameList]',
@@ -31,9 +34,9 @@ test("reads each emulator's own list of game folders", () => {
     'Paths = not one',
   ].join('\n');
   assert.deepEqual(gameListFolders(duckstation), [
-    'D:\\PS1',
-    'D:\\PS1 Imports',
-    'E:\\Loose',
+    { path: 'E:\\Loose', recursive: false },
+    { path: 'D:\\PS1', recursive: true },
+    { path: 'D:\\PS1 Imports', recursive: true },
   ]);
   const cemu = [
     '<content>',
@@ -45,8 +48,8 @@ test("reads each emulator's own list of game folders", () => {
     '</content>',
   ].join('\n');
   assert.deepEqual(cemuGameFolders(cemu), [
-    'D:\\Wii U\\Games & Demos',
-    'E:\\WiiU',
+    { path: 'D:\\Wii U\\Games & Demos', recursive: true },
+    { path: 'E:\\WiiU', recursive: true },
   ]);
   assert.deepEqual(cemuGameFolders('<content />'), []);
 });
