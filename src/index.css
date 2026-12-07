@@ -70,6 +70,11 @@ button {
   cursor: pointer;
 }
 
+/* A dragged image carries a file, which would open the drop overlay. */
+img {
+  -webkit-user-drag: none;
+}
+
 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
