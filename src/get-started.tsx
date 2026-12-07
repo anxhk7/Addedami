@@ -26,18 +26,14 @@ export function GetStarted(props: {
 
   useEffect(() => {
     let live = true;
-    window.addedami.findPrograms().then((list) => {
+    window.addedami.find().then((list) => {
       if (!live) return;
       if (list.length === 0 && props.first) onDone(null);
       setFound(list);
-      setTicked(
-        new Set(
-          list
-            .filter((program) => program.used)
-            .slice(0, FIRST)
-            .map((program) => program.id),
-        ),
-      );
+      // The most used programs and every Steam game: likely all wanted.
+      const top = list.filter((item) => item.used).slice(0, FIRST);
+      const steam = list.filter((item) => item.kind === 'steam');
+      setTicked(new Set([...top, ...steam].map((item) => item.id)));
     });
     return () => {
       live = false;
@@ -63,7 +59,7 @@ export function GetStarted(props: {
   if (!found) {
     return (
       <p className="hint" role="status">
-        Looking for programs on this PC…
+        Looking for programs and games on this PC…
       </p>
     );
   }
@@ -71,7 +67,7 @@ export function GetStarted(props: {
     return (
       <div className="get-started">
         <p className="hint" role="status">
-          Every program Addedami found is already in your library.
+          Everything Addedami found is already in your library.
         </p>
         <button className="button plain" onClick={() => onDone(null)}>
           Done
@@ -79,9 +75,23 @@ export function GetStarted(props: {
       </div>
     );
   }
-  const used = found.filter((program) => program.used);
-  const top = used.slice(0, FIRST);
-  const rest = found.filter((program) => !top.includes(program));
+  const programs = found.filter((item) => item.kind === 'program');
+  const steam = found.filter((item) => item.kind === 'steam');
+  const top = programs.filter((item) => item.used).slice(0, FIRST);
+  const rest = programs.filter((item) => !top.includes(item));
+  const kinds = new Set(
+    found.filter((item) => ticked.has(item.id)).map((item) => item.kind),
+  );
+  const noun =
+    kinds.size > 1
+      ? 'items'
+      : kinds.has('steam')
+        ? ticked.size === 1
+          ? 'game'
+          : 'games'
+        : ticked.size === 1
+          ? 'program'
+          : 'programs';
 
   const list = (programs: FoundProgram[]) => (
     <ul className="grid">
@@ -109,7 +119,7 @@ export function GetStarted(props: {
               </span>
               <span className="tile-name">{program.name}</span>
             </button>
-            {props.split && on && (
+            {props.split && on && program.kind === 'program' && (
               <button
                 className="found-kind"
                 aria-pressed={game}
@@ -150,9 +160,7 @@ export function GetStarted(props: {
           disabled={ticked.size === 0 || adding}
           onClick={add}
         >
-          {adding
-            ? 'Adding…'
-            : `Add ${ticked.size} ${ticked.size === 1 ? 'program' : 'programs'}`}
+          {adding ? 'Adding…' : `Add ${ticked.size} ${noun}`}
         </button>
       </header>
       <p className="hint">
@@ -163,6 +171,12 @@ export function GetStarted(props: {
         <section className="found">
           <h2>Programs you use most</h2>
           {list(top)}
+        </section>
+      )}
+      {steam.length > 0 && (
+        <section className="found">
+          <h2>Steam games</h2>
+          {list(steam)}
         </section>
       )}
       {rest.length > 0 &&

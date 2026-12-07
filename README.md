@@ -162,8 +162,9 @@ games show their emulator's icon.
 
 - **Get started** opens on the first start. It offers the programs you use
   most, ranked from Windows' own count of how long each was in use, then the
-  rest of your Start menu and desktop shortcuts. The top 12 come ticked; with
-  pages on, each can go to Apps or Games. Settings → **Find programs** opens
+  rest of your Start menu and desktop shortcuts, and your installed Steam
+  games. The top 12 programs and every Steam game come ticked; with pages on,
+  each program can go to Apps or Games. Settings → **Find programs** opens
   it again, offering only what isn't in your library. It all happens on your
   PC: nothing is sent anywhere.
 - **Add** sits in each page's toolbar. On Games, choose an emulated game, a

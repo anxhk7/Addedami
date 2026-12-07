@@ -4,9 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
+  appFromAcf,
   findSteamCover,
   findSteamGameFolder,
   installDirFromAcf,
+  installedSteamGames,
   libraryFoldersFromVdf,
   steamPathFromReg,
 } from './steam.ts';
@@ -25,8 +27,8 @@ const vdf = (...folders: string[]) =>
     ]),
     '}',
   ].join('\n');
-const acf = (dir: string) =>
-  `"AppState"\n{\n\t"appid"\t\t"1"\n\t"installdir"\t\t"${dir}"\n}\n`;
+const acf = (dir: string, appId = '1', name = 'A Game') =>
+  `"AppState"\n{\n\t"appid"\t\t"${appId}"\n\t"name"\t\t"${name}"\n\t"installdir"\t\t"${dir}"\n}\n`;
 
 test('reads library folders and install folders from Steam files', () => {
   assert.deepEqual(
@@ -147,4 +149,54 @@ test('a cover set in Steam wins over the cached one', async () => {
   } finally {
     await fs.rm(steam, { recursive: true });
   }
+});
+
+test('reads the app ID and name from an appmanifest', () => {
+  assert.deepEqual(appFromAcf(acf('Sonic', '71340', 'Sonic Generations')), {
+    appId: '71340',
+    name: 'Sonic Generations',
+  });
+  assert.equal(appFromAcf(acf('x', '1; rm', 'Bad')), null);
+  assert.equal(appFromAcf(acf('x', '5', ' ')), null);
+});
+
+test('lists installed Steam games across libraries, once each', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'steam-'));
+  const steam = path.join(root, 'Steam');
+  const other = path.join(root, 'SteamLibrary');
+  const write = async (file: string, text: string) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, text);
+  };
+  // Steam's own folder listed again, as Steam does.
+  await write(
+    path.join(steam, 'steamapps', 'libraryfolders.vdf'),
+    vdf(steam, other),
+  );
+  await write(
+    path.join(steam, 'steamapps', 'appmanifest_10.acf'),
+    acf('Here', '10', 'Here Game'),
+  );
+  await write(
+    path.join(steam, 'steamapps', 'appmanifest_228980.acf'),
+    acf('Redist', '228980', 'Steamworks Common Redistributables'),
+  );
+  await write(
+    path.join(other, 'steamapps', 'appmanifest_20.acf'),
+    acf('There', '20', 'There Game'),
+  );
+  const icon = path.join(
+    steam,
+    'appcache',
+    'librarycache',
+    '20',
+    `${'a'.repeat(40)}.jpg`,
+  );
+  await write(icon, 'jpeg');
+  const games = await installedSteamGames(steam);
+  await fs.rm(root, { recursive: true });
+  assert.deepEqual(games, [
+    { appId: '10', name: 'Here Game', icon: null },
+    { appId: '20', name: 'There Game', icon },
+  ]);
 });

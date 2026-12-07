@@ -63,6 +63,8 @@ import type { UpdateState } from './preload.ts';
 import {
   findSteamCover,
   findSteamGameFolder,
+  installedSteamGames,
+  steamLibraries,
   steamPathFromReg,
 } from './steam.ts';
 import { iniValue, regValue } from './emulator-config.ts';
@@ -722,18 +724,27 @@ function knownFolders(): Record<string, string> {
 }
 
 type Program = { source: string; target: string; args: string };
+type SteamGame = { steamAppId: string; name: string; icon: string };
 /**
- * Scanned programs, by the ID the page got for each. Kept across scans, so
+ * What scans found, by the ID the page got for each. Kept across scans, so
  * two scans that finish out of order can't strand the page's IDs.
  */
-const found = new Map<string, Program>();
+const found = new Map<string, Program | SteamGame>();
 
 /**
- * The programs on this PC that aren't in the library: the ones Windows saw
- * used, most used first, then the rest of the Start menu and desktop
- * shortcuts by name. Nothing leaves the PC or is kept beyond this run.
+ * What's on this PC and not in the library: the programs Windows saw used,
+ * most used first, then the rest of the Start menu and desktop shortcuts by
+ * name, then the installed Steam games by name. Nothing leaves the PC or is
+ * kept beyond this run.
  */
-async function findPrograms(): Promise<FoundProgram[]> {
+async function findOnPC(): Promise<FoundProgram[]> {
+  const steam = await steamPath;
+  const libraries = steam ? await steamLibraries(steam) : [];
+  // A Steam game's .exe is offered as the Steam game instead.
+  const skipped = [
+    windowsFolder(),
+    ...libraries.map((folder) => path.join(folder, 'steamapps')),
+  ];
   const folders = knownFolders();
   const exports = await Promise.all(
     USER_ASSIST_LISTS.map((list) =>
@@ -795,7 +806,7 @@ async function findPrograms(): Promise<FoundProgram[]> {
   const offered: (Program & { name: string; use: Use | null })[] = [];
   for (const program of programs.values()) {
     const file = path.win32.parse(program.source).name;
-    if (!isOffered(program.target, file, windowsFolder())) continue;
+    if (!isOffered(program.target, file, skipped)) continue;
     if (program.target.toLowerCase() === process.execPath.toLowerCase()) {
       continue;
     }
@@ -820,7 +831,7 @@ async function findPrograms(): Promise<FoundProgram[]> {
           ? 1
           : a.name.localeCompare(b.name),
   );
-  return Promise.all(
+  const programChoices = await Promise.all(
     offered.map(async ({ name, use, ...program }) => {
       const id = randomUUID();
       found.set(id, program);
@@ -829,30 +840,54 @@ async function findPrograms(): Promise<FoundProgram[]> {
         .catch(() => null);
       return {
         id,
+        kind: 'program' as const,
         name,
         icon: icon && !icon.isEmpty() ? icon.toDataURL() : '',
         used: use !== null,
       };
     }),
   );
+  const games = steam ? await installedSteamGames(steam) : [];
+  const gameChoices = games
+    .filter(
+      ({ appId }) =>
+        !isInLibrary(library, { target: '', args: '', steamAppId: appId }),
+    )
+    .map(({ appId, name, icon }) => {
+      const id = randomUUID();
+      const image = icon ? nativeImage.createFromPath(icon) : null;
+      const game = {
+        steamAppId: appId,
+        name: cleanName(name) ?? name,
+        icon: image && !image.isEmpty() ? image.toDataURL() : '',
+      };
+      found.set(id, game);
+      return { id, kind: 'steam' as const, ...game, used: false };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(({ steamAppId: _shown, ...choice }) => choice);
+  return [...programChoices, ...gameChoices];
 }
 
 /**
- * Adds programs from the last scan, by ID. Ones marked as games go on the
- * page games go to; the rest land where any program does.
+ * Adds what scans found, by ID. Programs marked as games go on the page
+ * games go to; the rest land where any program does. Steam games are added
+ * as if from their shortcut, launching through Steam.
  */
 async function addFound(choices: unknown): Promise<AddResult> {
   if (!Array.isArray(choices)) return nothingAdded();
   const apps: string[] = [];
   const games: string[] = [];
+  const steamGames: SteamGame[] = [];
   const seen = new Set<string>();
   for (const choice of choices as unknown[]) {
     if (typeof choice !== 'object' || choice === null) continue;
     const { id, game } = choice as { id?: unknown; game?: unknown };
-    const program = typeof id === 'string' ? found.get(id) : undefined;
-    if (!program || seen.has(id as string)) continue;
+    const item = typeof id === 'string' ? found.get(id) : undefined;
+    if (!item || seen.has(id as string)) continue;
     seen.add(id as string);
-    (game === true ? games : apps).push(program.source);
+    if ('steamAppId' in item) steamGames.push(item);
+    else (game === true ? games : apps).push(item.source);
   }
   const first = await addFromPaths(apps);
   const before = new Set(library.map((entry) => entry.id));
@@ -862,12 +897,18 @@ async function addFound(choices: unknown): Promise<AddResult> {
     library = library.map((entry) =>
       before.has(entry.id) ? entry : { ...entry, page },
     );
-    await saveLibrary();
   }
+  let added = 0;
+  for (const game of steamGames) {
+    if (isInLibrary(library, { target: '', args: '', ...game })) continue;
+    library.push({ id: randomUUID(), target: '', args: '', cwd: '', ...game });
+    added++;
+  }
+  if (second.added > 0 || added > 0) await saveLibrary();
   return {
     library,
-    added: first.added + second.added,
-    skipped: first.skipped + second.skipped,
+    added: first.added + second.added + added,
+    skipped: first.skipped + second.skipped + steamGames.length - added,
     errors: [...first.errors, ...second.errors],
   };
 }
@@ -1514,7 +1555,7 @@ function registerIpc() {
     return app.getLoginItemSettings(loginItem).executableWillLaunchAtLogin;
   });
   ipcMain.handle('library:list', () => library);
-  ipcMain.handle('discover:programs', findPrograms);
+  ipcMain.handle('discover:find', findOnPC);
   ipcMain.handle('discover:add', (_event, choices: unknown) =>
     addFound(choices),
   );
