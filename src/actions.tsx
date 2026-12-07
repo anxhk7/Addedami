@@ -14,7 +14,12 @@ import {
   RemoveIcon,
   RenameIcon,
 } from './icons.tsx';
-import { PageIconView, PageMoveContext } from './pages-ui.tsx';
+import {
+  ConsoleMark,
+  logoOnly,
+  PageIconView,
+  PageMoveContext,
+} from './pages-ui.tsx';
 
 /**
  * A program's ⋯ button and the icon bar it opens: rename, show in folder,
@@ -100,8 +105,16 @@ export function EntryActions(props: {
                 autoFocus={i === 0}
                 onClick={() => closeBar(() => move.onMove([entry.id], page.id))}
               >
-                <PageIconView icon={page.icon} />
-                {page.name}
+                {page.system ? (
+                  <ConsoleMark system={page.system} />
+                ) : (
+                  <PageIconView icon={page.icon} />
+                )}
+                <span
+                  className={logoOnly(page) ? 'visually-hidden' : undefined}
+                >
+                  {page.name}
+                </span>
               </button>
             ))}
             <button className="button plain" onClick={() => setMode('actions')}>

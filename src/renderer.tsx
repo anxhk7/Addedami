@@ -14,7 +14,7 @@ import {
   type Entry,
   type LaunchProblem,
 } from './library.ts';
-import { SYSTEMS, type EmulatorInfo, type EmulatorKind } from './emulators.ts';
+import { type EmulatorInfo, type EmulatorKind } from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
 import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
 import {
@@ -33,7 +33,7 @@ import {
   parsePages,
   type Page,
 } from './pages.ts';
-import { PageIconView, PageMoveContext } from './pages-ui.tsx';
+import { logoOnly, PageIconView, PageMoveContext } from './pages-ui.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import { LOGOS } from './logos.ts';
 import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
@@ -107,8 +107,7 @@ function App() {
           ) : (
             <PageIconView icon={page.icon} />
           ),
-          logoOnly:
-            Boolean(consoleLogo) && page.name === SYSTEMS[page.system!].name,
+          logoOnly: logoOnly(page),
           page,
         };
       })

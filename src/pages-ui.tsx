@@ -237,9 +237,17 @@ function ConsolePageButton(props: {
   );
 }
 
+/**
+ * A console page still named for its console shows only the logo, in its
+ * tab and in the Move list; renamed, its name goes beside the logo.
+ */
+export const logoOnly = (page: Page) =>
+  Boolean(page.system && LOGOS[page.system]) &&
+  page.name === SYSTEMS[page.system!].name;
+
 /** The console's logo, or its name where there's no logo. Decoration: the
  * name is always written out beside it for screen readers. */
-function ConsoleMark({ system }: { system: SystemId }) {
+export function ConsoleMark({ system }: { system: SystemId }) {
   const logo = LOGOS[system];
   return (
     <span className="console-mark" aria-hidden="true">
@@ -264,38 +272,43 @@ function PageRow(props: {
   const id = `page-icons-${page.id}`;
   return (
     <li className="page-row" id={`page-row-${page.id}`}>
-      <button
-        className="page-icon"
-        popoverTarget={id}
-        aria-label={`Icon for ${page.name}`}
-        title="Change icon"
-      >
-        <PageIconView icon={page.icon} />
-      </button>
-      <div
-        id={id}
-        ref={choices}
-        popover="auto"
-        className="icon-choices"
-        role="group"
-        aria-label={`Icon for ${page.name}`}
-      >
-        {PAGE_ICONS.map((icon) => (
+      {/* A console page shows its logo wherever a page icon would go. */}
+      {!page.system && (
+        <>
           <button
-            key={icon}
-            className="icon-choice"
-            aria-pressed={icon === page.icon}
-            aria-label={label(icon)}
-            title={label(icon)}
-            onClick={() => {
-              choices.current?.hidePopover();
-              props.onChange({ icon });
-            }}
+            className="page-icon"
+            popoverTarget={id}
+            aria-label={`Icon for ${page.name}`}
+            title="Change icon"
           >
-            <PageIconView icon={icon} />
+            <PageIconView icon={page.icon} />
           </button>
-        ))}
-      </div>
+          <div
+            id={id}
+            ref={choices}
+            popover="auto"
+            className="icon-choices"
+            role="group"
+            aria-label={`Icon for ${page.name}`}
+          >
+            {PAGE_ICONS.map((icon) => (
+              <button
+                key={icon}
+                className="icon-choice"
+                aria-pressed={icon === page.icon}
+                aria-label={label(icon)}
+                title={label(icon)}
+                onClick={() => {
+                  choices.current?.hidePopover();
+                  props.onChange({ icon });
+                }}
+              >
+                <PageIconView icon={icon} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {page.system && (
         <span
           className="page-console"
