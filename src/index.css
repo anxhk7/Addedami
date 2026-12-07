@@ -363,13 +363,15 @@ button.add-orb:active {
 }
 
 /* Console logos come in every color, some white, some near black. A pearl
-   backing keeps each one as it is in Settings, on the navy tab too. */
+   backing keeps each one as it is in Settings, on the navy tab too. Side
+   padding matches the 14px radius: less, and the rounded ends cut into
+   the logo. */
 .tab-logo {
   flex: none;
   box-sizing: content-box;
   max-width: 96px;
   height: 22px;
-  padding: 3px 8px;
+  padding: 3px 14px;
   border-radius: 999px;
   object-fit: contain;
 }
