@@ -270,7 +270,11 @@ export function cueProblem(text: string, beside: Set<string>): string | null {
   if (tracks.length === 0) {
     return "something's wrong with the dump: its .cue lists no track files.";
   }
-  const missing = tracks.filter((track) => !beside.has(track.toLowerCase()));
+  const lower = tracks.map((track) => track.toLowerCase());
+  // Two FILE lines can name the same file; it's missing once.
+  const missing = tracks.filter(
+    (_track, i) => !beside.has(lower[i]) && lower.indexOf(lower[i]) === i,
+  );
   if (missing.length === 0) return null;
   const names = missing.map((track) => `"${track}"`).join(', ');
   const verb = missing.length === 1 ? "isn't" : "aren't";

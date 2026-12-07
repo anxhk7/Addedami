@@ -221,6 +221,14 @@ test('a cue dump needs every track it lists beside it', () => {
     cueProblem('TRACK 01 AUDIO', new Set()),
     "something's wrong with the dump: its .cue lists no track files.",
   );
+  // Two lines naming one file, through paths and in another case.
+  assert.match(
+    cueProblem(
+      'FILE "..\\a\\x.bin" BINARY\nFILE "C:\\X.BIN" BINARY',
+      new Set(),
+    ) ?? '',
+    /: "x\.bin" isn't beside/,
+  );
 });
 
 test('reads a file from a folder on an ISO 9660 image', async () => {
