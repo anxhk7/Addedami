@@ -30,3 +30,13 @@ export function coverLayout(stageWidth: number, stageHeight: number) {
   const perspective = Math.max(1500, stageWidth * 1.1);
   return { caseWidth, reach, perspective };
 }
+
+/**
+ * A case's width, in case widths, for art of the given shape (width over
+ * height). Taller than 2:3, it narrows and keeps the standard height, so it
+ * never outgrows the stage. Wider, it keeps the standard case's area: a 3:2
+ * card at the height of a 2:3 box would be wider than three cases, and at
+ * its width a sliver.
+ */
+export const caseScale = (shape = 2 / 3) =>
+  shape <= 2 / 3 ? shape * 1.5 : Math.sqrt(shape * 1.5);
