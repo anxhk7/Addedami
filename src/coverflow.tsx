@@ -325,12 +325,12 @@ export function CoverFlow(props: {
     const pressed = drag.current;
     drag.current = null;
     setScrub(null);
+    setCarry(null);
     if (pressed) {
       clearTimeout(pressed.hold);
       cancelAnimationFrame(pressed.frame);
     }
     if (carry && carry.to !== carry.from) {
-      setCarry(null);
       props.onMove(carry.id, carry.to);
       // The same game stays in the middle, wherever it now sits.
       setSelected(
@@ -338,9 +338,9 @@ export function CoverFlow(props: {
           (entry) => entry.id === current.id,
         ),
       );
-    } else if (pressed && scrub === null && pressed.index >= 0) {
-      // A click, or a game picked up and put back: go to it.
-      setCarry(null);
+    } else if (pressed && (carry || scrub === null) && pressed.index >= 0) {
+      // A click, or a game picked up and put back (even after the strip
+      // scrolled under it): go to it.
       setSelected(pressed.index);
     }
   }
