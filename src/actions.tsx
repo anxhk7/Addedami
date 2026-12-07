@@ -75,7 +75,7 @@ export function EntryActions(props: {
         id={id}
         ref={bar}
         popover="auto"
-        className={`entry-actions ${placement}-actions${mode === 'actions' ? '' : ' confirming'}`}
+        className={`entry-actions ${placement}-actions${mode === 'actions' ? '' : ' confirming'}${mode === 'move' ? ' moving' : ''}`}
         role="group"
         aria-label={`More actions for ${entry.name}`}
         onKeyDown={onBarKey}
