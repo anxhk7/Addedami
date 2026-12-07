@@ -146,9 +146,19 @@ export function GetStarted(props: {
       (now) =>
         now && {
           ...now,
+          // A folder picked again replaces its row: one row per folder.
           emulators: now.emulators.map((emulator) =>
             emulator.kind === kind
-              ? { ...emulator, folders: [...emulator.folders, folder] }
+              ? {
+                  ...emulator,
+                  folders: [
+                    ...emulator.folders.filter(
+                      (row) =>
+                        row.path.toLowerCase() !== folder.path.toLowerCase(),
+                    ),
+                    folder,
+                  ],
+                }
               : emulator,
           ),
         },
