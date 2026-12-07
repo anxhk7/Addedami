@@ -2004,6 +2004,7 @@ button.add-orb:active {
 .page-icon svg,
 .icon-choice svg,
 .page-choice svg {
+  flex: none;
   width: 22px;
   height: 22px;
 }
