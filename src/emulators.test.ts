@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import {
   chooseEmulators,
   consolesFor,
+  emulatorOfExe,
   emulatorsFor,
   findGames,
   gameExtensions,
@@ -235,4 +236,20 @@ test('a scan counts a cue sheet, not the tracks beside it', async () => {
   } finally {
     await fs.rm(root, { recursive: true });
   }
+});
+
+test('emulatorOfExe knows emulators by their file names only', () => {
+  const of = (file: string) => emulatorOfExe(`D:\\Emulators\\${file}`);
+  assert.equal(of('Dolphin.exe'), 'dolphin');
+  assert.equal(of('duckstation-qt-x64-ReleaseLTCG.exe'), 'duckstation');
+  assert.equal(of('duckstation-qt-x64-Release.exe'), 'duckstation');
+  assert.equal(of('pcsx2-qt.exe'), 'pcsx2');
+  assert.equal(of('PPSSPPWindows64.exe'), 'ppsspp');
+  assert.equal(of('gopher64-windows-x86_64.exe'), 'gopher64');
+  assert.equal(of('xenia_canary.exe'), 'xeniacanary');
+  assert.equal(of('Altirra64.exe'), 'altirra');
+  // A tool beside Dolphin, and names that only contain one.
+  assert.equal(of('DolphinTool.exe'), null);
+  assert.equal(of('SkyMirrorTo.exe'), null);
+  assert.equal(of('Dolphin.exe.lnk'), null);
 });

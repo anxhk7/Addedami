@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { EmulatorKind } from './emulators.ts';
 
 /**
  * The hex values in the text of a `reg export` file, by name. `reg export`
@@ -18,6 +19,30 @@ export function regExportValues(text: string): Map<string, Uint8Array> {
     );
   }
   return values;
+}
+
+/** Every string value called `name` in a `reg export`, across its keys. */
+export function regExportStrings(text: string, name: string): string[] {
+  const values: string[] = [];
+  for (const match of text.matchAll(
+    /^"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"\r?$/gm,
+  )) {
+    if (match[1].toLowerCase() !== name.toLowerCase()) continue;
+    values.push(match[2].replace(/\\(.)/g, '$1'));
+  }
+  return values;
+}
+
+/**
+ * The .exe an Uninstall key's DisplayIcon names, which may be quoted and
+ * carry an icon index ("C:\mGBA\mGBA.exe",0), or null.
+ */
+export function iconExe(value: string): string | null {
+  const file = value
+    .replace(/,\s*-?\d+$/, '')
+    .trim()
+    .replace(/^"(.*)"$/, '$1');
+  return path.win32.isAbsolute(file) && /\.exe$/i.test(file) ? file : null;
 }
 
 const rot13 = (text: string) =>
@@ -47,6 +72,21 @@ export type FoundProgram = {
   /** Windows counted it as used; the rest are only shortcuts. */
   used: boolean;
 };
+
+/**
+ * An emulator Get started found: one to set up (`id`), or one already set
+ * up (`id` null), with its games folders that hold games not in the
+ * library. Paths are shown; the page still sends only IDs.
+ */
+export type FoundEmulator = {
+  id: string | null;
+  kind: EmulatorKind;
+  name: string;
+  path: string;
+  folders: FoundFolder[];
+};
+
+export type FoundFolder = { id: string; path: string; games: number };
 
 /** Milliseconds from 1601, where FILETIME starts, to 1970. */
 const FILETIME_EPOCH = 11_644_473_600_000;

@@ -7,7 +7,7 @@ import {
 import type { AddResult, Entry, LaunchProblem } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import type { Settings } from './settings.ts';
-import type { FoundProgram } from './discover.ts';
+import type { FoundEmulator, FoundFolder, FoundProgram } from './discover.ts';
 
 /**
  * Where updating stands. Unavailable: not installed, as in development.
@@ -52,8 +52,12 @@ const api = {
   setOpenAtSignIn: (on: boolean): Promise<boolean | null> =>
     ipcRenderer.invoke('startup:set', on),
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
-  /** Programs and Steam games on this PC not in the library yet. */
-  find: (): Promise<FoundProgram[]> => ipcRenderer.invoke('discover:find'),
+  /** Programs, Steam games and emulators on this PC, as far as new. */
+  find: (): Promise<{ programs: FoundProgram[]; emulators: FoundEmulator[] }> =>
+    ipcRenderer.invoke('discover:find'),
+  /** Asks main to pick another games folder for an emulator Get started shows. */
+  pickFoundFolder: (kind: EmulatorKind): Promise<FoundFolder | string | null> =>
+    ipcRenderer.invoke('discover:pick-folder', kind),
   /** Adds what `find` found, by ID; `game` sends a program to Games. */
   addFound: (choices: { id: string; game: boolean }[]): Promise<AddResult> =>
     ipcRenderer.invoke('discover:add', choices),

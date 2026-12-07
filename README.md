@@ -162,11 +162,14 @@ games show their emulator's icon.
 
 - **Get started** opens on the first start. It offers the programs you use
   most, ranked from Windows' own count of how long each was in use, then the
-  rest of your Start menu and desktop shortcuts, and your installed Steam
-  games. The top 12 programs and every Steam game come ticked; with pages on,
-  each program can go to Apps or Games. Settings → **Find programs** opens
-  it again, offering only what isn't in your library. It all happens on your
-  PC: nothing is sent anywhere.
+  rest of your Start menu and desktop shortcuts, your installed Steam games,
+  and the emulators on your PC, even ones you only unzipped and ran. For
+  Dolphin, DuckStation, PCSX2 and Cemu it also brings the games folders
+  you've already given them; any emulator's row can take another folder. The
+  top 12 programs, every Steam game and every emulator come ticked; with
+  pages on, each program can go to Apps or Games. Settings → **Find programs
+  and emulators** opens it again, offering only what isn't in your library.
+  It all happens on your PC: nothing is sent anywhere.
 - **Add** sits in each page's toolbar. On Games, choose an emulated game, a
   Steam game (its desktop shortcut) or a PC game (its `.exe` or shortcut). On
   Apps, pick programs and shortcuts, starting on your Desktop. Other pages

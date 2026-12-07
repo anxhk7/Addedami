@@ -1,6 +1,55 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { iniValue, regValue } from './emulator-config.ts';
+import {
+  cemuGameFolders,
+  dolphinGameFolders,
+  gameListFolders,
+  iniValue,
+  regValue,
+} from './emulator-config.ts';
+
+test("reads each emulator's own list of game folders", () => {
+  const dolphin = [
+    '[General]',
+    'ISOPaths = 2',
+    'ISOPath0 = D:\\Games\\Wii',
+    'ISOPath1 = E:\\GameCube',
+    'RecursiveISOPaths = True',
+    '[Interface]',
+    'ISOPath2 = not a game folder',
+  ].join('\r\n');
+  assert.deepEqual(dolphinGameFolders(dolphin), [
+    'D:\\Games\\Wii',
+    'E:\\GameCube',
+  ]);
+  const duckstation = [
+    '[GameList]',
+    'RecursivePaths = D:\\PS1',
+    'RecursivePaths = D:\\PS1 Imports',
+    'Paths = E:\\Loose',
+    '[BIOS]',
+    'Paths = not one',
+  ].join('\n');
+  assert.deepEqual(gameListFolders(duckstation), [
+    'D:\\PS1',
+    'D:\\PS1 Imports',
+    'E:\\Loose',
+  ]);
+  const cemu = [
+    '<content>',
+    '  <GamePaths>',
+    '    <Entry>D:\\Wii U\\Games &amp; Demos</Entry>',
+    '    <Entry>E:\\WiiU</Entry>',
+    '  </GamePaths>',
+    '  <Entry>not one</Entry>',
+    '</content>',
+  ].join('\n');
+  assert.deepEqual(cemuGameFolders(cemu), [
+    'D:\\Wii U\\Games & Demos',
+    'E:\\WiiU',
+  ]);
+  assert.deepEqual(cemuGameFolders('<content />'), []);
+});
 
 test('reads values from reg query output', () => {
   const output = [
