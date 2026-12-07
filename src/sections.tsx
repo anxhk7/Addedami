@@ -849,7 +849,10 @@ function AddEmulator(props: {
         const menuOpen = event.currentTarget.querySelector(
           '.console-menu:popover-open',
         );
-        if (event.key === 'Escape' && !menuOpen) close();
+        if (event.key === 'Escape' && !menuOpen) {
+          event.preventDefault();
+          close();
+        }
       }}
     >
       <div className="console-picker-head">
