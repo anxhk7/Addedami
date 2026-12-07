@@ -36,6 +36,7 @@ import {
 import { logoOnly, PageIconView, PageMoveContext } from './pages-ui.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import { LOGOS } from './logos.ts';
+import { nearest, type Direction, type Rect } from './spatial.ts';
 import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
 import './index.css';
 
@@ -590,6 +591,98 @@ window.addEventListener(
   },
   true,
 );
+
+const ARROWS: Record<string, Direction> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
+// Inputs where Left and Right mean nothing.
+const NO_CARET = /^(button|checkbox|color|submit|reset|file|image)$/;
+
+/**
+ * The part of `el` that shows, or null if none does. Only strips that `from`
+ * is outside of clip it, so arrows still scroll along the grid they're in
+ * but don't jump to a tab scrolled out of the tab strip.
+ */
+function shownRect(el: Element, from: Element | null): Rect | null {
+  const { left, top, right, bottom } = el.getBoundingClientRect();
+  const rect = { left, top, right, bottom };
+  for (
+    let box = el.parentElement;
+    box && !box.contains(from);
+    box = box.parentElement
+  ) {
+    if (getComputedStyle(box).overflow === 'visible') continue;
+    const clip = box.getBoundingClientRect();
+    rect.left = Math.max(rect.left, clip.left);
+    rect.top = Math.max(rect.top, clip.top);
+    rect.right = Math.min(rect.right, clip.right);
+    rect.bottom = Math.min(rect.bottom, clip.bottom);
+    if (rect.right <= rect.left || rect.bottom <= rect.top) return null;
+  }
+  return rect;
+}
+
+// An arrow no control handled moves focus to the nearest control that way:
+// in the open menu or dialog if there is one, else in the open page.
+window.addEventListener('keydown', (event) => {
+  const direction = ARROWS[event.key];
+  if (!direction || event.defaultPrevented) return;
+  if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  const from = document.activeElement;
+  // Text fields, radios and selects keep Left and Right; Up and Down leave
+  // them, so a column of settings can be walked without changing any.
+  const sideways =
+    from instanceof HTMLTextAreaElement ||
+    from instanceof HTMLSelectElement ||
+    (from instanceof HTMLInputElement && !NO_CARET.test(from.type));
+  if (sideways && (direction === 'left' || direction === 'right')) return;
+  const layers = [...document.querySelectorAll('dialog[open], :popover-open')];
+  const scope =
+    layers.findLast((layer) => layer.contains(from)) ??
+    layers.at(-1) ??
+    document.body;
+  const controls = [
+    ...scope.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, a[href], [tabindex]',
+    ),
+  ]
+    .filter(
+      (el) =>
+        el !== from &&
+        el.tabIndex >= 0 &&
+        !el.matches(':disabled') &&
+        !el.closest('[inert]') &&
+        el.checkVisibility({ visibilityProperty: true }),
+    )
+    .map((el) => ({ el, rect: shownRect(el, from) }))
+    .filter((control) => control.rect !== null);
+  let next = controls[0]?.el;
+  if (from && from !== document.body && scope.contains(from)) {
+    const pick = (list: typeof controls) =>
+      list[
+        nearest(
+          from.getBoundingClientRect(),
+          list.map((control) => control.rect!),
+          direction,
+        )
+      ]?.el;
+    // The scrolling strip it's in comes first: a row scrolled up under the
+    // header is above it, though it measures below the tabs.
+    let strip = from.parentElement;
+    while (strip && getComputedStyle(strip).overflow === 'visible') {
+      strip = strip.parentElement;
+    }
+    next =
+      pick(controls.filter((control) => strip?.contains(control.el))) ??
+      pick(controls);
+  }
+  if (!next) return;
+  event.preventDefault();
+  next.focus({ focusVisible: true });
+});
 
 // Settings come first so the first render already has them. If they can't
 // be loaded, the app still opens with the defaults.
