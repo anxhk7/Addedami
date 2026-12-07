@@ -31,7 +31,7 @@ click away.
   emulator is, add a games folder, and every game in it is ready to play.
 - **Box art finds itself.** Addedami reads each game's ID from its file and
   downloads the cover once. Steam games use the art Steam already keeps on
-  your PC.
+  your PC, and Riot games the art the Riot Client shows.
 - **Cover flow or grid.** Browse cases on an arch with the mouse, keyboard or
   touch, or switch to a grid of tiles.
 - **Your colors.** Pick an accent color and the whole window re-tints to
@@ -123,19 +123,20 @@ starting the game.
 
 Each cover is downloaded once and kept.
 
-| Consoles                                     | Covers from                                                                                                                                                                                   |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GameCube, Wii, Wii U, DS, 3DS, PlayStation 3 | [GameTDB](https://www.gametdb.com/), or libretro's for Wii U games GameTDB lacks                                                                                                              |
-| PlayStation, PlayStation 2                   | the cover sets DuckStation and PCSX2 use ([PS1](https://github.com/xlenore/psx-covers), [PS2](https://github.com/xlenore/ps2-covers)), or libretro's when those lack one                      |
-| Everything else except Xbox 360              | [libretro's thumbnails](https://github.com/libretro-thumbnails), found through [libretro's game database](https://github.com/libretro/libretro-database) (cartridges by their ROM's checksum) |
-| Xbox 360                                     | the box art Microsoft's marketplace shows                                                                                                                                                     |
-| Steam games                                  | the art Steam keeps on your PC, including art you set with Set Custom Artwork                                                                                                                 |
+| Consoles                                            | Covers from                                                                                                                                                                                   |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GameCube, Wii, Wii U, DS, 3DS, PlayStation 3        | [GameTDB](https://www.gametdb.com/), or libretro's for Wii U games GameTDB lacks                                                                                                              |
+| PlayStation, PlayStation 2                          | the cover sets DuckStation and PCSX2 use ([PS1](https://github.com/xlenore/psx-covers), [PS2](https://github.com/xlenore/ps2-covers)), or libretro's when those lack one                      |
+| Everything else except Xbox 360                     | [libretro's thumbnails](https://github.com/libretro-thumbnails), found through [libretro's game database](https://github.com/libretro/libretro-database) (cartridges by their ROM's checksum) |
+| Xbox 360                                            | the box art Microsoft's marketplace shows                                                                                                                                                     |
+| Steam games                                         | the art Steam keeps on your PC, including art you set with Set Custom Artwork                                                                                                                 |
+| Riot games (VALORANT, League of Legends and others) | the card the Riot Client shows in its game library, fetched again each month as Riot changes it with the seasons                                                                              |
 
 Wii U games are found when kept as folders or as WUD or WUX disc images.
 When a game's ID can't be read (a CHD or other compressed image, a Dreamcast
 `.cdi`) or finds nothing, its file name is looked up instead, so name files
 after their game: `Crash Bandicoot (USA).chd` or just `Crash Bandicoot.chd`.
-An emulator game's case takes the shape of its box.
+A case takes the shape of its art, so a Riot card makes a wide one.
 
 Small icons come from the games themselves. A GameCube or Wii game you've
 saved in Dolphin shows its save icon, and so does a PlayStation game saved on

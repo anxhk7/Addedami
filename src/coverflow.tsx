@@ -399,32 +399,32 @@ export function CoverFlow(props: {
                   <span className="tile-initial">{entry.name.charAt(0)}</span>
                 )}
               </span>
-              {(entry.steamAppId || entry.emulator || entry.cover) && (
-                <img
-                  // A changed cover gets a new address, past the image cache.
-                  key={`${entry.cover ?? ''}/${online}`}
-                  className="cover-image"
-                  src={`cover://${entry.id}${entry.cover ? `?v=${entry.cover}` : ''}`}
-                  alt=""
-                  draggable={false}
-                  onLoad={(event) => {
-                    if (!entry.emulator) return;
-                    const { naturalWidth, naturalHeight } = event.currentTarget;
-                    // From a tall PSP case to a wide N64 box, but no sliver.
-                    const shape = Math.min(
-                      Math.max(naturalWidth / naturalHeight, 0.55),
-                      1.5,
-                    );
-                    setShapes((all) => ({ ...all, [entry.id]: shape }));
-                  }}
-                  // No cached art: the generated face underneath stays, in
-                  // the standard case.
-                  onError={(event) => {
-                    event.currentTarget.hidden = true;
-                    setShapes(({ [entry.id]: _dropped, ...rest }) => rest);
-                  }}
-                />
-              )}
+              {/* Any entry may have art: Steam's, a console cover, a Riot
+                  card or one chosen by hand. */}
+              <img
+                // A changed cover gets a new address, past the image cache.
+                key={`${entry.cover ?? ''}/${online}`}
+                className="cover-image"
+                src={`cover://${entry.id}${entry.cover ? `?v=${entry.cover}` : ''}`}
+                alt=""
+                draggable={false}
+                onLoad={(event) => {
+                  const { naturalWidth, naturalHeight } = event.currentTarget;
+                  // From a tall PSP case to a wide N64 box or Riot card,
+                  // but no sliver.
+                  const shape = Math.min(
+                    Math.max(naturalWidth / naturalHeight, 0.55),
+                    1.5,
+                  );
+                  setShapes((all) => ({ ...all, [entry.id]: shape }));
+                }}
+                // No cached art: the generated face underneath stays, in
+                // the standard case.
+                onError={(event) => {
+                  event.currentTarget.hidden = true;
+                  setShapes(({ [entry.id]: _dropped, ...rest }) => rest);
+                }}
+              />
             </button>
           );
         })}

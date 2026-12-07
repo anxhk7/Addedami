@@ -58,6 +58,13 @@ import {
   wiiTitleFolder,
   type Icon,
 } from './saveicons.ts';
+import {
+  RIOT_CONFIG,
+  riotCardUrl,
+  riotInstall,
+  riotProductOf,
+  riotThemeManifest,
+} from './riot.ts';
 import { parseSettings, withSetting, type Settings } from './settings.ts';
 import type { UpdateState } from './preload.ts';
 import {
@@ -1552,6 +1559,7 @@ async function coverFile(entry: Entry): Promise<string | null> {
     const steam = await steamPath;
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
+  if (!entry.emulator) return riotCover(entry);
   const game = await coverGame(entry);
   const cover = game && (await downloadedCover(game));
   if (cover) return cover;
@@ -1655,6 +1663,92 @@ async function playStationGameSerial(file: string): Promise<string | null> {
 
 const downloadedCover = coverLookup(downloadCover);
 
+/** The games the Riot Client installed, from its metadata. Read once. */
+const riotInstalls = (async () => {
+  const root = path.join(
+    process.env.ProgramData ?? 'C:\\ProgramData',
+    'Riot Games',
+    'Metadata',
+  );
+  const folders = await fs.readdir(root).catch(() => []);
+  const installs = await Promise.all(
+    folders.map(async (name) =>
+      riotInstall(
+        name,
+        await fs
+          .readFile(
+            path.join(root, name, `${name}.product_settings.yaml`),
+            'utf8',
+          )
+          .catch(() => ''),
+      ),
+    ),
+  );
+  return installs.filter((install) => install !== null);
+})();
+
+/** A Riot game's library card, for a Riot shortcut or a game it installed. */
+async function riotCover(entry: Entry): Promise<string | null> {
+  const game = riotProductOf(entry, await riotInstalls);
+  return game && downloadedRiotCover(`${game.product}.${game.patchline}`);
+}
+
+const downloadedRiotCover = coverLookup(downloadRiotCover);
+
+/** The Riot Client's public config, fetched once a run. */
+let riotConfig: Promise<unknown> | null = null;
+
+const RIOT_DAYS = 30;
+
+/**
+ * Downloads a Riot game's card to the covers folder, and again once it's 30
+ * days old: Riot changes it with each season. An old one is still used
+ * while a new one can't be fetched. Throws if there's none and Riot can't be
+ * reached, so it's tried again later.
+ */
+async function downloadRiotCover(key: string): Promise<string | null> {
+  const [product, patchline] = key.split('.');
+  const file = path.join(
+    app.getPath('userData'),
+    'covers',
+    `riot-${product}-${patchline}.jpg`,
+  );
+  const stat = await fs.stat(file).catch(() => null);
+  if (stat && (Date.now() - stat.mtimeMs) / 86_400_000 < RIOT_DAYS) {
+    return file;
+  }
+  try {
+    riotConfig ??= fetchJson(RIOT_CONFIG);
+    const config = await riotConfig.catch((error) => {
+      riotConfig = null;
+      throw error;
+    });
+    const manifest = riotThemeManifest(config, { product, patchline });
+    const card = manifest && riotCardUrl(await fetchJson(manifest), manifest);
+    const image = card && (await fetchImage(card));
+    if (!image) return stat ? file : null;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, image.toJPEG(90));
+    return file;
+  } catch (error) {
+    if (stat) return file;
+    throw error;
+  }
+}
+
+/** JSON from the web. Throws if the host doesn't answer or it won't parse. */
+async function fetchJson(url: string): Promise<unknown> {
+  const response = await net.fetch(url, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = response.ok ? await response.text() : '';
+  if (!text || text.length > 4 * 1024 * 1024) {
+    throw new Error(`Nothing usable from ${new URL(url).host}`);
+  }
+  return JSON.parse(text);
+}
+
 /**
  * Downloads a game's cover once and keeps it in the covers folder. A Wii or
  * GameCube game's full case scan is preferred for its resolution; its front
@@ -1729,7 +1823,10 @@ async function fetchImage(
       ? fetchImage(new URL(encodeURIComponent(linked), url).href, false)
       : null;
   }
-  if (type !== 'image/png' && type !== 'image/jpeg') return null;
+  // Riot serves its art untyped; the bytes must still decode as an image.
+  if (!['image/png', 'image/jpeg', 'binary/octet-stream'].includes(type)) {
+    return null;
+  }
   const bytes = Buffer.from(await response.arrayBuffer());
   if (bytes.length > 8 * 1024 * 1024) return null;
   const image = nativeImage.createFromBuffer(bytes);
