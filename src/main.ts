@@ -131,6 +131,15 @@ import {
   type SystemId,
 } from './emulators.ts';
 import {
+  folderCounts,
+  folderOf,
+  parseGameFolders,
+  sameFolder,
+  withFolder,
+  type FolderInfo,
+  type RememberedFolder,
+} from './folders.ts';
+import {
   cueDataFile,
   cueProblem,
   discSystem,
@@ -195,6 +204,23 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'cover', privileges: { standard: true, secure: true } },
 ]);
 
+/** Saves a value as JSON by way of a temp file, one write at a time. */
+function jsonSaver(file: () => string, value: () => unknown) {
+  let saving = Promise.resolve();
+  return () => {
+    const json = JSON.stringify(value(), null, 2);
+    const target = file();
+    // Queue writes so two saves never race on the temp file.
+    saving = saving
+      .catch(() => {})
+      .then(async () => {
+        await fs.writeFile(`${target}.tmp`, json);
+        await fs.rename(`${target}.tmp`, target);
+      });
+    return saving;
+  };
+}
+
 let library: Entry[] = [];
 const libraryFile = () => path.join(app.getPath('userData'), 'library.json');
 
@@ -219,19 +245,7 @@ async function loadLibrary() {
   }
 }
 
-let saving = Promise.resolve();
-function saveLibrary() {
-  const json = JSON.stringify(library, null, 2);
-  const file = libraryFile();
-  // Queue writes so two saves never race on the temp file.
-  saving = saving
-    .catch(() => {})
-    .then(async () => {
-      await fs.writeFile(`${file}.tmp`, json);
-      await fs.rename(`${file}.tmp`, file);
-    });
-  return saving;
-}
+const saveLibrary = jsonSaver(libraryFile, () => library);
 
 let emulatorPaths: EmulatorPaths = {};
 const emulatorsFile = () =>
@@ -247,11 +261,21 @@ async function loadEmulators() {
   }
 }
 
-async function saveEmulators() {
-  const file = emulatorsFile();
-  await fs.writeFile(`${file}.tmp`, JSON.stringify(emulatorPaths, null, 2));
-  await fs.rename(`${file}.tmp`, file);
+const saveEmulators = jsonSaver(emulatorsFile, () => emulatorPaths);
+
+let gameFolders: RememberedFolder[] = [];
+const foldersFile = () =>
+  path.join(app.getPath('userData'), 'gamefolders.json');
+
+async function loadFolders() {
+  try {
+    gameFolders = parseGameFolders(await fs.readFile(foldersFile(), 'utf8'));
+  } catch {
+    // Missing or unreadable: no folders remembered; adding one starts over.
+  }
 }
+
+const saveFolders = jsonSaver(foldersFile, () => gameFolders);
 
 // Null until settings.json exists; the page then brings over what it kept in
 // localStorage, where settings lived before.
@@ -266,18 +290,7 @@ async function loadSettings() {
   }
 }
 
-let savingSettings = Promise.resolve();
-function saveSettings() {
-  const json = JSON.stringify(settings, null, 2);
-  const file = settingsFile();
-  savingSettings = savingSettings
-    .catch(() => {})
-    .then(async () => {
-      await fs.writeFile(`${file}.tmp`, json);
-      await fs.rename(`${file}.tmp`, file);
-    });
-  return savingSettings;
-}
+const saveSettings = jsonSaver(settingsFile, () => settings);
 
 /**
  * What Settings shows: every known emulator and where it is, if set up. The
@@ -435,6 +448,22 @@ async function consoleOf(
 }
 
 /**
+ * The console a game file turns out to be for, even one this emulator
+ * doesn't play: a disc image several consoles use is read first.
+ */
+async function foundConsole(
+  file: string,
+  kind: EmulatorKind,
+): Promise<SystemId | undefined> {
+  const shared = new Set(
+    emulatorsFor(file).flatMap((other) => consolesFor(other, file)),
+  );
+  const disc =
+    shared.size > 1 ? await detectSystem(file).catch(() => null) : null;
+  return disc ?? (await consoleOf(file, kind));
+}
+
+/**
  * Games added before their console was recorded get it, so console pages
  * find them. Ones that can't be told are tried again next start.
  */
@@ -465,17 +494,24 @@ async function addFromPaths(
   page?: SystemId,
 ): Promise<AddResult> {
   const errors: string[] = [];
-  const before = library.length;
+  let added = 0;
   let skipped = 0;
+  // Checked as it goes in: another add may have taken it while it was read.
+  const keep = (entry: Entry) => {
+    if (isInLibrary(library, entry)) {
+      skipped++;
+      return;
+    }
+    library.push(entry);
+    added++;
+  };
   for (const given of paths) {
     // An 8.3 name or a link becomes the file's own path, so a file added
     // both ways is seen as a duplicate.
     const source = await realPath(given);
     try {
       if (source.toLowerCase().endsWith('.url')) {
-        const entry = await storeGameFromPath(source);
-        if (isInLibrary(library, entry)) skipped++;
-        else library.push(entry);
+        keep(await storeGameFromPath(source));
         continue;
       }
       const kinds = emulatorsFor(source);
@@ -491,7 +527,7 @@ async function addFromPaths(
           kinds.flatMap((kind) => consolesFor(kind, source)),
         );
         const system = consoles.size > 1 ? await detectSystem(source) : null;
-        library.push(
+        keep(
           await gameFromPath(
             source,
             chooseEmulators(source, kinds, system, prefer, (kind) =>
@@ -522,14 +558,14 @@ async function addFromPaths(
         icon: icon.isEmpty() ? '' : icon.toDataURL(),
       };
       const iconColor = await iconColorOf(program);
-      library.push(iconColor ? { ...program, iconColor } : program);
+      keep(iconColor ? { ...program, iconColor } : program);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       errors.push(`Couldn't add ${path.basename(source)}: ${reason}`);
     }
   }
   await saveLibrary();
-  return { library, added: library.length - before, skipped, errors };
+  return { library, added, skipped, errors };
 }
 
 /** A library entry for a game, played by the first of `kinds` set up. */
@@ -632,7 +668,7 @@ async function addForConsole(
   const errors: string[] = [];
   for (const file of files) {
     const found =
-      (await consoleOf(file, kind)) ??
+      (await foundConsole(file, kind)) ??
       (await detectSystem(file).catch(() => null));
     if (
       found === system ||
@@ -650,13 +686,166 @@ async function addForConsole(
   const result = await addFromPaths(fits, kind, system);
   return {
     ...result,
-    errors: [...result.errors, ...errors, ...otherConsoleNotes(others, system)],
+    errors: [
+      ...result.errors,
+      ...errors,
+      ...otherConsoleNotes(
+        others,
+        `this page is for ${SYSTEMS[system].name} games`,
+      ),
+    ],
   };
 }
 
 /** A console page's console, if the emulator plays it; else none. */
 const pageConsole = (kind: EmulatorKind, system: unknown) =>
   isSystemId(system) && systemsOf(kind).includes(system) ? system : undefined;
+
+/** The results of several adds as one. */
+const combined = (results: AddResult[]): AddResult => ({
+  library,
+  added: results.reduce((sum, result) => sum + result.added, 0),
+  skipped: results.reduce((sum, result) => sum + result.skipped, 0),
+  errors: results.flatMap((result) => result.errors),
+});
+
+/**
+ * The files in a folder that are this emulator's: a disc that turns out to
+ * be another console's (a PlayStation 2 .iso among GameCube ones) isn't, and
+ * one that can't be told is.
+ */
+async function gamesOfEmulator(files: string[], kind: EmulatorKind) {
+  const games: string[] = [];
+  const others: SystemId[] = [];
+  for (const file of files) {
+    // One already in the library needn't be read again.
+    const system = isInLibrary(library, { target: file, args: '' })
+      ? undefined
+      : await foundConsole(file, kind);
+    if (system && !systemsOf(kind).includes(system)) others.push(system);
+    else games.push(file);
+  }
+  return { games, others };
+}
+
+/**
+ * Remembers games folders and adds their emulator's games, whichever of its
+ * consoles they're for. `page` is the console page they were added on, if
+ * any. A folder with no games of the emulator's isn't remembered.
+ */
+async function addFolders(
+  folders: RememberedFolder[],
+  page?: SystemId,
+): Promise<AddResult> {
+  const results: AddResult[] = [];
+  const notes: string[] = [];
+  for (const picked of folders) {
+    const folder = { ...picked, path: await realPath(picked.path) };
+    const { emulator, recursive } = folder;
+    let stopped = false;
+    const files = await findGames(folder.path, emulator, recursive, () => {
+      stopped = true;
+    });
+    const { games, others } = await gamesOfEmulator(files, emulator);
+    notes.push(
+      ...otherConsoleNotes(
+        others,
+        `${EMULATORS[emulator].name} doesn't play that console`,
+      ),
+    );
+    if (stopped) {
+      notes.push(
+        `${folder.path} holds too much to look through: some games in it may be missing.`,
+      );
+    }
+    if (games.length === 0) {
+      const name = page ? SYSTEMS[page].name : EMULATORS[emulator].name;
+      notes.push(
+        `No ${name} games in ${folders.length > 1 ? folder.path : 'that folder'}.`,
+      );
+      continue;
+    }
+    const remembered = withFolder(gameFolders, folder);
+    if (remembered.coveredBy) {
+      notes.push(`${remembered.coveredBy.path} already covers ${folder.path}.`);
+    } else {
+      gameFolders = remembered.folders;
+      await saveFolders();
+    }
+    results.push(await addFromPaths(games, emulator, page));
+  }
+  const total = combined(results);
+  return { ...total, errors: [...total.errors, ...notes] };
+}
+
+/** Adds the games that turned up in remembered folders since the last look. */
+async function rescanFolders(): Promise<AddResult> {
+  const results: AddResult[] = [];
+  for (const folder of gameFolders) {
+    const { emulator, recursive } = folder;
+    if (!emulatorPaths[emulator]) continue;
+    const files = (await findGames(folder.path, emulator, recursive)).filter(
+      (file) => !isInLibrary(library, { target: file, args: '' }),
+    );
+    const { games } = await gamesOfEmulator(files, emulator);
+    // It may have been removed while it was being looked through.
+    if (games.length === 0 || !gameFolders.includes(folder)) continue;
+    results.push(await addFromPaths(games, emulator));
+  }
+  return combined(results);
+}
+
+/** The folders of the emulators that are set up, with their games counted. */
+async function folderList(): Promise<FolderInfo[]> {
+  const shown = gameFolders.filter(({ emulator }) => emulatorPaths[emulator]);
+  return Promise.all(
+    folderCounts(library, shown).map(async (folder) => ({
+      ...folder,
+      status: await fs.readdir(folder.path).then(
+        () => 'ok' as const,
+        (error: NodeJS.ErrnoException) =>
+          error.code === 'ENOENT'
+            ? ('missing' as const)
+            : ('unreadable' as const),
+      ),
+    })),
+  );
+}
+
+async function removeEntries(ids: unknown[]) {
+  const gone = new Set(ids);
+  const covers = library
+    .filter((item) => gone.has(item.id) && item.cover)
+    .map((item) => customCoverFile(item.id));
+  library = library.filter((item) => !gone.has(item.id));
+  await saveLibrary();
+  // After the save: a cover left behind is harmless, a lost one isn't.
+  await Promise.all(
+    covers.map((file) => file && fs.rm(file, { force: true }).catch(() => {})),
+  );
+}
+
+/**
+ * Forgets a folder, and with `games` takes its games out of the library.
+ * Nothing in the folder is touched.
+ */
+async function removeFolder(file: unknown, kind: unknown, games: unknown) {
+  if (typeof file !== 'string' || !isEmulatorKind(kind)) return;
+  // Only a folder already remembered: the path is looked up, never used.
+  const folder = gameFolders.find((item) =>
+    sameFolder(item, { emulator: kind, path: file }),
+  );
+  if (!folder) return;
+  const ids =
+    games === true
+      ? library
+          .filter((entry) => folderOf(entry, gameFolders) === folder)
+          .map((entry) => entry.id)
+      : [];
+  gameFolders = gameFolders.filter((item) => item !== folder);
+  await saveFolders();
+  if (ids.length > 0) await removeEntries(ids);
+}
 
 const isFile = (file: string) =>
   fs.stat(file).then(
@@ -868,11 +1057,6 @@ type Program = { source: string; target: string; args: string };
 type SteamGame = { steamAppId: string; name: string; icon: string };
 type EpicGame = { epicApp: string; name: string; icon: string };
 type EmulatorChoice = { emulator: EmulatorKind; exe: string };
-type FolderChoice = {
-  emulator: EmulatorKind;
-  folder: string;
-  recursive: boolean;
-};
 /**
  * What the latest scan found, by the ID the page got for each. Only the
  * latest scan's IDs are accepted, and only once: an older page's choices
@@ -880,7 +1064,7 @@ type FolderChoice = {
  */
 const found = new Map<
   string,
-  Program | SteamGame | EpicGame | EmulatorChoice | FolderChoice
+  Program | SteamGame | EpicGame | EmulatorChoice | RememberedFolder
 >();
 /** Scans started, so one that a newer scan overtook can take its IDs back. */
 let scans = 0;
@@ -913,7 +1097,7 @@ async function foundFolder(
   );
   if (games.length === 0) return null;
   const id = randomUUID();
-  found.set(id, { emulator: kind, folder, recursive });
+  found.set(id, { emulator: kind, path: folder, recursive });
   return { id, path: folder, games: games.length };
 }
 
@@ -1182,7 +1366,7 @@ async function addFound(choices: unknown): Promise<AddResult> {
   const games: string[] = [];
   const storeGames: (SteamGame | EpicGame)[] = [];
   const setUps: EmulatorChoice[] = [];
-  const gameFolders: FolderChoice[] = [];
+  const folders: RememberedFolder[] = [];
   const seen = new Set<string>();
   for (const { id, game } of choices as { id: string; game: boolean }[]) {
     const item = found.get(id);
@@ -1190,7 +1374,7 @@ async function addFound(choices: unknown): Promise<AddResult> {
     seen.add(id);
     if ('steamAppId' in item || 'epicApp' in item) storeGames.push(item);
     else if ('exe' in item) setUps.push(item);
-    else if ('folder' in item) gameFolders.push(item);
+    else if ('recursive' in item) folders.push(item);
     else (game ? games : apps).push(item.source);
   }
   found.clear();
@@ -1215,22 +1399,16 @@ async function addFound(choices: unknown): Promise<AddResult> {
   }
   if (second.added > 0 || added > 0) await saveLibrary();
   // After the games page is set, so emulator games reach their console's page.
-  const folderResults: AddResult[] = [];
-  for (const { emulator, folder, recursive } of gameFolders) {
-    // Its emulator was unticked: its games have nothing to play them.
-    if (!emulatorPaths[emulator]) continue;
-    const files = await findGames(folder, emulator, recursive);
-    folderResults.push(await addFromPaths(files, emulator));
-  }
-  const results = [first, second, ...folderResults];
+  // One whose emulator was unticked is left: nothing would play its games.
+  const total = combined([
+    first,
+    second,
+    await addFolders(folders.filter(({ emulator }) => emulatorPaths[emulator])),
+  ]);
   return {
-    library,
-    added: added + results.reduce((sum, result) => sum + result.added, 0),
-    skipped:
-      storeGames.length -
-      added +
-      results.reduce((sum, result) => sum + result.skipped, 0),
-    errors: results.flatMap((result) => result.errors),
+    ...total,
+    added: added + total.added,
+    skipped: storeGames.length - added + total.skipped,
   };
 }
 
@@ -2315,36 +2493,43 @@ function registerIpc() {
         : addFromPaths(result.filePaths, kind);
     },
   );
+  ipcMain.handle('folders:list', noArgs(folderList));
+  // `system` is the console page it's added on, if any.
   ipcMain.handle(
-    'emulators:add-folder',
+    'folders:add',
     async (event, kind: unknown, system: unknown) => {
+      const done = async (result: AddResult) => ({
+        ...result,
+        folders: await folderList(),
+      });
       if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
-        return nothingAdded(['Set up the emulator first.']);
+        return done(nothingAdded(['Set up the emulator first.']));
       }
       const page = pageConsole(kind, system);
-      if (system !== undefined && !page) return nothingAdded();
+      if (system !== undefined && !page) return done(nothingAdded());
       const name = page ? SYSTEMS[page].name : EMULATORS[kind].name;
       const result = await openDialog(event, {
         title: `Add folders of ${name} games`,
         defaultPath: path.dirname(emulatorPaths[kind]),
         properties: ['openDirectory', 'multiSelections'],
       });
-      if (result.canceled) return nothingAdded();
-      const games = (
-        await Promise.all(
-          result.filePaths.map((folder) => findGames(folder, kind)),
-        )
-      ).flat();
-      if (games.length === 0) {
-        return nothingAdded([
-          `No ${name} games in ${result.filePaths.length > 1 ? 'those folders' : 'that folder'}.`,
-        ]);
-      }
-      return page
-        ? addForConsole(games, kind, page)
-        : addFromPaths(games, kind);
+      if (result.canceled) return done(nothingAdded());
+      const folders = result.filePaths.map((folder) => ({
+        emulator: kind,
+        path: folder,
+        recursive: true,
+      }));
+      return done(await addFolders(folders, page));
     },
   );
+  ipcMain.handle(
+    'folders:remove',
+    async (_event, file: unknown, kind: unknown, games: unknown) => {
+      await removeFolder(file, kind, games);
+      return { library, folders: await folderList() };
+    },
+  );
+  ipcMain.handle('folders:rescan', noArgs(rescanFolders));
   ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
     if (isEmulatorKind(kind)) {
       delete emulatorPaths[kind];
@@ -2409,19 +2594,7 @@ function registerIpc() {
     return library;
   });
   ipcMain.handle('library:remove', async (_event, ids: unknown) => {
-    if (!Array.isArray(ids)) return library;
-    const gone = new Set(ids);
-    const covers = library
-      .filter((item) => gone.has(item.id) && item.cover)
-      .map((item) => customCoverFile(item.id));
-    library = library.filter((item) => !gone.has(item.id));
-    await saveLibrary();
-    // After the save: a cover left behind is harmless, a lost one isn't.
-    await Promise.all(
-      covers.map(
-        (file) => file && fs.rm(file, { force: true }).catch(() => {}),
-      ),
-    );
+    if (Array.isArray(ids)) await removeEntries(ids);
     return library;
   });
   ipcMain.handle('library:choose-cover', chooseCover);
@@ -2603,6 +2776,7 @@ app
     await recordConsoles();
     await recordIconColors();
     await loadEmulators();
+    await loadFolders();
     await loadSettings();
     // Electron's default menu brings Reload and DevTools shortcuts. A
     // packaged build keeps only zoom and full screen, with the bar hidden;

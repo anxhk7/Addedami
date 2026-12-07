@@ -336,7 +336,7 @@ export function parseEmulatorPaths(text: string): EmulatorPaths {
 }
 
 /** How far below a picked games folder to look. */
-const SCAN_DEPTH = 3;
+export const SCAN_DEPTH = 3;
 /** Files and folders looked at before giving up on a huge folder. */
 const SCAN_LIMIT = 20_000;
 
@@ -347,13 +347,15 @@ const TRACKS = new Set(['.bin', '.img', '.raw']);
  * Every game file under a folder that the emulator plays, sorted; only the
  * folder's own files unless `recursive`. Extracted game data (Dolphin's
  * `files` and `sys` folders) runs deep and wide, so the walk stops at
- * SCAN_DEPTH folders down and after SCAN_LIMIT items. In a folder with a
- * .cue or .gdi, its track files aren't games of their own.
+ * SCAN_DEPTH folders down and after SCAN_LIMIT items, then calling
+ * `onStop`. In a folder with a .cue or .gdi, its track files aren't games of
+ * their own.
  */
 export async function findGames(
   folder: string,
   kind: EmulatorKind,
   recursive = true,
+  onStop?: () => void,
 ): Promise<string[]> {
   const found: string[] = [];
   let seen = 0;
@@ -362,7 +364,7 @@ export async function findGames(
       .readdir(dir, { withFileTypes: true })
       .catch(() => []);
     for (const item of items) {
-      if (++seen > SCAN_LIMIT) return;
+      if (++seen > SCAN_LIMIT) return onStop?.();
       const full = path.join(dir, item.name);
       if (item.isDirectory()) {
         if (recursive && depth < SCAN_DEPTH) await walk(full, depth + 1);
@@ -390,14 +392,14 @@ export async function findGames(
 }
 
 /**
- * What a console page says about games left out for being another
- * console's: "2 Wii games left out: this page is for GameCube games."
+ * What's said about games left out for being another console's: "2 Wii games
+ * left out: this page is for GameCube games."
  */
-export function otherConsoleNotes(found: SystemId[], page: SystemId) {
+export function otherConsoleNotes(found: SystemId[], why: string) {
   const counts = new Map<SystemId, number>();
   for (const id of found) counts.set(id, (counts.get(id) ?? 0) + 1);
   return [...counts].map(
     ([id, count]) =>
-      `${count} ${SYSTEMS[id].name} ${count === 1 ? 'game' : 'games'} left out: this page is for ${SYSTEMS[page].name} games.`,
+      `${count} ${SYSTEMS[id].name} ${count === 1 ? 'game' : 'games'} left out: ${why}.`,
   );
 }

@@ -4,14 +4,17 @@ import { moveEntry, parseLibrary, type Entry } from './library.ts';
 import {
   addedSummary,
   addLabel,
+  consoleSummary,
   countOf,
   DEFAULT_PAGES,
   libraryIndex,
+  newGamesSummary,
   pageKind,
   pageOf,
   parsePages,
   removePage,
   shownKind,
+  withConsolePages,
   type Pages,
 } from './pages.ts';
 
@@ -183,4 +186,50 @@ test('an add reports what was added, what was there, and where it went', () => {
     '2 items added to Games and Apps',
   );
   assert.equal(addedSummary(0, 0, 'games'), null);
+});
+
+test('missing console pages are made, once each', () => {
+  let made = 0;
+  const id = () => `new-${++made}`;
+  const pages = withConsolePages(DEFAULT_PAGES, ['wii', 'wii'], id);
+  assert.deepEqual(pages.list.at(-1), {
+    id: 'new-1',
+    name: 'Wii',
+    icon: 'games',
+    system: 'wii',
+  });
+  assert.equal(pages.list.length, DEFAULT_PAGES.list.length + 1);
+  assert.equal(withConsolePages(pages, ['wii'], id), pages);
+});
+
+test('a folder added on a console page says where its games went', () => {
+  const pages = withConsolePages(DEFAULT_PAGES, ['gamecube', 'wii'], () =>
+    crypto.randomUUID(),
+  );
+  const games = [
+    entry('a', { emulator: 'dolphin', system: 'wii' }),
+    entry('b', { emulator: 'dolphin', system: 'gamecube' }),
+    entry('c', { emulator: 'dolphin', system: 'gamecube' }),
+  ];
+  assert.equal(
+    consoleSummary(games, 1, 'gamecube', pages),
+    '2 GameCube games added · 1 Wii game went to the Wii page · 1 already in your library',
+  );
+  assert.equal(
+    consoleSummary([], 2, 'gamecube', pages),
+    '2 games already in your library',
+  );
+  assert.equal(consoleSummary([], 0, 'gamecube', pages), null);
+});
+
+test('a rescan says what it found', () => {
+  const wii = entry('a', { system: 'wii' });
+  const cube = entry('b', { system: 'gamecube' });
+  assert.equal(newGamesSummary([]), null);
+  assert.equal(newGamesSummary([wii]), '1 new Wii game found');
+  assert.equal(
+    newGamesSummary([cube, cube, wii]),
+    '3 new games found: 2 GameCube, 1 Wii',
+  );
+  assert.equal(newGamesSummary([wii, entry('c')]), '2 new games found');
 });

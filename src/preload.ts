@@ -6,6 +6,7 @@ import {
 } from 'electron';
 import type { AddResult, Entry, LaunchProblem } from './library.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
+import type { FolderInfo } from './folders.ts';
 import type { Settings } from './settings.ts';
 import type { FoundEmulator, FoundFolder, FoundProgram } from './discover.ts';
 
@@ -118,12 +119,28 @@ const api = {
   /** Asks main to pick game files and add them, played by this emulator. */
   addGameFiles: (kind: EmulatorKind, system?: SystemId): Promise<AddResult> =>
     ipcRenderer.invoke('emulators:add-files', kind, system),
+  /** The remembered games folders of the emulators that are set up. */
+  folders: (...none: []): Promise<FolderInfo[]> =>
+    ipcRenderer.invoke('folders:list', ...none),
   /**
-   * Asks main to pick folders and add the emulator's games found in them.
-   * With `system`, only that console's (a console page's Add).
+   * Asks main to pick folders, remember them and add the emulator's games in
+   * them. `system` is the console page it's asked from, if any.
    */
-  addGamesFolder: (kind: EmulatorKind, system?: SystemId): Promise<AddResult> =>
-    ipcRenderer.invoke('emulators:add-folder', kind, system),
+  addGamesFolder: (
+    kind: EmulatorKind,
+    system?: SystemId,
+  ): Promise<AddResult & { folders: FolderInfo[] }> =>
+    ipcRenderer.invoke('folders:add', kind, system),
+  /** Forgets a folder; with `games`, its games leave the library too. */
+  removeFolder: (
+    folder: string,
+    kind: EmulatorKind,
+    games: boolean,
+  ): Promise<{ library: Entry[]; folders: FolderInfo[] }> =>
+    ipcRenderer.invoke('folders:remove', folder, kind, games),
+  /** Looks through the remembered folders for new games. */
+  rescanFolders: (...none: []): Promise<AddResult> =>
+    ipcRenderer.invoke('folders:rescan', ...none),
   clearEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:clear', kind),
   updates: (...none: []): Promise<{ version: string; state: UpdateState }> =>

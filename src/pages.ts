@@ -1,4 +1,4 @@
-import { isSystemId, type SystemId } from './emulators.ts';
+import { isSystemId, SYSTEMS, type SystemId } from './emulators.ts';
 import { MAX_NAME, moveEntry, PAGE_ID, type Entry } from './library.ts';
 
 export const PAGE_ICONS = [
@@ -173,6 +173,86 @@ export function addedSummary(
     );
   }
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/**
+ * The pages with a console page for each of `systems` that has none, or the
+ * same pages if they all have one.
+ */
+export function withConsolePages(
+  pages: Pages,
+  systems: SystemId[],
+  newId: () => string,
+): Pages {
+  const missing = [...new Set(systems)].filter(
+    (system) => !pages.list.some((page) => page.system === system),
+  );
+  if (missing.length === 0) return pages;
+  const added = missing.map((system) => ({
+    id: newId(),
+    name: SYSTEMS[system].name,
+    icon: 'games' as const,
+    system,
+  }));
+  return { ...pages, list: [...pages.list, ...added] };
+}
+
+/** "1 Wii game", "11 GameCube games". */
+const gamesOf = (count: number, system: SystemId) =>
+  `${count} ${SYSTEMS[system].name} ${count === 1 ? 'game' : 'games'}`;
+
+function bySystem(entries: Entry[], unknown?: SystemId) {
+  const counts = new Map<SystemId | undefined, Entry[]>();
+  for (const entry of entries) {
+    const system = entry.system ?? unknown;
+    counts.set(system, [...(counts.get(system) ?? []), entry]);
+  }
+  return counts;
+}
+
+/**
+ * The line reporting a folder added on a console page, which may hold other
+ * consoles' games too: "11 GameCube games added · 9 Wii games went to the
+ * Wii page". Null when nothing was added or skipped.
+ */
+export function consoleSummary(
+  added: Entry[],
+  skipped: number,
+  own: SystemId,
+  pages: Pages,
+): string | null {
+  const parts = [...bySystem(added, own)]
+    .sort(([a]) => (a === own ? -1 : 1))
+    .map(([system, entries]) => {
+      const games = gamesOf(entries.length, system!);
+      if (system === own) return `${games} added`;
+      const page = pages.list.find(
+        (p) => p.id === pageOf(entries[0], pages),
+      )!.name;
+      return `${games} went to the ${page} page`;
+    });
+  const already = addedSummary(0, skipped, 'games');
+  if (already) {
+    parts.push(
+      added.length > 0 ? `${skipped} already in your library` : already,
+    );
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** What a rescan found: "3 new games found: 2 GameCube, 1 Wii". */
+export function newGamesSummary(added: Entry[]): string | null {
+  if (added.length === 0) return null;
+  const counts = [...bySystem(added)];
+  const games = added.length === 1 ? 'game' : 'games';
+  const [first] = counts[0];
+  if (counts.length === 1 && first) {
+    return `${added.length} new ${SYSTEMS[first].name} ${games} found`;
+  }
+  const split = counts.every(([system]) => system)
+    ? `: ${counts.map(([system, of]) => `${of.length} ${SYSTEMS[system!].name}`).join(', ')}`
+    : '';
+  return `${added.length} new ${games} found${split}`;
 }
 
 /**
