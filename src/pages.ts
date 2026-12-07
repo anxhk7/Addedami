@@ -86,7 +86,7 @@ function isPage(value: unknown): value is Page {
 }
 
 export const isGame = (entry: Entry) =>
-  Boolean(entry.emulator || entry.steamAppId);
+  Boolean(entry.emulator || entry.steamAppId || entry.epicApp);
 
 /** The page of its own an entry has: its console's, or the Steam page. */
 export const ownPage = (entry: Entry, pages: Pages): string | undefined =>

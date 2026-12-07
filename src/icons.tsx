@@ -12,7 +12,7 @@ import type { PageIcon } from './pages.ts';
  * marked for cases to show it bigger.
  */
 export function EntryIcon({ entry }: { entry: Entry }) {
-  const [served, setServed] = useState(!entry.steamAppId);
+  const [served, setServed] = useState(!entry.steamAppId && !entry.epicApp);
   return (
     <img
       src={served ? `cover://${entry.id}/icon` : entry.icon}

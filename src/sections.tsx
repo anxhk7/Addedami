@@ -120,7 +120,7 @@ function NoticeView(props: { notice: Notice | null; onDismiss: () => void }) {
 
 /** Where something is added from, as the Add menu offers it. */
 /** A PC game is added like any program; the source only titles the picker. */
-type Source = 'emulated' | 'steam' | 'programs' | 'pc-game';
+type Source = 'emulated' | 'steam' | 'epic' | 'programs' | 'pc-game';
 
 const SOURCES: Record<
   Exclude<PageKind, 'apps'>,
@@ -135,6 +135,11 @@ const SOURCES: Record<
     {
       source: 'steam',
       title: 'Steam game',
+      detail: 'Its shortcut from your desktop',
+    },
+    {
+      source: 'epic',
+      title: 'Epic game',
       detail: 'Its shortcut from your desktop',
     },
     {
@@ -157,6 +162,11 @@ const SOURCES: Record<
     {
       source: 'steam',
       title: 'Steam game',
+      detail: 'Its shortcut from your desktop',
+    },
+    {
+      source: 'epic',
+      title: 'Epic game',
       detail: 'Its shortcut from your desktop',
     },
   ],
@@ -259,7 +269,7 @@ export function LibrarySection(props: {
   onShowInFolder: (entry: Entry) => void;
   onCover: (entry: Entry, how: CoverChoice) => void;
   onMove: (id: string, to: number) => void;
-  onAdd: (source: 'programs' | 'pc-game' | 'steam') => void;
+  onAdd: (source: Exclude<Source, 'emulated'>) => void;
   emulators: EmulatorInfo[];
   onChooseEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
   onAddEmulated: (
@@ -756,9 +766,9 @@ export function SettingsSection(props: {
           <fieldset className="setting">
             <legend>Find programs</legend>
             <p className="hint">
-              Addedami looks for the programs you use most, your Steam games,
-              and emulators with their games folders, and offers what isn't in
-              your library. Nothing leaves this PC.
+              Addedami looks for the programs you use most, your Steam and Epic
+              games, and emulators with their games folders, and offers what
+              isn't in your library. Nothing leaves this PC.
             </p>
             <button
               className="button plain setting-action"

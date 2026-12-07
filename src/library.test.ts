@@ -7,6 +7,7 @@ import {
   MAX_NAME,
   moveEntry,
   newEntry,
+  newEpicEntry,
   newGameEntry,
   newSteamEntry,
   parseLibrary,
@@ -126,7 +127,7 @@ test('refuses .url shortcuts that are not Steam games', () => {
   ]) {
     assert.throws(
       () => newSteamEntry('6', 'C:\\x.url', `[InternetShortcut]\r\n${url}`),
-      /only Steam game shortcuts/,
+      /only Steam and Epic game shortcuts/,
       url,
     );
   }
@@ -148,6 +149,13 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   assert.throws(() => parseLibrary('not json'));
   const steam = { ...entry, target: '', cwd: '', steamAppId: '213610' };
   assert.deepEqual(parseLibrary(JSON.stringify([steam])), [steam]);
+  for (const epicApp of ['fn:4fe75bbc:Fortnite', 'Fortnite']) {
+    const epic = { ...entry, target: '', cwd: '', epicApp };
+    assert.deepEqual(parseLibrary(JSON.stringify([epic])), [epic]);
+  }
+  for (const epicApp of ['', 'a:b', 'Fortnite?action=x', 'a:b:c:d', 1]) {
+    assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, epicApp }])));
+  }
   const game = {
     ...entry,
     target: 'D:\\Games\\Pikmin.iso',
@@ -255,9 +263,16 @@ test('the same file, arguments or Steam game is already in the library', () => {
       ...newSteamEntry('s', 'x.url', 'URL=steam://rungameid/220').entry,
       icon: '',
     },
+    { ...newEpicEntry('e', 'Fortnite', 'fn:4fe75bbc:Fortnite'), icon: '' },
   ];
   const has = (target: string, args = '', steamAppId?: string) =>
     isInLibrary(library, { target, args, steamAppId });
+  const hasEpic = (epicApp: string) =>
+    isInLibrary(library, { target: '', args: '', epicApp });
+  // An older shortcut names the game alone.
+  assert.ok(hasEpic('fn:4fe75bbc:Fortnite'));
+  assert.ok(hasEpic('Fortnite'));
+  assert.ok(!hasEpic('fn:4fe75bbc:Other'));
   assert.ok(has('d:\\games\\SONIC HEROES.iso'));
   assert.ok(has('C:\\Tools\\app.exe', '--safe'));
   assert.ok(!has('C:\\Tools\\app.exe'));
@@ -285,12 +300,14 @@ test('a page sorts by name, or by source and then name', () => {
     entry('F-Zero GX', { emulator: 'dolphin', system: 'gamecube' }),
     entry('Unsorted', { emulator: 'dolphin' }),
     entry('Aimlabs', { steamAppId: '3' }),
+    entry('Fortnite', { epicApp: 'Fortnite' }),
   ];
   const names = (sorted: Entry[]) => sorted.map((e) => e.name);
   assert.equal(sortEntries(library, 'own'), library);
   assert.deepEqual(names(sortEntries(library, 'name')), [
     'Aimlabs',
     'F-Zero GX',
+    'Fortnite',
     'Sonic 2',
     'Sonic 10',
     'Unsorted',
@@ -301,6 +318,7 @@ test('a page sorts by name, or by source and then name', () => {
     'Aimlabs',
     'Sonic 2',
     'Sonic 10',
+    'Fortnite',
     'valorant',
     'Unsorted',
     'F-Zero GX',

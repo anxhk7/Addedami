@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { isHexColor } from './color.ts';
+import { EPIC_APP } from './epic.ts';
 import {
   gameName,
   isEmulatorKind,
@@ -21,6 +22,8 @@ export type Entry = {
   icon: string;
   /** Set for Steam games, which Steam launches; target, args and cwd are ''. */
   steamAppId?: string;
+  /** Set for Epic games, which the Epic Games Launcher starts; as Steam's. */
+  epicApp?: string;
   /** Set for emulator games; the emulator's .exe comes from Settings. */
   emulator?: EmulatorKind;
   /** An emulator game's console, when it could be told; console pages use it. */
@@ -106,7 +109,7 @@ export function newSteamEntry(id: string, source: string, text: string) {
     text,
   )?.[1];
   if (!steamAppId) {
-    throw new Error('only Steam game shortcuts (.url) are supported.');
+    throw new Error('only Steam and Epic game shortcuts (.url) are supported.');
   }
   const icon = /^IconFile=(.+?)\s*$/im.exec(text)?.[1] ?? '';
   const entry: Omit<Entry, 'icon'> = {
@@ -123,6 +126,15 @@ export function newSteamEntry(id: string, source: string, text: string) {
       ? icon
       : '';
   return { entry, iconFile };
+}
+
+/** Builds a library entry for an Epic game, launched through the launcher. */
+export function newEpicEntry(
+  id: string,
+  name: string,
+  epicApp: string,
+): Omit<Entry, 'icon'> {
+  return { id, name: fileName(name), target: '', args: '', cwd: '', epicApp };
 }
 
 /** Builds a library entry for a game file the given emulator plays. */
@@ -165,6 +177,9 @@ function isEntry(value: unknown): value is Entry {
     (!('steamAppId' in value) ||
       (typeof value.steamAppId === 'string' &&
         /^\d{1,20}$/.test(value.steamAppId))) &&
+    // And a launcher link from this.
+    (!('epicApp' in value) ||
+      (typeof value.epicApp === 'string' && EPIC_APP.test(value.epicApp))) &&
     (!('emulator' in value) || isEmulatorKind(value.emulator)) &&
     (!('system' in value) || isSystemId(value.system)) &&
     (!('page' in value) ||
@@ -178,19 +193,25 @@ function isEntry(value: unknown): value is Entry {
 }
 
 /**
- * Whether the library already launches the same thing: the same Steam game,
- * or the same file (Windows paths ignore case) with the same arguments.
+ * Whether the library already launches the same thing: the same Steam or
+ * Epic game, or the same file (Windows paths ignore case) with the same
+ * arguments.
  */
 export function isInLibrary(
   library: Entry[],
-  entry: Pick<Entry, 'target' | 'args' | 'steamAppId'>,
+  entry: Pick<Entry, 'target' | 'args' | 'steamAppId' | 'epicApp'>,
 ): boolean {
+  // An older Epic shortcut names the game alone.
+  const epicGame = (epicApp: string) => epicApp.split(':').at(-1);
   return library.some((item) =>
     entry.steamAppId
       ? item.steamAppId === entry.steamAppId
-      : !item.steamAppId &&
-        item.target.toLowerCase() === entry.target.toLowerCase() &&
-        item.args === entry.args,
+      : entry.epicApp
+        ? !!item.epicApp && epicGame(item.epicApp) === epicGame(entry.epicApp)
+        : !item.steamAppId &&
+          !item.epicApp &&
+          item.target.toLowerCase() === entry.target.toLowerCase() &&
+          item.args === entry.args,
   );
 }
 
@@ -249,13 +270,18 @@ const byName = new Intl.Collator(undefined, {
   sensitivity: 'base',
 }).compare;
 
-/** Steam games, then other programs, then emulated games console by console. */
+/**
+ * Steam games, Epic games, then other programs, then emulated games console
+ * by console.
+ */
 const source = (entry: Entry) =>
   entry.steamAppId
     ? '0'
-    : entry.emulator
-      ? `2${entry.system ? SYSTEMS[entry.system].name : ''}`
-      : '1';
+    : entry.epicApp
+      ? '1'
+      : entry.emulator
+        ? `3${entry.system ? SYSTEMS[entry.system].name : ''}`
+        : '2';
 
 /** The entries in the given order, A to Z within each source. */
 export function sortEntries(library: Entry[], sort: Sort): Entry[] {

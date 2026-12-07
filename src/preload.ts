@@ -56,7 +56,7 @@ const api = {
     ipcRenderer.invoke('startup:set', on),
   list: (...none: []): Promise<Entry[]> =>
     ipcRenderer.invoke('library:list', ...none),
-  /** Programs, Steam games and emulators on this PC, as far as new. */
+  /** Programs, Steam and Epic games and emulators on this PC, as far as new. */
   find: (
     ...none: []
   ): Promise<{ programs: FoundProgram[]; emulators: FoundEmulator[] }> =>
@@ -67,9 +67,10 @@ const api = {
   /** Adds what `find` found, by ID; `game` sends a program to Games. */
   addFound: (choices: { id: string; game: boolean }[]): Promise<AddResult> =>
     ipcRenderer.invoke('discover:add', choices),
-  /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */
-  addPrograms: (source: 'programs' | 'pc-game' | 'steam'): Promise<AddResult> =>
-    ipcRenderer.invoke('library:add-programs', source),
+  /** Asks main to pick programs and shortcuts, or a store's game shortcuts. */
+  addPrograms: (
+    source: 'programs' | 'pc-game' | 'steam' | 'epic',
+  ): Promise<AddResult> => ipcRenderer.invoke('library:add-programs', source),
   /** Calls back with the result of each drop. Returns an unsubscribe. */
   onDrop: (listener: DropListener) => {
     dropListeners.add(listener);
