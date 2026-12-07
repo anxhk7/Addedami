@@ -30,16 +30,18 @@ export function installDirFromAcf(text: string): string | null {
   return dir && !/[\\/:]/.test(dir) && dir !== '.' && dir !== '..' ? dir : null;
 }
 
+/** A game's app ID and name, from its appmanifest. */
+export function appFromAcf(text: string) {
+  const appId = vdfValues(text, 'appid')[0];
+  const name = vdfValues(text, 'name')[0]?.trim();
+  return appId && /^\d{1,20}$/.test(appId) && name ? { appId, name } : null;
+}
+
 /**
- * The folder a Steam game is installed in, or null if it isn't installed.
- * Steam's own folder is always a library, even if libraryfolders.vdf is
- * missing; every library lists its games as appmanifest_<id>.acf.
+ * Every Steam library on the PC. Steam's own folder is always one, even if
+ * libraryfolders.vdf is missing, and the file may list it again.
  */
-export async function findSteamGameFolder(
-  steamPath: string,
-  appId: string,
-): Promise<string | null> {
-  if (!/^\d{1,20}$/.test(appId)) return null;
+export async function steamLibraries(steamPath: string): Promise<string[]> {
   const vdf = await fs
     .readFile(path.join(steamPath, 'steamapps', 'libraryfolders.vdf'), 'utf8')
     .catch(() => '');
@@ -49,7 +51,52 @@ export async function findSteamGameFolder(
       folder,
     ]),
   );
-  for (const library of libraries.values()) {
+  return [...libraries.values()];
+}
+
+/** Steamworks Common Redistributables: installed with games, not one. */
+const NOT_GAMES = new Set(['228980']);
+
+/**
+ * The installed Steam games, from each library's appmanifest_<id>.acf, with
+ * the 32px icon Steam keeps in its library cache, if any.
+ */
+export async function installedSteamGames(steamPath: string) {
+  const games = new Map<
+    string,
+    { appId: string; name: string; icon: string | null }
+  >();
+  for (const library of await steamLibraries(steamPath)) {
+    const apps = path.join(library, 'steamapps');
+    const files = await fs.readdir(apps).catch(() => []);
+    for (const file of files.filter((f) => /^appmanifest_\d+\.acf$/.test(f))) {
+      const app = appFromAcf(
+        await fs.readFile(path.join(apps, file), 'utf8').catch(() => ''),
+      );
+      if (!app || NOT_GAMES.has(app.appId) || games.has(app.appId)) continue;
+      const cache = path.join(steamPath, 'appcache', 'librarycache', app.appId);
+      const icon = (await fs.readdir(cache).catch(() => [])).find((f) =>
+        /^[0-9a-f]{40}\.jpg$/.test(f),
+      );
+      games.set(app.appId, {
+        ...app,
+        icon: icon ? path.join(cache, icon) : null,
+      });
+    }
+  }
+  return [...games.values()];
+}
+
+/**
+ * The folder a Steam game is installed in, or null if it isn't installed.
+ * Every library lists its games as appmanifest_<id>.acf.
+ */
+export async function findSteamGameFolder(
+  steamPath: string,
+  appId: string,
+): Promise<string | null> {
+  if (!/^\d{1,20}$/.test(appId)) return null;
+  for (const library of await steamLibraries(steamPath)) {
     const manifest = await fs
       .readFile(
         path.join(library, 'steamapps', `appmanifest_${appId}.acf`),

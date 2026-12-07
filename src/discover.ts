@@ -37,9 +37,10 @@ export type Use = {
   lastRun: number;
 };
 
-/** A program Get started offers, as the page sees it: no path. */
+/** Something Get started offers, as the page sees it: no path. */
 export type FoundProgram = {
   id: string;
+  kind: 'program' | 'steam';
   name: string;
   /** A data: URL, or '' for none. */
   icon: string;
@@ -92,13 +93,18 @@ export const byUse = (a: Use, b: Use) =>
   b.focusMs - a.focusMs || b.runs - a.runs || b.lastRun - a.lastRun;
 
 /**
- * Whether a program is worth offering: not part of Windows, not an
- * installer, uninstaller or updater, and not Addedami itself. `name` is the
- * shortcut's name when it came from one ("Uninstall Foo").
+ * Whether a program is worth offering: not in one of the `skipped` folders
+ * (Windows, Steam's libraries), not an installer, uninstaller or updater,
+ * and not Addedami itself. `name` is the shortcut's name when it came from
+ * one ("Uninstall Foo").
  */
-export function isOffered(target: string, name: string, windows: string) {
-  const inside = path.win32.relative(windows, target);
-  if (!inside.startsWith('..') && !path.win32.isAbsolute(inside)) return false;
+export function isOffered(target: string, name: string, skipped: string[]) {
+  for (const folder of skipped) {
+    const inside = path.win32.relative(folder, target);
+    if (!inside.startsWith('..') && !path.win32.isAbsolute(inside)) {
+      return false;
+    }
+  }
   const file = path.win32.basename(target).toLowerCase();
   if (file === 'update.exe' || file === 'addedami.exe') return false;
   return !/^unins\d*\b|setup|install|uninst/i.test(`${file} ${name}`);

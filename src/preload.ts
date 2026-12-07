@@ -52,10 +52,9 @@ const api = {
   setOpenAtSignIn: (on: boolean): Promise<boolean | null> =>
     ipcRenderer.invoke('startup:set', on),
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
-  /** Programs on this PC not in the library yet, most used first. */
-  findPrograms: (): Promise<FoundProgram[]> =>
-    ipcRenderer.invoke('discover:programs'),
-  /** Adds found programs by ID; `game` sends one to the games page. */
+  /** Programs and Steam games on this PC not in the library yet. */
+  find: (): Promise<FoundProgram[]> => ipcRenderer.invoke('discover:find'),
+  /** Adds what `find` found, by ID; `game` sends a program to Games. */
   addFound: (choices: { id: string; game: boolean }[]): Promise<AddResult> =>
     ipcRenderer.invoke('discover:add', choices),
   /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */

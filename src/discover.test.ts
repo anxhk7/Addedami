@@ -109,10 +109,15 @@ test('byUse ranks by focus time, then runs, then the latest run', () => {
   );
 });
 
-test('isOffered drops Windows tools, installers and Addedami', () => {
+test('isOffered drops skipped folders, installers and Addedami', () => {
   const offered = (target: string, name = '') =>
-    isOffered(target, name, 'C:\\Windows');
+    isOffered(target, name, ['C:\\Windows', 'D:\\SteamLibrary\\steamapps']);
   assert.equal(offered('C:\\Program Files\\Foo\\foo.exe', 'Foo'), true);
+  assert.equal(
+    offered('D:\\SteamLibrary\\steamapps\\common\\Sonic\\sonic.exe'),
+    false,
+  );
+  assert.equal(offered('D:\\SteamLibrary\\tools\\tool.exe'), true);
   assert.equal(offered('C:\\WindowsApps\\foo.exe'), true);
   assert.equal(offered('D:\\Games\\Install Hero\\hero.exe', 'Hero'), true);
   assert.equal(offered('c:\\windows\\system32\\cmd.exe'), false);
