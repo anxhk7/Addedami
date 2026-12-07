@@ -196,11 +196,15 @@ games show their emulator's icon.
   Apps, pick programs and shortcuts, starting on your Desktop. A console
   page adds that console's games, and the Steam page Steam shortcuts, with
   no menu. With pages off, choose a program or an emulated game.
-- **Emulated game** takes a game file or a whole games folder for an emulator
-  you've set up, with a choice when there are several. The first time, it
-  asks for the console and where its emulator is installed. Settings lists
-  each emulator you've set up, with its consoles and path, and adds a games
-  folder for it.
+- **Emulated game** takes game files or whole games folders, several at
+  once, for an emulator you've set up, with a choice when there are several.
+  The first time, it asks for the console and where its emulator is
+  installed. Settings lists each emulator you've set up, with its consoles
+  and path, and adds a games folder for it.
+- On a console page, Add is only about that console: choose its game files
+  or games folders, and the first time, its emulator. Another console's
+  games picked by mistake (a Wii disc on the GameCube page) are left out,
+  and Addedami says how many.
 - Drag programs, shortcuts or games onto the window to add them.
 - A shortcut's arguments and start folder carry over. A program added from
   its `.exe` takes the name Task Manager shows for it.

@@ -116,11 +116,14 @@ const api = {
   chooseEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:choose', kind),
   /** Asks main to pick game files and add them, played by this emulator. */
-  addGameFiles: (kind: EmulatorKind): Promise<AddResult> =>
-    ipcRenderer.invoke('emulators:add-files', kind),
-  /** Asks main to pick a folder and add the emulator's games found in it. */
-  addGamesFolder: (kind: EmulatorKind): Promise<AddResult> =>
-    ipcRenderer.invoke('emulators:add-folder', kind),
+  addGameFiles: (kind: EmulatorKind, system?: SystemId): Promise<AddResult> =>
+    ipcRenderer.invoke('emulators:add-files', kind, system),
+  /**
+   * Asks main to pick folders and add the emulator's games found in them.
+   * With `system`, only that console's (a console page's Add).
+   */
+  addGamesFolder: (kind: EmulatorKind, system?: SystemId): Promise<AddResult> =>
+    ipcRenderer.invoke('emulators:add-folder', kind, system),
   clearEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:clear', kind),
   updates: (...none: []): Promise<{ version: string; state: UpdateState }> =>

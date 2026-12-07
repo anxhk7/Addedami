@@ -220,9 +220,13 @@ export function plays(kind: EmulatorKind, file: string): boolean {
   return systemsOf(kind).some((id) => takes(id, file));
 }
 
-/** The file extensions of the emulator's games, without dots, for a picker. */
-export function gameExtensions(kind: EmulatorKind): string[] {
-  const all = systemsOf(kind).flatMap((id) => {
+/**
+ * The file extensions of the emulator's games, or only one console's, without
+ * dots, for a picker.
+ */
+export function gameExtensions(kind: EmulatorKind, only?: SystemId): string[] {
+  const ids = systemsOf(kind).filter((id) => !only || id === only);
+  const all = ids.flatMap((id) => {
     const system: System = SYSTEMS[id];
     return system.fileName
       ? [path.win32.extname(system.fileName)]
@@ -383,4 +387,17 @@ export async function findGames(
         ),
     )
     .sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * What a console page says about games left out for being another
+ * console's: "2 Wii games left out: this page is for GameCube games."
+ */
+export function otherConsoleNotes(found: SystemId[], page: SystemId) {
+  const counts = new Map<SystemId, number>();
+  for (const id of found) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return [...counts].map(
+    ([id, count]) =>
+      `${count} ${SYSTEMS[id].name} ${count === 1 ? 'game' : 'games'} left out: this page is for ${SYSTEMS[page].name} games.`,
+  );
 }

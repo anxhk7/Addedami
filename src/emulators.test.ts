@@ -13,6 +13,7 @@ import {
   gameName,
   isEmulatorKind,
   launchArgs,
+  otherConsoleNotes,
   parseEmulatorPaths,
   plays,
   type EmulatorKind,
@@ -131,6 +132,19 @@ test('a picker offers every extension the emulator plays, once', () => {
   }
   assert.equal(dolphin.filter((extension) => extension === 'iso').length, 1);
   assert.deepEqual(gameExtensions('rpcs3'), ['bin']);
+  // A console page's picker: GameCube discs, not Wii's own formats.
+  const gamecube = gameExtensions('dolphin', 'gamecube');
+  assert.ok(gamecube.includes('iso'));
+  assert.ok(!gamecube.includes('wbfs'));
+  assert.ok(!gamecube.includes('wad'));
+});
+
+test("a console page names the other consoles' games it left out", () => {
+  assert.deepEqual(otherConsoleNotes(['wii', 'ps2', 'wii'], 'gamecube'), [
+    '2 Wii games left out: this page is for GameCube games.',
+    '1 PlayStation 2 game left out: this page is for GameCube games.',
+  ]);
+  assert.deepEqual(otherConsoleNotes([], 'gamecube'), []);
 });
 
 test('game names drop the dump tags', () => {

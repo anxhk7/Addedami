@@ -120,9 +120,11 @@ import {
   isEmulatorKind,
   isSystemId,
   launchArgs,
+  otherConsoleNotes,
   parseEmulatorPaths,
   plays,
   SYSTEMS,
+  systemsOf,
   type EmulatorInfo,
   type EmulatorKind,
   type EmulatorPaths,
@@ -454,11 +456,13 @@ const realPath = (file: string) => fs.realpath(file).catch(() => file);
 /**
  * Adds programs and games. A game goes to an emulator for the console it's
  * for: `prefer` when that one plays it (a folder added from its row in
- * Settings), else the first one set up.
+ * Settings), else the first one set up. `page` is the console a game is
+ * recorded as when reading it can't tell.
  */
 async function addFromPaths(
   paths: string[],
   prefer?: EmulatorKind,
+  page?: SystemId,
 ): Promise<AddResult> {
   const errors: string[] = [];
   const before = library.length;
@@ -493,6 +497,7 @@ async function addFromPaths(
             chooseEmulators(source, kinds, system, prefer, (kind) =>
               Boolean(emulatorPaths[kind]),
             ),
+            page,
           ),
         );
         continue;
@@ -531,6 +536,7 @@ async function addFromPaths(
 async function gameFromPath(
   source: string,
   kinds: EmulatorKind[],
+  page?: SystemId,
 ): Promise<Entry> {
   const kind = kinds.find((k) => emulatorPaths[k]);
   if (!kind) {
@@ -547,7 +553,12 @@ async function gameFromPath(
   // Until there is cover art, a game wears its emulator's icon.
   const icon = await app.getFileIcon(exe, { size: 'large' });
   return {
-    ...newGameEntry(randomUUID(), source, kind, await consoleOf(source, kind)),
+    ...newGameEntry(
+      randomUUID(),
+      source,
+      kind,
+      (await consoleOf(source, kind)) ?? page,
+    ),
     icon: icon.isEmpty() ? '' : icon.toDataURL(),
   };
 }
@@ -593,18 +604,59 @@ const nothingAdded = (errors: string[] = []): AddResult => ({
 async function pickAndAdd(
   event: IpcMainInvokeEvent,
   options: OpenDialogOptions,
-  prefer?: EmulatorKind,
 ): Promise<AddResult> {
   const result = await openDialog(event, options);
   if (result.canceled) return nothingAdded();
-  return addFromPaths(result.filePaths, prefer);
+  return addFromPaths(result.filePaths);
 }
 
 /** The picker filter for an emulator's games. */
-const gameFilter = (kind: EmulatorKind) => ({
-  name: `${EMULATORS[kind].name} games`,
-  extensions: gameExtensions(kind),
+const gameFilter = (kind: EmulatorKind, system?: SystemId) => ({
+  name: `${system ? SYSTEMS[system].name : EMULATORS[kind].name} games`,
+  extensions: gameExtensions(kind, system),
 });
+
+/**
+ * Adds games on a console page: those for its console, with it recorded
+ * when reading can't tell; the rest are left out, and the result says so.
+ * The page's emulator reads its own discs, and any disc's marks tell the
+ * rest (a PlayStation 2 .iso among GameCube ones).
+ */
+async function addForConsole(
+  files: string[],
+  kind: EmulatorKind,
+  system: SystemId,
+): Promise<AddResult> {
+  const fits: string[] = [];
+  const others: SystemId[] = [];
+  const errors: string[] = [];
+  for (const file of files) {
+    const found =
+      (await consoleOf(file, kind)) ??
+      (await detectSystem(file).catch(() => null));
+    if (
+      found === system ||
+      (!found && consolesFor(kind, file).includes(system))
+    ) {
+      fits.push(file);
+    } else if (found) {
+      others.push(found);
+    } else {
+      errors.push(
+        `Couldn't add ${path.basename(file)}: it isn't a ${SYSTEMS[system].name} game.`,
+      );
+    }
+  }
+  const result = await addFromPaths(fits, kind, system);
+  return {
+    ...result,
+    errors: [...result.errors, ...errors, ...otherConsoleNotes(others, system)],
+  };
+}
+
+/** A console page's console, if the emulator plays it; else none. */
+const pageConsole = (kind: EmulatorKind, system: unknown) =>
+  isSystemId(system) && systemsOf(kind).includes(system) ? system : undefined;
 
 const isFile = (file: string) =>
   fs.stat(file).then(
@@ -2240,41 +2292,59 @@ function registerIpc() {
     }
     return emulatorList();
   });
-  ipcMain.handle('emulators:add-files', (event, kind: unknown) => {
-    if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
-      return nothingAdded(['Set up the emulator first.']);
-    }
-    // Where the last of its games was added from, likely where the rest are.
-    const last = library.findLast((item) => item.emulator === kind);
-    return pickAndAdd(
-      event,
-      {
-        title: `Add ${EMULATORS[kind].name} games`,
+  // `system` is set on a console page: only that console's games are added.
+  ipcMain.handle(
+    'emulators:add-files',
+    async (event, kind: unknown, system: unknown) => {
+      if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
+        return nothingAdded(['Set up the emulator first.']);
+      }
+      const page = pageConsole(kind, system);
+      if (system !== undefined && !page) return nothingAdded();
+      // Where the last of its games was added from, likely where the rest are.
+      const last = library.findLast((item) => item.emulator === kind);
+      const result = await openDialog(event, {
+        title: `Add ${page ? SYSTEMS[page].name : EMULATORS[kind].name} games`,
         defaultPath: last?.cwd ?? path.dirname(emulatorPaths[kind]),
         properties: ['openFile', 'multiSelections'],
-        filters: [gameFilter(kind)],
-      },
-      kind,
-    );
-  });
-  ipcMain.handle('emulators:add-folder', async (event, kind: unknown) => {
-    if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
-      return nothingAdded(['Set up the emulator first.']);
-    }
-    const { name } = EMULATORS[kind];
-    const result = await openDialog(event, {
-      title: `Add a folder of ${name} games`,
-      defaultPath: path.dirname(emulatorPaths[kind]),
-      properties: ['openDirectory'],
-    });
-    if (result.canceled) return nothingAdded();
-    const folder = result.filePaths[0];
-    const games = await findGames(folder, kind);
-    if (games.length === 0) {
-      return nothingAdded([`No ${name} games in that folder.`]);
-    }
-    return addFromPaths(games, kind);
-  });
+        filters: [gameFilter(kind, page)],
+      });
+      if (result.canceled) return nothingAdded();
+      return page
+        ? addForConsole(result.filePaths, kind, page)
+        : addFromPaths(result.filePaths, kind);
+    },
+  );
+  ipcMain.handle(
+    'emulators:add-folder',
+    async (event, kind: unknown, system: unknown) => {
+      if (!isEmulatorKind(kind) || !emulatorPaths[kind]) {
+        return nothingAdded(['Set up the emulator first.']);
+      }
+      const page = pageConsole(kind, system);
+      if (system !== undefined && !page) return nothingAdded();
+      const name = page ? SYSTEMS[page].name : EMULATORS[kind].name;
+      const result = await openDialog(event, {
+        title: `Add folders of ${name} games`,
+        defaultPath: path.dirname(emulatorPaths[kind]),
+        properties: ['openDirectory', 'multiSelections'],
+      });
+      if (result.canceled) return nothingAdded();
+      const games = (
+        await Promise.all(
+          result.filePaths.map((folder) => findGames(folder, kind)),
+        )
+      ).flat();
+      if (games.length === 0) {
+        return nothingAdded([
+          `No ${name} games in ${result.filePaths.length > 1 ? 'those folders' : 'that folder'}.`,
+        ]);
+      }
+      return page
+        ? addForConsole(games, kind, page)
+        : addFromPaths(games, kind);
+    },
+  );
   ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
     if (isEmulatorKind(kind)) {
       delete emulatorPaths[kind];

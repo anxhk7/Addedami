@@ -489,8 +489,8 @@ function App() {
           add(
             () =>
               how === 'file'
-                ? api.addGameFiles(kind)
-                : api.addGamesFolder(kind),
+                ? api.addGameFiles(kind, page?.system)
+                : api.addGamesFolder(kind, page?.system),
             id,
           )
         }
