@@ -114,6 +114,18 @@ export function pageKind(pages: Pages, id: string | null): PageKind {
   return 'items';
 }
 
+/**
+ * What a page's count and buttons call what it shows. A program moved to a
+ * console page by hand makes it mixed; elsewhere a PC game is a plain .exe,
+ * so a program can't be told from one.
+ */
+export const shownKind = (
+  kind: PageKind,
+  entries: Entry[],
+  consolePage: boolean,
+): PageKind =>
+  consolePage && entries.some((entry) => !isGame(entry)) ? 'items' : kind;
+
 const NOUNS: Record<PageKind, [string, string]> = {
   games: ['game', 'games'],
   apps: ['app', 'apps'],
