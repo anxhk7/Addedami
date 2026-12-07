@@ -1159,8 +1159,9 @@ async function fetchImage(
   url: string,
   follow = true,
 ): Promise<NativeImage | null> {
+  // No redirects: a reply only counts from the host the address names.
   const response = await net
-    .fetch(url, { signal: AbortSignal.timeout(20_000) })
+    .fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20_000) })
     .catch(() => null);
   if (!response || response.status >= 500 || response.status === 429) {
     throw new Error(`No answer from ${new URL(url).host}`);
@@ -1228,7 +1229,10 @@ async function loadDat(system: LibretroSystem): Promise<string> {
   const age = stat ? (Date.now() - stat.mtimeMs) / 86_400_000 : Infinity;
   if (kept && age < DAT_DAYS) return kept;
   const response = await net
-    .fetch(datUrl(system), { signal: AbortSignal.timeout(60_000) })
+    .fetch(datUrl(system), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(60_000),
+    })
     .catch(() => null);
   const text = response?.ok ? await response.text().catch(() => null) : null;
   if (!text || text.length > 32 * 1024 * 1024 || !text.includes('game (')) {
