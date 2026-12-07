@@ -37,6 +37,7 @@ import { logoOnly, PageIconView, PageMoveContext } from './pages-ui.tsx';
 import logo from './assets/branding/Addedami-Pearl.png';
 import { LOGOS } from './logos.ts';
 import { nearest, type Direction, type Rect } from './spatial.ts';
+import { due, held, type Action } from './gamepad.ts';
 import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
 import './index.css';
 
@@ -633,12 +634,19 @@ window.addEventListener('keydown', (event) => {
   if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
   const from = document.activeElement;
   // Text fields, radios and selects keep Left and Right; Up and Down leave
-  // them, so a column of settings can be walked without changing any.
+  // them, so a column of settings can be walked without changing any. The
+  // controller's arrows aren't real keys, so they'd do nothing there: they
+  // always move focus, and A picks.
   const sideways =
     from instanceof HTMLTextAreaElement ||
     from instanceof HTMLSelectElement ||
     (from instanceof HTMLInputElement && !NO_CARET.test(from.type));
-  if (sideways && (direction === 'left' || direction === 'right')) return;
+  if (
+    sideways &&
+    event.isTrusted &&
+    (direction === 'left' || direction === 'right')
+  )
+    return;
   const layers = [...document.querySelectorAll('dialog[open], :popover-open')];
   const scope =
     layers.findLast((layer) => layer.contains(from)) ??
@@ -682,6 +690,149 @@ window.addEventListener('keydown', (event) => {
   if (!next) return;
   event.preventDefault();
   next.focus({ focusVisible: true });
+});
+
+/** Sends a key to `at`; true if a handler took it. */
+function press(key: string, at = document.activeElement ?? document.body) {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+  });
+  return !at.dispatchEvent(event);
+}
+
+function focusShown(el: Element | null | undefined) {
+  if (el instanceof HTMLElement) el.focus({ focusVisible: true });
+}
+
+function settingsOpen() {
+  return document.getElementById('settings-panel')?.classList.contains('open');
+}
+
+/** Back to the library page Settings was opened from. */
+function leaveSettings() {
+  const tab =
+    document.getElementById(`${getSetting(OPEN_KEY)}-tab`) ??
+    document.querySelector('.tabs .tab');
+  if (!(tab instanceof HTMLElement)) return;
+  tab.click();
+  focusShown(tab);
+}
+
+const CONTROLLER_KEYS: Partial<Record<Action, string>> = {
+  up: 'ArrowUp',
+  down: 'ArrowDown',
+  left: 'ArrowLeft',
+  right: 'ArrowRight',
+};
+
+/**
+ * Runs a controller action as the key the app already handles. A key sent
+ * from script gets none of the browser's own responses (Enter clicking,
+ * Escape closing a menu), so those are done here when no handler took it.
+ */
+function act(action: Action) {
+  const focused = document.activeElement;
+  const key = CONTROLLER_KEYS[action];
+  if (key) {
+    press(key);
+  } else if (action === 'accept') {
+    if (press('Enter') || !(focused instanceof HTMLElement)) return;
+    if (focused === document.body) return;
+    if (!(focused instanceof HTMLSelectElement)) {
+      focused.click();
+      return;
+    }
+    // A controller can't steer the select's own list, so A steps through
+    // the choices.
+    const options = [...focused.options];
+    const next = [...options.slice(focused.selectedIndex + 1), ...options].find(
+      (option) => !option.disabled,
+    );
+    if (!next || next.selected) return;
+    focused.value = next.value;
+    focused.dispatchEvent(new Event('change', { bubbles: true }));
+  } else if (action === 'back') {
+    if (press('Escape')) return;
+    const menu = [...document.querySelectorAll(':popover-open')].at(-1);
+    const dialog = document.querySelector('dialog[open]');
+    if (menu instanceof HTMLElement) menu.hidePopover();
+    else if (dialog instanceof HTMLDialogElement) dialog.requestClose();
+    else if (settingsOpen()) leaveSettings();
+  } else {
+    pageAction(action);
+  }
+}
+
+/** X, Y, the bumpers and Menu: they act on the page, not behind a dialog. */
+function pageAction(action: Action) {
+  if (document.querySelector('dialog[open]')) return;
+  // An open menu closes first, as a click elsewhere would close it.
+  const menus = [...document.querySelectorAll(':popover-open')];
+  for (const menu of menus) {
+    if (menu instanceof HTMLElement) menu.hidePopover();
+  }
+  const panel = document.querySelector('.panel.open');
+  if (action === 'more') {
+    // X again closes the ⋯ bar it opened.
+    if (menus.length > 0) return;
+    const more =
+      document.activeElement?.closest('.tile')?.querySelector('.tile-more') ??
+      panel?.querySelector('.cover-more');
+    if (more instanceof HTMLElement) more.click();
+  } else if (action === 'view') {
+    const other = panel?.querySelector('.view-toggle [aria-pressed="false"]');
+    if (!(other instanceof HTMLElement)) return;
+    other.click();
+    // The focused tile or cover flow goes with the old view once React
+    // renders the new one.
+    setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      focusShown(panel?.querySelector('.stage, .tile-launch'));
+    });
+  } else if (action === 'previous' || action === 'next') {
+    const tab = document.querySelector('.topbar [aria-current="page"]');
+    if (tab) press(action === 'next' ? 'ArrowRight' : 'ArrowLeft', tab);
+  } else if (action === 'settings') {
+    if (settingsOpen()) {
+      leaveSettings();
+    } else {
+      const gear = document.getElementById('settings-tab');
+      gear?.click();
+      focusShown(gear);
+    }
+  }
+}
+
+// The controller is read each frame while one is connected. Chromium shows a
+// pad to the page only after its first button press.
+const timers = new Map<Action, number>();
+let polling = false;
+// False for the first frame after the window comes back to the front: what
+// is held then (a button still down as a game exits) is ignored until
+// released. Frames may not run at all while a game covers the window.
+let ready = false;
+
+function poll(time: number) {
+  const pads = navigator.getGamepads();
+  const active = document.hasFocus();
+  for (const action of due(timers, held(pads), time, active && ready)) {
+    act(action);
+  }
+  ready = active;
+  polling = pads.some(Boolean);
+  if (polling) requestAnimationFrame(poll);
+}
+
+window.addEventListener('blur', () => {
+  ready = false;
+});
+window.addEventListener('gamepadconnected', () => {
+  if (polling) return;
+  polling = true;
+  ready = document.hasFocus();
+  requestAnimationFrame(poll);
 });
 
 // Settings come first so the first render already has them. If they can't

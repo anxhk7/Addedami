@@ -338,6 +338,7 @@ function PageRow(props: {
         onKeyDown={(event) => {
           if (event.key === 'Escape') event.currentTarget.value = page.name;
           if (event.key === 'Escape' || event.key === 'Enter') {
+            event.preventDefault();
             event.currentTarget.blur();
           }
         }}
