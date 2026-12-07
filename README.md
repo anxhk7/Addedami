@@ -109,9 +109,13 @@ emulator for a console, its games go to the first of them in the order below.
 A disc image that several consoles use, like an `.iso`, goes to the console
 the disc says it's for. A `.chd` can't be read that way, so add those as a
 games folder from the right emulator's row in Settings. CD-i isn't supported.
-A `.cue` is opened with the track files it lists, so keep them in its
-folder: if one is missing, Addedami says the dump has a problem instead of
-adding or starting it.
+
+A Dreamcast game dumped as a `.cue` with its `.bin` tracks plays as it is,
+with nothing to convert or merge: add the `.cue`, and Flycast or Redream
+opens it with its tracks. This goes for any console's `.cue`, so keep every
+track file it lists in the same folder. If one is missing, Addedami says
+something's wrong with the dump and names the file, instead of adding or
+starting the game.
 
 ![Settings: accent colors and library pages on the left, the Dolphin, FCEUX and Snes9x emulators with their console logos on the right](docs/readme/settings.webp)
 
