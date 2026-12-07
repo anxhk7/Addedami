@@ -262,9 +262,16 @@ function App() {
     }, STARTED_FOR);
   }
 
-  /** What a failed launch offers: find the missing file, then try again. */
-  function recoveries(entry: Entry, problem: LaunchProblem) {
-    const retry = { label: 'Try again', run: () => launch(entry) };
+  /**
+   * What a failed launch or Show in folder offers: find the missing file,
+   * then do it again.
+   */
+  function recoveries(
+    entry: Entry,
+    problem: LaunchProblem,
+    again: () => void = () => launch(entry),
+  ) {
+    const retry = { label: 'Try again', run: again };
     const kind = entry.emulator;
     if (problem.locate === 'emulator' && kind) {
       const name = emulators.find((e) => e.kind === kind)?.name;
@@ -282,7 +289,7 @@ function App() {
             const next = await api.locate(entry.id);
             if (!next) return;
             setLibrary(next);
-            launch(entry);
+            again();
           },
         },
         retry,
@@ -293,9 +300,7 @@ function App() {
     async function locate(kind: EmulatorKind) {
       const before = latest.current.emulators.find((e) => e.kind === kind);
       const list = await chooseEmulator(kind);
-      if (list.find((e) => e.kind === kind)?.path !== before?.path) {
-        launch(entry);
-      }
+      if (list.find((e) => e.kind === kind)?.path !== before?.path) again();
     }
   }
 
@@ -347,9 +352,16 @@ function App() {
   }
 
   async function showInFolder(entry: Entry) {
-    const error = await api.showInFolder(entry.id);
+    const problem = await api.showInFolder(entry.id);
     setNotice(
-      error ? { at: activeId, tone: 'error', messages: [error] } : null,
+      problem
+        ? {
+            at: activeId,
+            tone: 'error',
+            messages: [problem.message],
+            actions: recoveries(entry, problem, () => showInFolder(entry)),
+          }
+        : null,
     );
   }
 
