@@ -191,10 +191,11 @@ games show their emulator's icon.
   with pages on, each program can go to Apps or Games. Settings → **Find
   programs and emulators** opens it again, offering only what isn't in your
   library. It all happens on your PC: nothing is sent anywhere.
-- **Add** sits in each page's toolbar. On Games, choose an emulated game, a
-  Steam or Epic game (its desktop shortcut) or a PC game (its `.exe` or
-  shortcut). On Apps, pick programs and shortcuts, starting on your Desktop.
-  Other pages offer all of these.
+- **Add** sits in each page's toolbar. On Games, choose an emulated game or a
+  PC game (its `.exe` or shortcut, Steam and Epic shortcuts included). On
+  Apps, pick programs and shortcuts, starting on your Desktop. A console
+  page adds that console's games, and the Steam page Steam shortcuts, with
+  no menu. With pages off, choose a program or an emulated game.
 - **Emulated game** takes a game file or a whole games folder for an emulator
   you've set up, with a choice when there are several. The first time, it
   asks for the console and where its emulator is installed. Settings lists

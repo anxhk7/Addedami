@@ -118,9 +118,11 @@ function NoticeView(props: { notice: Notice | null; onDismiss: () => void }) {
   );
 }
 
-/** Where something is added from, as the Add menu offers it. */
-/** A PC game is added like any program; the source only titles the picker. */
-type Source = 'emulated' | 'steam' | 'epic' | 'programs' | 'pc-game';
+/**
+ * Where something is added from. A PC game is added like any program; the
+ * source only titles the picker. Steam is only the Steam page's.
+ */
+type Source = 'emulated' | 'steam' | 'programs' | 'pc-game';
 
 const SOURCES: Record<
   Exclude<PageKind, 'apps'>,
@@ -133,19 +135,9 @@ const SOURCES: Record<
       detail: 'A game file, played in an emulator',
     },
     {
-      source: 'steam',
-      title: 'Steam game',
-      detail: 'Its shortcut from your desktop',
-    },
-    {
-      source: 'epic',
-      title: 'Epic game',
-      detail: 'Its shortcut from your desktop',
-    },
-    {
       source: 'pc-game',
       title: 'PC game',
-      detail: 'Its .exe or a shortcut to it',
+      detail: 'Its .exe or a shortcut, Steam and Epic ones too',
     },
   ],
   items: [
@@ -159,37 +151,30 @@ const SOURCES: Record<
       title: 'Emulated game',
       detail: 'A game file, played in an emulator',
     },
-    {
-      source: 'steam',
-      title: 'Steam game',
-      detail: 'Its shortcut from your desktop',
-    },
-    {
-      source: 'epic',
-      title: 'Epic game',
-      detail: 'Its shortcut from your desktop',
-    },
   ],
 };
 
 /**
- * The page's Add button. On Apps it picks programs at once; elsewhere it
- * drops down the kinds of thing that can be added.
+ * The page's Add button. A page that holds one kind of thing (Apps, a
+ * console page, the Steam page) adds it at once; the others drop down the
+ * kinds of thing that can be added.
  */
 function AddButton(props: {
   kind: PageKind;
+  only: Source | null;
   ref: Ref<HTMLButtonElement>;
   onPick: (source: Source) => void;
 }) {
   const id = `add-menu-${useId()}`;
   const menu = useRef<HTMLDivElement>(null);
   const label = addLabel(props.kind);
-  if (props.kind === 'apps') {
+  const { only } = props;
+  if (only || props.kind === 'apps') {
     return (
       <button
         ref={props.ref}
         className="button plain add-button"
-        onClick={() => props.onPick('programs')}
+        onClick={() => props.onPick(only ?? 'programs')}
       >
         <PlusIcon />
         {label}
@@ -387,6 +372,7 @@ export function LibrarySection(props: {
         )}
         <AddButton
           kind={kind}
+          only={props.system ? 'emulated' : props.steam ? 'steam' : null}
           ref={addButton}
           onPick={(source) =>
             source === 'emulated' ? setAddingGame(true) : props.onAdd(source)
