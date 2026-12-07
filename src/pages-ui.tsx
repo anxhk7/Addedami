@@ -143,7 +143,7 @@ export function PagesSettings(props: {
           <div className="page-targets">
             {(['games', 'apps'] as const).map((kind) => (
               <label key={kind} className="page-target">
-                {kind === 'games' ? 'Games go to' : 'Programs go to'}
+                {kind === 'games' ? 'New games go to' : 'New programs go to'}
                 <select
                   value={pages[kind]}
                   onChange={(event) =>
@@ -160,8 +160,8 @@ export function PagesSettings(props: {
             ))}
           </div>
           <p className="hint">
-            Games are emulator and Steam games. A console page holds that
-            console's games. Move a single one to another page with its ⋯ menu.
+            Console games go to their console page when one exists. To move
+            items, use More actions or Select in grid view.
           </p>
         </>
       )}
@@ -213,7 +213,7 @@ function ConsolePageButton(props: {
         {props.consoles.length === 0 ? (
           <p className="hint">
             {props.anySetUp
-              ? 'Every console you play has a page.'
+              ? "Every console you've set up has a page."
               : 'Set up an emulator under Emulators first.'}
           </p>
         ) : (
@@ -365,10 +365,10 @@ function PageRow(props: {
       <button
         className="button plain"
         disabled={!props.canRemove}
-        aria-label={`Remove ${page.name}`}
+        aria-label={`Remove page ${page.name}`}
         onClick={props.onRemove}
       >
-        Remove
+        Remove page
       </button>
     </li>
   );

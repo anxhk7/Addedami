@@ -209,7 +209,7 @@ export function AddEmulatedGame(props: {
           <p className="hint add-game-step">
             {ready.length > 0
               ? 'Which console is the game for?'
-              : 'Which console is the game for? Pick it and its emulator, then show Addedami where the emulator is installed.'}
+              : "Choose a console, then its emulator. You'll need the emulator's .exe file."}
           </p>
           <ConsoleGrid emulators={props.emulators} allowAdded onPick={pick} />
           {ready.length > 0 && (
@@ -224,7 +224,7 @@ export function AddEmulatedGame(props: {
       ) : (
         <>
           <div className="played-with">
-            <span className="hint">Played with</span>
+            <span className="hint">Emulator</span>
             {ready.length > 1 ? (
               <select
                 aria-label="Emulator"
@@ -253,7 +253,7 @@ export function AddEmulatedGame(props: {
               autoFocus
               onClick={() => add('file')}
             >
-              {busy === 'file' ? 'Adding…' : 'Choose game file'}
+              {busy === 'file' ? 'Adding…' : 'Choose game files'}
             </button>
             <button className="button plain" onClick={() => add('folder')}>
               {busy === 'folder' ? 'Adding…' : 'Choose games folder'}
