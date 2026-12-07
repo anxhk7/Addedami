@@ -337,14 +337,16 @@ const SCAN_LIMIT = 20_000;
 const TRACKS = new Set(['.bin', '.img', '.raw']);
 
 /**
- * Every game file under a folder that the emulator plays, sorted. Extracted
- * game data (Dolphin's `files` and `sys` folders) runs deep and wide, so the
- * walk stops at SCAN_DEPTH folders down and after SCAN_LIMIT items. In a
- * folder with a .cue or .gdi, its track files aren't games of their own.
+ * Every game file under a folder that the emulator plays, sorted; only the
+ * folder's own files unless `recursive`. Extracted game data (Dolphin's
+ * `files` and `sys` folders) runs deep and wide, so the walk stops at
+ * SCAN_DEPTH folders down and after SCAN_LIMIT items. In a folder with a
+ * .cue or .gdi, its track files aren't games of their own.
  */
 export async function findGames(
   folder: string,
   kind: EmulatorKind,
+  recursive = true,
 ): Promise<string[]> {
   const found: string[] = [];
   let seen = 0;
@@ -356,7 +358,7 @@ export async function findGames(
       if (++seen > SCAN_LIMIT) return;
       const full = path.join(dir, item.name);
       if (item.isDirectory()) {
-        if (depth < SCAN_DEPTH) await walk(full, depth + 1);
+        if (recursive && depth < SCAN_DEPTH) await walk(full, depth + 1);
       } else if (item.isFile() && plays(kind, item.name)) {
         found.push(full);
       }

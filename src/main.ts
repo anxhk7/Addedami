@@ -73,6 +73,7 @@ import {
   gameListFolders,
   iniValue,
   regValue,
+  type GameFolder,
 } from './emulator-config.ts';
 import {
   byUse,
@@ -743,7 +744,11 @@ function knownFolders(): Record<string, string> {
 type Program = { source: string; target: string; args: string };
 type SteamGame = { steamAppId: string; name: string; icon: string };
 type EmulatorChoice = { emulator: EmulatorKind; exe: string };
-type FolderChoice = { emulator: EmulatorKind; folder: string };
+type FolderChoice = {
+  emulator: EmulatorKind;
+  folder: string;
+  recursive: boolean;
+};
 /**
  * What scans found, by the ID the page got for each. Kept across scans, so
  * two scans that finish out of order can't strand the page's IDs.
@@ -756,14 +761,14 @@ const found = new Map<
 /** A games folder to offer, if it holds games not in the library yet. */
 async function foundFolder(
   kind: EmulatorKind,
-  folder: string,
+  { path: folder, recursive }: GameFolder,
 ): Promise<FoundFolder | null> {
-  const games = (await findGames(folder, kind)).filter(
+  const games = (await findGames(folder, kind, recursive)).filter(
     (game) => !isInLibrary(library, { target: game, args: '' }),
   );
   if (games.length === 0) return null;
   const id = randomUUID();
-  found.set(id, { emulator: kind, folder });
+  found.set(id, { emulator: kind, folder, recursive });
   return { id, path: folder, games: games.length };
 }
 
@@ -974,7 +979,7 @@ async function pickFoundFolder(
   });
   if (result.canceled) return null;
   return (
-    (await foundFolder(kind, result.filePaths[0])) ??
+    (await foundFolder(kind, { path: result.filePaths[0], recursive: true })) ??
     `No ${name} games in that folder that aren't in your library.`
   );
 }
@@ -1026,10 +1031,10 @@ async function addFound(choices: unknown): Promise<AddResult> {
   if (second.added > 0 || added > 0) await saveLibrary();
   // After the games page is set, so emulator games reach their console's page.
   const folderResults: AddResult[] = [];
-  for (const { emulator, folder } of gameFolders) {
+  for (const { emulator, folder, recursive } of gameFolders) {
     // Its emulator was unticked: its games have nothing to play them.
     if (!emulatorPaths[emulator]) continue;
-    const files = await findGames(folder, emulator);
+    const files = await findGames(folder, emulator, recursive);
     folderResults.push(await addFromPaths(files, emulator));
   }
   const results = [first, second, ...folderResults];
@@ -1201,10 +1206,10 @@ async function duckStationFolder(exe?: string): Promise<string | null> {
 async function emulatorGameFolders(
   kind: EmulatorKind,
   exe: string,
-): Promise<string[]> {
+): Promise<GameFolder[]> {
   const read = (file: string) => fs.readFile(file, 'utf8').catch(() => '');
   const beside = path.dirname(exe);
-  let folders: string[] = [];
+  let folders: GameFolder[] = [];
   if (kind === 'dolphin') {
     const user = await dolphinUserFolder(exe);
     if (user) {
@@ -1241,14 +1246,20 @@ async function emulatorGameFolders(
       }
     }
   }
-  const found: string[] = [];
-  for (const folder of folders) {
+  // Listed twice, once recursive: the recursive listing wins.
+  const found = new Map<string, boolean>();
+  for (const { path: folder, recursive } of folders) {
     // A relative one depends on where the emulator runs from; skipped.
     if (!path.win32.isAbsolute(folder)) continue;
     const stat = await fs.stat(folder).catch(() => null);
-    if (stat?.isDirectory()) found.push(path.win32.normalize(folder));
+    if (!stat?.isDirectory()) continue;
+    const key = path.win32.normalize(folder);
+    found.set(key, recursive || (found.get(key) ?? false));
   }
-  return [...new Set(found)];
+  return Array.from(found, ([folder, recursive]) => ({
+    path: folder,
+    recursive,
+  }));
 }
 
 /**
