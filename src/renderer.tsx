@@ -513,12 +513,22 @@ function App() {
           ))}
         </main>
         <footer className="brand">
+          <p className="pad-hints">
+            <PadHint keys={['LB', 'RB']} label="Pages" />
+            <PadHint keys={['Menu']} label="Settings" />
+          </p>
           <div
             className="wordmark"
             role="img"
             aria-label="Addedami"
             style={{ maskImage: `url(${logo})` }}
           />
+          <p className="pad-hints end">
+            <PadHint keys={['A']} label="Select" />
+            <PadHint keys={['B']} label="Back" />
+            <PadHint keys={['X']} label="More" />
+            <PadHint keys={['Y']} label="View" />
+          </p>
         </footer>
       </div>
       <p className="visually-hidden" role="status">
@@ -538,6 +548,20 @@ function App() {
         </div>
       )}
     </PageMoveContext>
+  );
+}
+
+/** A controller button in our own glyph, with what it does. */
+function PadHint(props: { keys: string[]; label: string }) {
+  return (
+    <span className="pad-hint">
+      {props.keys.map((key) => (
+        <kbd key={key} className="pad-key glossy-text">
+          {key}
+        </kbd>
+      ))}
+      {props.label}
+    </span>
   );
 }
 
@@ -818,11 +842,29 @@ function poll(time: number) {
   const pads = navigator.getGamepads();
   const active = document.hasFocus();
   for (const action of due(timers, held(pads), time, active && ready)) {
+    showPadHints(true);
     act(action);
   }
   ready = active;
   polling = pads.some(Boolean);
   if (polling) requestAnimationFrame(poll);
+  else showPadHints(false);
+}
+
+/** The footer's controller hints show while the controller is in use. */
+function showPadHints(show: boolean) {
+  document.documentElement.toggleAttribute('data-controller', show);
+}
+
+// A click or a real key press takes over from the controller.
+for (const type of ['pointerdown', 'keydown']) {
+  window.addEventListener(
+    type,
+    (event) => {
+      if (event.isTrusted) showPadHints(false);
+    },
+    true,
+  );
 }
 
 window.addEventListener('blur', () => {

@@ -134,9 +134,58 @@ button {
   white-space: nowrap;
 }
 
+/* The wordmark in the middle; controller hints either side of it. */
 .brand {
+  display: grid;
+  /* Equal sides keep the wordmark centered; at the narrowest window the
+     right hints fit with 4px to spare. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+/* Shown only while a controller is in use. Our own glyphs, in the Play
+   button's style, not a console maker's. */
+.pad-hints {
   display: flex;
-  justify-content: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 150ms var(--ease),
+    visibility 150ms;
+}
+
+.pad-hints.end {
+  justify-content: flex-end;
+}
+
+:root[data-controller] .pad-hints {
+  visibility: visible;
+  opacity: 1;
+}
+
+.pad-hint {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.pad-hint kbd:last-of-type {
+  margin-right: 2px;
+}
+
+.pad-key {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font: 700 0.7rem / 1 var(--font);
 }
 
 /* The primary action: a glossy orb with a plus, in the Library header. */
