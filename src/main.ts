@@ -2199,30 +2199,28 @@ function registerIpc() {
   );
   // Steam games come as the .url shortcuts Steam puts on the desktop.
   ipcMain.handle('library:add-programs', (event, source: unknown) => {
-    if (
-      source !== 'programs' &&
-      source !== 'pc-game' &&
-      source !== 'steam' &&
-      source !== 'epic'
-    ) {
+    if (source !== 'programs' && source !== 'pc-game' && source !== 'steam') {
       return nothingAdded();
     }
-    const store = source === 'steam' ? 'Steam' : 'Epic';
     return pickAndAdd(
       event,
-      source === 'steam' || source === 'epic'
+      source === 'steam'
         ? {
-            title: `Add ${source === 'steam' ? 'a' : 'an'} ${store} game`,
+            title: 'Add a Steam game',
             defaultPath: app.getPath('desktop'),
             properties: ['openFile', 'multiSelections'],
-            filters: [{ name: `${store} game shortcuts`, extensions: ['url'] }],
+            filters: [{ name: 'Steam game shortcuts', extensions: ['url'] }],
           }
         : {
             title: source === 'pc-game' ? 'Add a PC game' : 'Add a program',
             defaultPath: app.getPath('desktop'),
             properties: ['openFile', 'multiSelections'],
+            // Steam and Epic games come as .url shortcuts.
             filters: [
-              { name: 'Programs and shortcuts', extensions: ['exe', 'lnk'] },
+              {
+                name: 'Programs and shortcuts',
+                extensions: ['exe', 'lnk', 'url'],
+              },
             ],
           },
     );
