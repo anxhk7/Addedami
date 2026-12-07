@@ -46,7 +46,10 @@ const api = window.addedami;
 const ACCENT_KEY = 'addedami.accent';
 const PAGES_KEY = 'addedami.pages';
 const OPEN_KEY = 'addedami.open';
-/** Set once Get started has been seen, so the first start shows it once. */
+/**
+ * Set once Get started has been shown, or offered to a library from before
+ * it, so neither happens again.
+ */
 const GET_STARTED_KEY = 'addedami.getStarted';
 
 /** A tab: one library page, or the whole library when pages are off. */
@@ -139,9 +142,29 @@ function App() {
   useEffect(() => {
     api.list().then((list) => {
       setLibrary(list);
-      if (list.length === 0 && !getSetting(GET_STARTED_KEY)) {
+      if (getSetting(GET_STARTED_KEY)) return;
+      if (list.length === 0) {
         setGetStarted('first');
+        return;
       }
+      // Updated from before Get started: offered once, on the page that opens.
+      setSetting(GET_STARTED_KEY, 'offered');
+      setNotice({
+        at: latest.current.activeId,
+        tone: 'info',
+        messages: [
+          'Addedami can now find the programs you use most, your Steam games and your emulators.',
+        ],
+        actions: [
+          {
+            label: 'Find programs and emulators',
+            run: () => {
+              setNotice(null);
+              setGetStarted('settings');
+            },
+          },
+        ],
+      });
     });
     api.emulators().then(setEmulators);
   }, []);
