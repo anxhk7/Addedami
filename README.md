@@ -212,8 +212,8 @@ games show their emulator's icon.
 - In cover flow, hold a small icon under the cases until it lifts, then drag
   it. Hold it at either end of the strip to scroll further.
 - Sort a page A to Z, or by source: Steam games, then other programs, then
-  emulated games console by console. Each page keeps its own sort. Pick
-  Your order to arrange it by hand again.
+  emulated games console by console (not on console pages). Each page
+  keeps its own sort. Pick Your order to arrange it by hand again.
 - Click Select, or Ctrl+click and Shift+click tiles, then move or remove them
   all at once. Ctrl+A selects all; Esc stops selecting.
 
