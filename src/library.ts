@@ -86,7 +86,7 @@ export function newEntry(
   return {
     id,
     // A shortcut's file name is the name the user already sees on the desktop.
-    name: path.win32.parse(source).name,
+    name: fileName(path.win32.parse(source).name),
     target,
     args: shortcut?.args ?? '',
     cwd: shortcut?.cwd || path.win32.dirname(target),
@@ -108,7 +108,7 @@ export function newSteamEntry(id: string, source: string, text: string) {
   const icon = /^IconFile=(.+?)\s*$/im.exec(text)?.[1] ?? '';
   const entry: Omit<Entry, 'icon'> = {
     id,
-    name: path.win32.parse(source).name,
+    name: fileName(path.win32.parse(source).name),
     target: '',
     args: '',
     cwd: '',
@@ -131,7 +131,7 @@ export function newGameEntry(
 ): Omit<Entry, 'icon'> {
   return {
     id,
-    name: gameName(source),
+    name: fileName(gameName(source)),
     target: source,
     args: '',
     cwd: path.win32.dirname(source),
@@ -199,6 +199,11 @@ export function cleanName(name: unknown): string | null {
   const tidy = name.replace(/[\p{Cc}\s]+/gu, ' ').trim();
   // Array.from counts characters, so the cap never splits an emoji in half.
   return Array.from(tidy).slice(0, MAX_NAME).join('').trimEnd() || null;
+}
+
+/** A name taken from a file, held to the same limit as a typed one. */
+function fileName(name: string) {
+  return cleanName(name) ?? name;
 }
 
 /**

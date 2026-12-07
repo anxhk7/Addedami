@@ -698,6 +698,8 @@ button.add-orb:active {
   font-weight: 600;
   line-height: 1.25;
   text-align: center;
+  /* A name with no spaces breaks onto the second line, not off the tile. */
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

@@ -188,6 +188,15 @@ test('a typed name is tidied, capped, and never empty', () => {
   assert.equal(cleanName(42), null);
 });
 
+test('a long file name is capped like a typed one', () => {
+  const long = `C:\\Games\\${'A'.repeat(MAX_NAME + 69)}`;
+  assert.equal(newEntry('1', `${long}.exe`).name, 'A'.repeat(MAX_NAME));
+  assert.equal(
+    newGameEntry('2', `${long}.iso`, 'dolphin').name,
+    'A'.repeat(MAX_NAME),
+  );
+});
+
 test('a range covers both ends in library order, either direction', () => {
   const library = ['a', 'b', 'c', 'd'].map((id) => ({
     id,
