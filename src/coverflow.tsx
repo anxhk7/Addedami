@@ -234,6 +234,15 @@ export function CoverFlow(props: {
 
   useEffect(() => stopHover, []);
 
+  // Covers that failed offline load again when the network is back; the
+  // page stays mounted on other tabs, so nothing else would ask again.
+  const [online, setOnline] = useState(0);
+  useEffect(() => {
+    const retry = () => setOnline((count) => count + 1);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, []);
+
   // The strip is a filmstrip: dragging pulls the icons under the frame, and a
   // click without a drag jumps to the icon clicked.
   function onStripDown(event: PointerEvent<HTMLDivElement>) {
@@ -419,7 +428,7 @@ export function CoverFlow(props: {
               {(entry.steamAppId || entry.emulator || entry.cover) && (
                 <img
                   // A changed cover gets a new address, past the image cache.
-                  key={entry.cover}
+                  key={`${entry.cover ?? ''}/${online}`}
                   className="cover-image"
                   src={`cover://${entry.id}${entry.cover ? `?v=${entry.cover}` : ''}`}
                   alt=""
