@@ -4,6 +4,7 @@ import { cleanName, MAX_NAME, moveEntry, type Entry } from './library.ts';
 import {
   PAGE_ICONS,
   removePage,
+  withConsolePages,
   type Page,
   type PageIcon,
   type Pages,
@@ -83,21 +84,6 @@ export function PagesSettings(props: {
     });
   }
 
-  function addConsolePage(system: SystemId) {
-    onChange({
-      ...pages,
-      list: [
-        ...pages.list,
-        {
-          id: crypto.randomUUID(),
-          name: SYSTEMS[system].name,
-          icon: 'games',
-          system,
-        },
-      ],
-    });
-  }
-
   const consoles = [
     ...new Set(
       props.emulators
@@ -153,7 +139,11 @@ export function PagesSettings(props: {
             <ConsolePageButton
               consoles={consoles}
               anySetUp={props.emulators.some((emulator) => emulator.path)}
-              onPick={addConsolePage}
+              onPick={(system) =>
+                onChange(
+                  withConsolePages(pages, [system], () => crypto.randomUUID()),
+                )
+              }
             />
           </div>
           <div className="page-targets">

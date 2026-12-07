@@ -140,11 +140,11 @@ test('a picker offers every extension the emulator plays, once', () => {
 });
 
 test("a console page names the other consoles' games it left out", () => {
-  assert.deepEqual(otherConsoleNotes(['wii', 'ps2', 'wii'], 'gamecube'), [
-    '2 Wii games left out: this page is for GameCube games.',
-    '1 PlayStation 2 game left out: this page is for GameCube games.',
+  assert.deepEqual(otherConsoleNotes(['wii', 'ps2', 'wii'], 'not here'), [
+    '2 Wii games left out: not here.',
+    '1 PlayStation 2 game left out: not here.',
   ]);
-  assert.deepEqual(otherConsoleNotes([], 'gamecube'), []);
+  assert.deepEqual(otherConsoleNotes([], 'not here'), []);
 });
 
 test('game names drop the dump tags', () => {

@@ -14,7 +14,11 @@ import {
   type Entry,
   type LaunchProblem,
 } from './library.ts';
-import { type EmulatorInfo, type EmulatorKind } from './emulators.ts';
+import {
+  type EmulatorInfo,
+  type EmulatorKind,
+  type SystemId,
+} from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
 import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
 import {
@@ -27,11 +31,14 @@ import {
 import type { CoverChoice } from './actions.tsx';
 import {
   addedSummary,
+  consoleSummary,
   libraryIndex,
+  newGamesSummary,
   ownPage,
   pageKind,
   pageOf,
   parsePages,
+  withConsolePages,
   type Page,
 } from './pages.ts';
 import { logoOnly, PageIconView, PageMoveContext } from './pages-ui.tsx';
@@ -140,9 +147,33 @@ function App() {
     latest.current = { library, pages, emulators, activeId };
   });
 
+  // Remembered games folders are looked through once the library is on
+  // screen; only new games are worth a word.
+  async function rescanAtStart(list: Entry[]) {
+    const result = await api.rescanFolders();
+    if (result.added === 0) return;
+    const known = new Set(
+      [...list, ...latest.current.library].map((entry) => entry.id),
+    );
+    const summary = newGamesSummary(
+      result.library.filter((entry) => !known.has(entry.id)),
+    );
+    setLibrary(result.library);
+    if (!summary) return;
+    setNotice(
+      (current) =>
+        current ?? {
+          at: latest.current.activeId,
+          tone: 'info',
+          messages: [summary],
+        },
+    );
+  }
+
   useEffect(() => {
     api.list().then((list) => {
       setLibrary(list);
+      void rescanAtStart(list);
       if (getSetting(GET_STARTED_KEY)) return;
       if (list.length === 0) {
         setGetStarted('first');
@@ -179,16 +210,29 @@ function App() {
 
   /**
    * Shows what an add did, on the page it was added from, with any
-   * emulators it set up. Resolves to false if nothing happened (the picker
-   * was canceled).
+   * emulators it set up. `folderFor` is the console of a page folders were
+   * added on: its other consoles' games get their own pages. Resolves to
+   * false if nothing happened (the picker was canceled).
    */
   async function showAdded(
     result: AddResult,
     from: string,
     setUp: string[] = [],
+    folderFor?: SystemId,
   ) {
-    const { library: before, pages } = latest.current;
+    const { library: before, pages: current } = latest.current;
+    let pages = current;
     const known = new Set(before.map((entry) => entry.id));
+    if (folderFor && pages.split) {
+      pages = withConsolePages(
+        pages,
+        result.library
+          .filter((entry) => !known.has(entry.id))
+          .flatMap((entry) => entry.system ?? []),
+        () => crypto.randomUUID(),
+      );
+      if (pages !== current) setPages(pages);
+    }
     const page = pages.split
       ? pages.list.find((p) => `page-${p.id}` === from)
       : undefined;
@@ -226,12 +270,19 @@ function App() {
       landed.length === 1 && landed[0] === shownPage
         ? []
         : landed.map((id) => pages.list.find((p) => p.id === id)?.name ?? id);
-    const summary = addedSummary(
-      result.added,
-      result.skipped,
-      pageKind(pages, landed.length > 1 ? null : (landed[0] ?? shownPage)),
-      elsewhere,
-    );
+    const summary = folderFor
+      ? consoleSummary(
+          next.filter((entry) => !known.has(entry.id)),
+          result.skipped,
+          folderFor,
+          pages,
+        )
+      : addedSummary(
+          result.added,
+          result.skipped,
+          pageKind(pages, landed.length > 1 ? null : (landed[0] ?? shownPage)),
+          elsewhere,
+        );
     const messages = [
       ...(summary ? [summary] : []),
       ...(setUp.length > 0 ? [`${setUp.join(', ')} set up`] : []),
@@ -247,9 +298,13 @@ function App() {
     return true;
   }
 
-  async function add(pick: () => Promise<AddResult>, from: string) {
+  async function add(
+    pick: () => Promise<AddResult>,
+    from: string,
+    folderFor?: SystemId,
+  ) {
     setNotice(null);
-    return showAdded(await pick(), from);
+    return showAdded(await pick(), from, [], folderFor);
   }
 
   // Dropped files are added by the preload; this only shows the overlay and
@@ -492,6 +547,7 @@ function App() {
                 ? api.addGameFiles(kind, page?.system)
                 : api.addGamesFolder(kind, page?.system),
             id,
+            how === 'folder' ? page?.system : undefined,
           )
         }
       />

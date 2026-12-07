@@ -203,8 +203,13 @@ games show their emulator's icon.
   and path, and adds a games folder for it.
 - On a console page, Add is only about that console: choose its game files
   or games folders, and the first time, its emulator. Another console's
-  games picked by mistake (a Wii disc on the GameCube page) are left out,
-  and Addedami says how many.
+  files picked by mistake (a Wii disc on the GameCube page) are left out,
+  and Addedami says how many. A folder is taken whole: if it also holds
+  another console of the same emulator, those games go to that console's
+  page, made if there isn't one.
+- Games folders are remembered. Addedami looks through them each time it
+  starts and adds the games that are new, so a game you remove from the
+  library comes back while its file is still in one.
 - Drag programs, shortcuts or games onto the window to add them.
 - A shortcut's arguments and start folder carry over. A program added from
   its `.exe` takes the name Task Manager shows for it.
