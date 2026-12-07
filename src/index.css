@@ -2018,6 +2018,13 @@ button.add-orb:active {
   color: var(--on-accent-surface);
 }
 
+/* The ring sits inside, on the dark fill, so it takes the icon's color,
+   with a band of the fill left outside it against the light popover. */
+.icon-choice[aria-pressed='true']:focus-visible {
+  outline-color: var(--on-accent-surface);
+  outline-offset: -4px;
+}
+
 .icon-choices {
   position-anchor: --page-icon;
   position-area: bottom span-right;
