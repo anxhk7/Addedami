@@ -34,7 +34,10 @@ export const SYSTEMS = {
     name: 'Saturn',
     extensions: ['.cue', '.chd', '.iso', '.ccd', '.mds'],
   },
-  dreamcast: { name: 'Dreamcast', extensions: ['.gdi', '.cdi', '.chd'] },
+  dreamcast: {
+    name: 'Dreamcast',
+    extensions: ['.gdi', '.cdi', '.chd', '.cue'],
+  },
   xbox: { name: 'Xbox', extensions: ['.iso', '.xiso'] },
   xbox360: { name: 'Xbox 360', extensions: ['.iso', '.zar'] },
   nes: { name: 'NES', extensions: ['.nes', '.fds', '.unf', '.unif'] },

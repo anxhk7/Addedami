@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   bootSerial,
   cueDataFile,
+  cueProblem,
   discSystem,
   gdiDataFile,
   isoFile,
@@ -192,6 +193,34 @@ test('a cue sheet names its first track, never a path elsewhere', () => {
   assert.equal(cueDataFile('REM x\nfile game.bin binary\n'), 'game.bin');
   assert.equal(cueDataFile('FILE "..\\..\\Windows\\a.bin" BINARY'), 'a.bin');
   assert.equal(cueDataFile('TRACK 01 AUDIO'), null);
+});
+
+test('a cue dump needs every track it lists beside it', () => {
+  // A Dreamcast dump: the low-density tracks, then the high-density one.
+  const sheet = [
+    'REM SINGLE-DENSITY AREA',
+    'FILE "Sonic Adventure (USA) (Track 1).bin" BINARY',
+    '  TRACK 01 MODE1/2352',
+    'FILE "Sonic Adventure (USA) (Track 2).bin" BINARY',
+    '  TRACK 02 AUDIO',
+    'REM HIGH-DENSITY AREA',
+    'FILE "Sonic Adventure (USA) (Track 3).bin" BINARY',
+    '  TRACK 03 MODE1/2352',
+  ].join('\r\n');
+  const track = (n: number) => `sonic adventure (usa) (track ${n}).bin`;
+  assert.equal(cueProblem(sheet, new Set([1, 2, 3].map(track))), null);
+  assert.equal(
+    cueProblem(sheet, new Set([1, 2].map(track))),
+    `something's wrong with the dump: "Sonic Adventure (USA) (Track 3).bin" isn't beside its .cue. Keep every track file in the .cue's folder.`,
+  );
+  assert.match(
+    cueProblem(sheet, new Set([track(1)])) ?? '',
+    /\(Track 2\)\.bin", "Sonic Adventure \(USA\) \(Track 3\)\.bin" aren't/,
+  );
+  assert.equal(
+    cueProblem('TRACK 01 AUDIO', new Set()),
+    "something's wrong with the dump: its .cue lists no track files.",
+  );
 });
 
 test('reads a file from a folder on an ISO 9660 image', async () => {

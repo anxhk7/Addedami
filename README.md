@@ -88,7 +88,7 @@ emulator for a console, its games go to the first of them in the order below.
 | :---------------------------------------------------------------: | --------- | ----------------------------------------------------------------------------------- | ---------------------------------- |
 |  <img src="docs/readme/consoles/genesis.png" alt="" width="100">  | Genesis   | [ares](https://ares-emu.net/)                                                       | `.md` `.gen` `.smd`                |
 |  <img src="docs/readme/consoles/saturn.png" alt="" width="100">   | Saturn    | [Kronos](https://github.com/FCare/Kronos), [Ymir](https://github.com/ymir-emu/Ymir) | `.cue` `.chd` `.iso` `.ccd` `.mds` |
-| <img src="docs/readme/consoles/dreamcast.png" alt="" width="100"> | Dreamcast | [Flycast](https://github.com/flyinghead/flycast), [Redream](https://redream.io/)    | `.gdi` `.cdi` `.chd`               |
+| <img src="docs/readme/consoles/dreamcast.png" alt="" width="100"> | Dreamcast | [Flycast](https://github.com/flyinghead/flycast), [Redream](https://redream.io/)    | `.gdi` `.cdi` `.chd` `.cue`        |
 
 ### Xbox
 
@@ -109,6 +109,9 @@ emulator for a console, its games go to the first of them in the order below.
 A disc image that several consoles use, like an `.iso`, goes to the console
 the disc says it's for. A `.chd` can't be read that way, so add those as a
 games folder from the right emulator's row in Settings. CD-i isn't supported.
+A `.cue` is opened with the track files it lists, so keep them in its
+folder: if one is missing, Addedami says the dump has a problem instead of
+adding or starting it.
 
 ![Settings: accent colors and library pages on the left, the Dolphin, FCEUX and Snes9x emulators with their console logos on the right](docs/readme/settings.webp)
 
