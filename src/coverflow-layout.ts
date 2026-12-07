@@ -40,3 +40,19 @@ export function coverLayout(stageWidth: number, stageHeight: number) {
  */
 export const caseScale = (shape = 2 / 3) =>
   shape <= 2 / 3 ? shape * 1.5 : Math.sqrt(shape * 1.5);
+
+/** Wheel travel that moves one cover, for a touchpad's small deltas. */
+const WHEEL_STEP = 60;
+
+/**
+ * Covers to move for a wheel event, and the travel left over. A mouse
+ * notch (100px in Chromium) moves exactly one: counted as travel, it left
+ * 40px over and every other notch moved two.
+ */
+export function wheelSteps(carried: number, delta: number) {
+  if (Math.abs(delta) >= WHEEL_STEP)
+    return { steps: Math.sign(delta), left: 0 };
+  const travel = carried + delta;
+  const steps = Math.trunc(travel / WHEEL_STEP);
+  return { steps, left: travel - steps * WHEEL_STEP };
+}

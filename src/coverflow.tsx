@@ -16,14 +16,13 @@ import {
   GAP,
   MAX_STAGE,
   REFLECTION,
+  wheelSteps,
 } from './coverflow-layout.ts';
 import { CheckIcon, EntryIcon, PlayIcon } from './icons.tsx';
 import type { Launching } from './sections.tsx';
 
 /** Glide time constant in ms: quick, never floaty. */
 const GLIDE = 65;
-/** Wheel travel that moves one cover. */
-const WHEEL_STEP = 60;
 /** Width of one mini icon's slot in the strip under the cases, in px. */
 const SLOT = 34;
 /** How long a press on a mini icon lasts before it picks the game up. */
@@ -163,11 +162,12 @@ export function CoverFlow(props: {
   }
 
   function onWheel(event: WheelEvent) {
-    wheel.current += event.deltaX || event.deltaY;
-    const steps = Math.trunc(wheel.current / WHEEL_STEP);
-    if (steps === 0) return;
-    wheel.current -= steps * WHEEL_STEP;
-    move(steps);
+    const { steps, left } = wheelSteps(
+      wheel.current,
+      event.deltaX || event.deltaY,
+    );
+    wheel.current = left;
+    if (steps !== 0) move(steps);
   }
 
   // A finger or pen swiped across the cases pulls the row along, a case per
