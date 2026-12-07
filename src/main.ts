@@ -40,6 +40,7 @@ import {
   moveEntry,
   newEntry,
   newGameEntry,
+  newEpicEntry,
   newSteamEntry,
   PAGE_ID,
   parseLibrary,
@@ -66,10 +67,15 @@ import {
   riotThemeManifest,
 } from './riot.ts';
 import {
+  epicAppOf,
   epicBoxArt,
   epicCatalog,
   epicGameOf,
   epicInstall,
+  epicInstallOf,
+  epicItemOf,
+  epicLaunchUrl,
+  epicShortcutApp,
   type EpicInstall,
 } from './epic.ts';
 import { parseSettings, withSetting, type Settings } from './settings.ts';
@@ -387,7 +393,14 @@ async function iconColorOf(entry: Entry): Promise<string | undefined> {
 async function recordIconColors() {
   let changed = false;
   for (const [index, entry] of library.entries()) {
-    if (entry.emulator || entry.steamAppId || entry.iconColor) continue;
+    if (
+      entry.emulator ||
+      entry.steamAppId ||
+      entry.epicApp ||
+      entry.iconColor
+    ) {
+      continue;
+    }
     const iconColor = await iconColorOf(entry);
     if (iconColor) {
       library[index] = { ...entry, iconColor };
@@ -456,7 +469,7 @@ async function addFromPaths(
     const source = await realPath(given);
     try {
       if (source.toLowerCase().endsWith('.url')) {
-        const entry = await steamFromPath(source);
+        const entry = await storeGameFromPath(source);
         if (isInLibrary(library, entry)) skipped++;
         else library.push(entry);
         continue;
@@ -539,15 +552,21 @@ async function gameFromPath(
   };
 }
 
-async function steamFromPath(source: string): Promise<Entry> {
+/** A Steam or Epic game, from its .url shortcut. */
+async function storeGameFromPath(source: string): Promise<Entry> {
   // A real shortcut is a few hundred bytes; don't read a huge file renamed.
   const stat = await fs.stat(source);
   if (stat.size > 64 * 1024) throw new Error("it isn't a shortcut.");
-  const { entry, iconFile } = newSteamEntry(
-    randomUUID(),
-    source,
-    await fs.readFile(source, 'utf8'),
-  );
+  const text = await fs.readFile(source, 'utf8');
+  const epicApp = epicShortcutApp(text);
+  if (epicApp) {
+    const game = epicInstallOf(epicApp, await epicInstalls);
+    return {
+      ...newEpicEntry(randomUUID(), path.parse(source).name, epicApp),
+      icon: await epicIcon(game),
+    };
+  }
+  const { entry, iconFile } = newSteamEntry(randomUUID(), source, text);
   // Steam's .ico holds sizes up to 256px; a data URL that big bloats the file.
   const image = iconFile
     ? nativeImage.createFromPath(iconFile)
@@ -602,6 +621,15 @@ async function launch(id: unknown): Promise<LaunchProblem | null> {
       () => null,
       () => ({
         message: `Couldn't start ${entry.name}: Steam didn't open. Is it installed?`,
+      }),
+    );
+  }
+  if (entry.epicApp) {
+    // Checked against EPIC_APP when the library was read or the game added.
+    return shell.openExternal(epicLaunchUrl(entry.epicApp)).then(
+      () => null,
+      () => ({
+        message: `Couldn't start ${entry.name}: the Epic Games Launcher didn't open. Is it installed?`,
       }),
     );
   }
@@ -786,6 +814,7 @@ function knownFolders(): Record<string, string> {
 
 type Program = { source: string; target: string; args: string };
 type SteamGame = { steamAppId: string; name: string; icon: string };
+type EpicGame = { epicApp: string; name: string; icon: string };
 type EmulatorChoice = { emulator: EmulatorKind; exe: string };
 type FolderChoice = {
   emulator: EmulatorKind;
@@ -799,7 +828,7 @@ type FolderChoice = {
  */
 const found = new Map<
   string,
-  Program | SteamGame | EmulatorChoice | FolderChoice
+  Program | SteamGame | EpicGame | EmulatorChoice | FolderChoice
 >();
 /** Scans started, so one that a newer scan overtook can take its IDs back. */
 let scans = 0;
@@ -988,6 +1017,36 @@ async function findOnPC(): Promise<{
     })
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(({ steamAppId: _shown, ...choice }) => choice);
+  // Read again, so a game installed since Addedami started is offered.
+  epicInstalls = readEpicInstalls();
+  const epicChoices = await Promise.all(
+    (await epicInstalls)
+      .filter(
+        (install) =>
+          !isInLibrary(library, {
+            target: '',
+            args: '',
+            epicApp: epicAppOf(install),
+          }),
+      )
+      .map(async (install) => {
+        const id = randomUUID();
+        const game = {
+          epicApp: epicAppOf(install),
+          name: cleanName(install.name) ?? install.app,
+          icon: await epicIcon(install),
+        };
+        found.set(id, game);
+        return {
+          id,
+          kind: 'epic' as const,
+          name: game.name,
+          icon: game.icon,
+          used: false,
+        };
+      }),
+  );
+  epicChoices.sort((a, b) => a.name.localeCompare(b.name));
   // Installed ones never started from Explorer and without a shortcut, from
   // Windows' list of installed programs: the .exe their icon comes from.
   for (const key of UNINSTALL_KEYS) {
@@ -1024,7 +1083,10 @@ async function findOnPC(): Promise<{
       folders,
     });
   }
-  return { programs: [...programChoices, ...gameChoices], emulators };
+  return {
+    programs: [...programChoices, ...gameChoices, ...epicChoices],
+    emulators,
+  };
 }
 
 /**
@@ -1050,9 +1112,9 @@ async function pickFoundFolder(
 
 /**
  * Adds what scans found, by ID. Programs marked as games go on the page
- * games go to; the rest land where any program does. Steam games are added
- * as if from their shortcut, launching through Steam. Emulators are set up
- * first, then their folders' games added.
+ * games go to; the rest land where any program does. Steam and Epic games
+ * are added as if from their shortcut, launching through their launcher.
+ * Emulators are set up first, then their folders' games added.
  */
 async function addFound(choices: unknown): Promise<AddResult> {
   if (
@@ -1066,7 +1128,7 @@ async function addFound(choices: unknown): Promise<AddResult> {
   }
   const apps: string[] = [];
   const games: string[] = [];
-  const steamGames: SteamGame[] = [];
+  const storeGames: (SteamGame | EpicGame)[] = [];
   const setUps: EmulatorChoice[] = [];
   const gameFolders: FolderChoice[] = [];
   const seen = new Set<string>();
@@ -1074,7 +1136,7 @@ async function addFound(choices: unknown): Promise<AddResult> {
     const item = found.get(id);
     if (!item || seen.has(id)) continue;
     seen.add(id);
-    if ('steamAppId' in item) steamGames.push(item);
+    if ('steamAppId' in item || 'epicApp' in item) storeGames.push(item);
     else if ('exe' in item) setUps.push(item);
     else if ('folder' in item) gameFolders.push(item);
     else (game ? games : apps).push(item.source);
@@ -1094,7 +1156,7 @@ async function addFound(choices: unknown): Promise<AddResult> {
     );
   }
   let added = 0;
-  for (const game of steamGames) {
+  for (const game of storeGames) {
     if (isInLibrary(library, { target: '', args: '', ...game })) continue;
     library.push({ id: randomUUID(), target: '', args: '', cwd: '', ...game });
     added++;
@@ -1113,7 +1175,7 @@ async function addFound(choices: unknown): Promise<AddResult> {
     library,
     added: added + results.reduce((sum, result) => sum + result.added, 0),
     skipped:
-      steamGames.length -
+      storeGames.length -
       added +
       results.reduce((sum, result) => sum + result.skipped, 0),
     errors: results.flatMap((result) => result.errors),
@@ -1134,7 +1196,7 @@ async function serveCover(request: Request): Promise<Response> {
         ? await saveIconPng(entry).catch(() => null)
         : entry?.emulator
           ? await gameIconPng(entry).catch(() => null)
-          : entry && !entry.steamAppId
+          : entry && !entry.steamAppId && !entry.epicApp
             ? await largeIcon(entry.target)
             : null;
     return png
@@ -1575,7 +1637,7 @@ async function coverFrom(id: unknown, system: unknown): Promise<Entry[]> {
  * page, so an app is never matched to a game by its name.
  */
 async function portChoices(entry: Entry): Promise<PortChoice[]> {
-  if (entry.emulator || entry.steamAppId) return [];
+  if (entry.emulator || entry.steamAppId || entry.epicApp) return [];
   const lookup = portLookup(entry);
   const pages = parsePages(settings?.['addedami.pages'] ?? null);
   const onGamesPage =
@@ -1665,6 +1727,7 @@ async function coverFile(entry: Entry): Promise<string | null> {
     const steam = await steamPath;
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
+  if (entry.epicApp) return epicCover(entry);
   if (!entry.emulator) {
     return (
       (await riotCover(entry)) ??
@@ -1869,7 +1932,7 @@ const EPIC_DATA = path.join(
 );
 
 /** The games the Epic Games Launcher installed, from its manifests. */
-const epicInstalls = (async () => {
+async function readEpicInstalls() {
   const root = path.join(EPIC_DATA, 'Manifests');
   const names = await fs.readdir(root).catch(() => []);
   const installs = await Promise.all(
@@ -1883,16 +1946,32 @@ const epicInstalls = (async () => {
       ),
   );
   return installs.filter((install): install is EpicInstall => !!install);
-})();
+}
+
+/** Read once, and again when Get started looks for games. */
+let epicInstalls = readEpicInstalls();
+
+/** An installed Epic game's icon, from its .exe; '' if there's none. */
+async function epicIcon(game: EpicInstall | null): Promise<string> {
+  const icon = game?.exe
+    ? await app
+        .getFileIcon(path.join(game.folder, game.exe), { size: 'large' })
+        .catch(() => null)
+    : null;
+  return icon && !icon.isEmpty() ? icon.toDataURL() : '';
+}
 
 /** The launcher's catalog, with each game's store art. Read once. */
 const epicItems = fs
   .readFile(path.join(EPIC_DATA, 'Catalog', 'catcache.bin'), 'utf8')
   .then(epicCatalog, () => []);
 
-/** An Epic game's tall store art, for a program in a game it installed. */
+/** An Epic game's tall store art, for it or a program in its folder. */
 async function epicCover(entry: Entry): Promise<string | null> {
-  const game = epicGameOf(entry.target, await epicInstalls);
+  const installs = await epicInstalls;
+  const game = entry.epicApp
+    ? epicItemOf(entry.epicApp, installs)
+    : epicGameOf(entry.target, installs);
   const url = game && epicBoxArt(await epicItems, game);
   return url && downloadedEpicCover(url);
 }
@@ -2120,17 +2199,23 @@ function registerIpc() {
   );
   // Steam games come as the .url shortcuts Steam puts on the desktop.
   ipcMain.handle('library:add-programs', (event, source: unknown) => {
-    if (source !== 'programs' && source !== 'pc-game' && source !== 'steam') {
+    if (
+      source !== 'programs' &&
+      source !== 'pc-game' &&
+      source !== 'steam' &&
+      source !== 'epic'
+    ) {
       return nothingAdded();
     }
+    const store = source === 'steam' ? 'Steam' : 'Epic';
     return pickAndAdd(
       event,
-      source === 'steam'
+      source === 'steam' || source === 'epic'
         ? {
-            title: 'Add a Steam game',
+            title: `Add ${source === 'steam' ? 'a' : 'an'} ${store} game`,
             defaultPath: app.getPath('desktop'),
             properties: ['openFile', 'multiSelections'],
-            filters: [{ name: 'Steam game shortcuts', extensions: ['url'] }],
+            filters: [{ name: `${store} game shortcuts`, extensions: ['url'] }],
           }
         : {
             title: source === 'pc-game' ? 'Add a PC game' : 'Add a program',
@@ -2211,7 +2296,7 @@ function registerIpc() {
   // if the picker was canceled.
   ipcMain.handle('library:locate', async (event, id: unknown) => {
     const entry = library.find((item) => item.id === id);
-    if (!entry || entry.steamAppId) return null;
+    if (!entry || entry.steamAppId || entry.epicApp) return null;
     const kind = entry.emulator;
     const result = await openDialog(event, {
       title: kind
@@ -2334,6 +2419,16 @@ function registerIpc() {
         }
         // A checked folder, so opening it shows it in File Explorer.
         const error = await shell.openPath(folder);
+        return error ? { message: error } : null;
+      }
+      if (entry.epicApp) {
+        const game = epicInstallOf(entry.epicApp, await readEpicInstalls());
+        if (!game || !(await exists(game.folder))) {
+          return {
+            message: `Couldn't find where Epic installed ${entry.name}. It may not be installed.`,
+          };
+        }
+        const error = await shell.openPath(game.folder);
         return error ? { message: error } : null;
       }
       if (!(await isFile(entry.target))) {

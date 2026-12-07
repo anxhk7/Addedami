@@ -43,8 +43,8 @@ export function GetStarted(props: {
         onDone(null);
       }
       setFound(list);
-      // The most used programs, every Steam game, and every emulator with
-      // its folders: likely all wanted.
+      // The most used programs, every Steam and Epic game, and every
+      // emulator with its folders: likely all wanted.
       setTicked(
         new Set([
           ...programs
@@ -52,7 +52,7 @@ export function GetStarted(props: {
             .slice(0, FIRST)
             .map((item) => item.id),
           ...programs
-            .filter((item) => item.kind === 'steam')
+            .filter((item) => item.kind !== 'program')
             .map((item) => item.id),
           ...emulators.flatMap((emulator) => [
             ...(emulator.id ? [emulator.id] : []),
@@ -124,14 +124,15 @@ export function GetStarted(props: {
   const kinds = new Set(chosen.map((item) => item.kind));
   const one = chosen.length === 1;
   const noun =
-    kinds.size > 1 || kinds.has('emulator') || kinds.has('folder')
+    kinds.size > 0 &&
+    [...kinds].every((kind) => kind === 'steam' || kind === 'epic')
       ? one
-        ? 'item'
-        : 'items'
-      : kinds.has('steam')
+        ? 'game'
+        : 'games'
+      : kinds.size > 1 || kinds.has('emulator') || kinds.has('folder')
         ? one
-          ? 'game'
-          : 'games'
+          ? 'item'
+          : 'items'
         : one
           ? 'program'
           : 'programs';
@@ -180,6 +181,7 @@ export function GetStarted(props: {
 
   const programs = found.programs.filter((item) => item.kind === 'program');
   const steam = found.programs.filter((item) => item.kind === 'steam');
+  const epic = found.programs.filter((item) => item.kind === 'epic');
   const top = programs.filter((item) => item.used).slice(0, FIRST);
   const rest = programs.filter((item) => !top.includes(item));
 
@@ -260,6 +262,12 @@ export function GetStarted(props: {
         <section className="found">
           <h2>Steam games</h2>
           {list(steam)}
+        </section>
+      )}
+      {epic.length > 0 && (
+        <section className="found">
+          <h2>Epic games</h2>
+          {list(epic)}
         </section>
       )}
       {found.emulators.length > 0 && (

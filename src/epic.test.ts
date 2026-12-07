@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  epicAppOf,
   epicBoxArt,
   epicCatalog,
   epicGameOf,
   epicInstall,
+  epicInstallOf,
+  epicItemOf,
+  epicLaunchUrl,
+  epicShortcutApp,
   isEpicContent,
 } from './epic.ts';
 
@@ -14,12 +19,18 @@ const FORTNITE = {
   InstallLocation: 'D:/Epic Games/Fortnite',
   CatalogNamespace: 'fn',
   CatalogItemId: '4fe75bbc5a674f4f9b356b5c90567da5',
+  DisplayName: 'Fortnite',
+  LaunchExecutable: 'FortniteGame/Binaries/Win64/FortniteLauncher.exe',
 };
 const GAME = {
   folder: 'D:\\Epic Games\\Fortnite',
   namespace: 'fn',
   id: '4fe75bbc5a674f4f9b356b5c90567da5',
+  app: 'Fortnite',
+  name: 'Fortnite',
+  exe: 'FortniteGame\\Binaries\\Win64\\FortniteLauncher.exe',
 };
+const APP = 'fn:4fe75bbc5a674f4f9b356b5c90567da5:Fortnite';
 
 test("a manifest gives its game's folder and catalog item", () => {
   assert.deepEqual(epicInstall(FORTNITE), GAME);
@@ -34,6 +45,14 @@ test("a manifest gives its game's folder and catalog item", () => {
   );
   assert.equal(epicInstall({ ...FORTNITE, InstallLocation: 'Fortnite' }), null);
   assert.equal(epicInstall({ ...FORTNITE, CatalogItemId: '../x' }), null);
+  assert.equal(epicInstall({ ...FORTNITE, AppName: 'a b' }), null);
+  assert.deepEqual(epicInstall({ ...FORTNITE, LaunchExecutable: '' }), {
+    ...GAME,
+    exe: '',
+  });
+  for (const exe of ['../../Windows/x.exe', 'C:\\x.exe', 'a/../../x.exe']) {
+    assert.equal(epicInstall({ ...FORTNITE, LaunchExecutable: exe }), null);
+  }
   assert.equal(epicInstall(null), null);
 });
 
@@ -80,4 +99,44 @@ test("only Epic's CDN over HTTPS is Epic content", () => {
   assert.equal(isEpicContent('http://cdn1.epicgames.com/item/fn/x'), false);
   assert.equal(isEpicContent('https://cdn1.epicgames.com.evil.net/x'), false);
   assert.equal(isEpicContent('nonsense'), false);
+});
+
+test("an Epic shortcut names its game, as the launcher's link does", () => {
+  const url = (link: string) =>
+    `[InternetShortcut]\r\nURL=${link}\r\nIconIndex=0\r\n`;
+  assert.equal(
+    epicShortcutApp(
+      url(
+        'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true',
+      ),
+    ),
+    APP,
+  );
+  assert.equal(
+    epicShortcutApp(
+      url('com.epicgames.launcher://apps/Fortnite?action=launch&silent=true'),
+    ),
+    'Fortnite',
+  );
+  for (const link of [
+    'com.epicgames.launcher://apps/Fort%20nite?action=launch',
+    'com.epicgames.launcher://apps/a%3Ab?action=launch',
+    'com.epicgames.launcher://store/p/fortnite',
+    'steam://rungameid/220',
+  ]) {
+    assert.equal(epicShortcutApp(url(link)), null, link);
+  }
+});
+
+test('an Epic game launches and finds its art and folder by its app', () => {
+  assert.equal(epicAppOf(GAME), APP);
+  assert.equal(
+    epicLaunchUrl(APP),
+    'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true',
+  );
+  assert.deepEqual(epicItemOf(APP, []), { namespace: 'fn', id: GAME.id });
+  assert.equal(epicItemOf('Fortnite', [GAME]), GAME);
+  assert.equal(epicItemOf('Fortnite', []), null);
+  assert.equal(epicInstallOf(APP, [GAME]), GAME);
+  assert.equal(epicInstallOf('fn:x:Other', [GAME]), null);
 });

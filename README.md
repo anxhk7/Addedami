@@ -132,7 +132,7 @@ Each cover is downloaded once and kept.
 | Xbox 360                                                              | the box art Microsoft's marketplace shows                                                                                                                                                     |
 | Steam games                                                           | the art Steam keeps on your PC, including art you set with Set Custom Artwork                                                                                                                 |
 | Riot games (VALORANT, League of Legends and others)                   | the card the Riot Client shows in its game library, fetched again each month as Riot changes it with the seasons                                                                              |
-| Epic games                                                            | the store art listed in the Epic Games Launcher's catalog, for a program in a game's install folder                                                                                           |
+| Epic games                                                            | the store art listed in the Epic Games Launcher's catalog                                                                                                                                     |
 | PC ports of console games (recompilations, decompilations, fan ports) | the original game's box from the sources above, from the console with the sharpest art                                                                                                        |
 
 Wii U games are found when kept as folders or as WUD or WUX disc images.
@@ -160,8 +160,8 @@ games show their emulator's icon.
 ### Pages
 
 - The library starts with two pages, shown as tabs at the top left: Games
-  (emulator, Steam and PC games) and Apps (everything else). Settings is the
-  gear at the top right.
+  (emulator, Steam, Epic and PC games) and Apps (everything else). Settings
+  is the gear at the top right.
 - In Settings, add, rename, reorder and remove pages and give each an icon,
   choose where games and programs go, or turn pages off for one library.
 - **Add console page** makes a page for one console, such as GameCube or Wii.
@@ -183,18 +183,18 @@ games show their emulator's icon.
 
 - **Get started** opens on the first start. It offers the programs you use
   most, ranked from Windows' own count of how long each was in use, then the
-  rest of your Start menu and desktop shortcuts, your installed Steam games,
-  and the emulators on your PC, even ones you only unzipped and ran. For
-  Dolphin, DuckStation, PCSX2 and Cemu it also brings the games folders
+  rest of your Start menu and desktop shortcuts, your installed Steam and Epic
+  games, and the emulators on your PC, even ones you only unzipped and ran.
+  For Dolphin, DuckStation, PCSX2 and Cemu it also brings the games folders
   you've already given them; any emulator's row can take another folder. The
-  top 12 programs, every Steam game and every emulator come ticked; with
-  pages on, each program can go to Apps or Games. Settings → **Find programs
-  and emulators** opens it again, offering only what isn't in your library.
-  It all happens on your PC: nothing is sent anywhere.
+  top 12 programs, every Steam and Epic game and every emulator come ticked;
+  with pages on, each program can go to Apps or Games. Settings → **Find
+  programs and emulators** opens it again, offering only what isn't in your
+  library. It all happens on your PC: nothing is sent anywhere.
 - **Add** sits in each page's toolbar. On Games, choose an emulated game, a
-  Steam game (its desktop shortcut) or a PC game (its `.exe` or shortcut). On
-  Apps, pick programs and shortcuts, starting on your Desktop. Other pages
-  offer all of these.
+  Steam or Epic game (its desktop shortcut) or a PC game (its `.exe` or
+  shortcut). On Apps, pick programs and shortcuts, starting on your Desktop.
+  Other pages offer all of these.
 - **Emulated game** takes a game file or a whole games folder for an emulator
   you've set up, with a choice when there are several. The first time, it
   asks for the console and where its emulator is installed. Settings lists
@@ -210,14 +210,15 @@ games show their emulator's icon.
 
 - Click a tile. In cover flow, press Enter, click Play or click the center
   case. A double-click or a held Enter starts it once.
+- Steam and Epic games start through their launcher.
 - Emulator games start straight into the game, and Dolphin closes when the
   game stops.
 - If a program, game file or emulator has moved, the error offers to locate
   it, then starts it again.
-- Each ⋯ menu renames the entry, shows it in File Explorer (for a Steam game,
-  the folder Steam installed it in), changes its cover, moves it to another
-  page, or removes it from the library after asking. The program itself
-  stays installed.
+- Each ⋯ menu renames the entry, shows it in File Explorer (for a Steam or
+  Epic game, the folder its launcher installed it in), changes its cover,
+  moves it to another page, or removes it from the library after asking. The
+  program itself stays installed.
 
 ### Arranging and selecting
 
@@ -225,10 +226,10 @@ games show their emulator's icon.
   it a row).
 - In cover flow, hold a small icon under the cases until it lifts, then drag
   it. Hold it at either end of the strip to scroll further.
-- Sort a page A to Z, or by source: Steam games, then other programs, then
-  emulated games console by console (not on console pages or the Steam
-  page). Each page keeps its own sort. Pick Your order to arrange it by hand
-  again.
+- Sort a page A to Z, or by source: Steam games, Epic games, then other
+  programs, then emulated games console by console (not on console pages or
+  the Steam page). Each page keeps its own sort. Pick Your order to arrange
+  it by hand again.
 - Click Select, or Ctrl+click and Shift+click tiles, then move or remove them
   all at once. Ctrl+A selects all; Esc stops selecting.
 

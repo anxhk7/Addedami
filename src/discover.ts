@@ -65,7 +65,7 @@ export type Use = {
 /** Something Get started offers, as the page sees it: no path. */
 export type FoundProgram = {
   id: string;
-  kind: 'program' | 'steam';
+  kind: 'program' | 'steam' | 'epic';
   name: string;
   /** A data: URL, or '' for none. */
   icon: string;
