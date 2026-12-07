@@ -73,6 +73,16 @@ export function PagesSettings(props: {
     setAdded(id);
   }
 
+  function addSteamPage() {
+    onChange({
+      ...pages,
+      list: [
+        ...pages.list,
+        { id: crypto.randomUUID(), name: 'Steam', icon: 'games', steam: true },
+      ],
+    });
+  }
+
   function addConsolePage(system: SystemId) {
     onChange({
       ...pages,
@@ -134,6 +144,12 @@ export function PagesSettings(props: {
               <PlusIcon />
               Add page
             </button>
+            {!pages.list.some((page) => page.steam) && (
+              <button className="button plain add-page" onClick={addSteamPage}>
+                <PlusIcon />
+                Add Steam page
+              </button>
+            )}
             <ConsolePageButton
               consoles={consoles}
               anySetUp={props.emulators.some((emulator) => emulator.path)}
@@ -160,8 +176,9 @@ export function PagesSettings(props: {
             ))}
           </div>
           <p className="hint">
-            Console games go to their console page when one exists. To move
-            items, use More actions or Select in grid view.
+            Console games go to their console page, and Steam games to the Steam
+            page, when there is one. To move items, use More actions or Select
+            in grid view.
           </p>
         </>
       )}

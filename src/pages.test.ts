@@ -63,6 +63,26 @@ test("a console's games go to its page unless put elsewhere by hand", () => {
   assert.deepEqual(parsePages(JSON.stringify(bad)), DEFAULT_PAGES);
 });
 
+test('Steam games go to the Steam page unless put elsewhere by hand', () => {
+  const pages: Pages = {
+    ...three,
+    list: [
+      ...three.list,
+      { id: 's', name: 'Steam', icon: 'games', steam: true },
+    ],
+  };
+  const portal = entry('p', { steamAppId: '400' });
+  assert.equal(pageOf(portal, pages), 's');
+  assert.equal(pageOf({ ...portal, page: 'work' }, pages), 'work');
+  assert.equal(pageOf(entry('x', { emulator: 'dolphin' }), pages), 'games');
+  assert.equal(pageOf(entry('y'), pages), 'apps');
+  assert.equal(pageKind(pages, 's'), 'games');
+  assert.equal(pageOf(portal, removePage(pages, 's')), 'games');
+  assert.equal(parsePages(JSON.stringify(pages)).list.at(-1)?.steam, true);
+  const bad = { ...pages, list: [{ ...pages.list[3], steam: 'yes' }] };
+  assert.deepEqual(parsePages(JSON.stringify(bad)), DEFAULT_PAGES);
+});
+
 test('removing a page sends what went to it to the first page left', () => {
   const pages = removePage(three, 'games');
   assert.deepEqual(
