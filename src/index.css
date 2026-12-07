@@ -1387,14 +1387,16 @@ button.add-orb:active {
   cursor: grabbing;
 }
 
-/* The frame stays put; the current icon is whichever slides under it. */
+/* The frame stays put; the current icon is whichever slides under it. Ink,
+   not the accent surface: a pale accent's surface is pale too, and vanished
+   against the icons. */
 .strip::after {
   position: absolute;
   top: 3px;
   left: calc(50% - var(--slot) / 2);
   width: var(--slot);
   height: var(--slot);
-  border: 2px solid var(--accent-surface);
+  border: 2px solid var(--ink);
   border-radius: 10px;
   box-shadow: 0 0 0 1px var(--glass-edge);
   content: '';
