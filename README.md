@@ -198,8 +198,8 @@ games show their emulator's icon.
 
 ### Cover flow
 
-- Rest the mouse on a case to bring it to the center, or use the arrow keys,
-  the mouse wheel or a click. On a touch screen, swipe the cases or tap one.
+- Click a case to bring it to the center, or use the mouse wheel, the arrow
+  keys or a controller. On a touch screen, swipe the cases or tap one.
 - The strip of small icons under the cases shows the whole page: click one to
   jump to it, or drag the strip to scrub. A wider window shows more cases.
 - A program's case shows its icon at full size (most programs carry a 256px

@@ -1534,7 +1534,7 @@ button.add-orb:active {
   text-align: center;
 }
 
-/* Hover flow would change the program being renamed. */
+/* A wheel or swipe would change the program being renamed. */
 .coverflow.renaming .stage {
   pointer-events: none;
 }
