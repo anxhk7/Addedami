@@ -15,7 +15,7 @@ import {
   type OpenDialogOptions,
 } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -65,6 +65,13 @@ import {
   riotProductOf,
   riotThemeManifest,
 } from './riot.ts';
+import {
+  epicBoxArt,
+  epicCatalog,
+  epicGameOf,
+  epicInstall,
+  type EpicInstall,
+} from './epic.ts';
 import { parseSettings, withSetting, type Settings } from './settings.ts';
 import type { UpdateState } from './preload.ts';
 import {
@@ -1659,7 +1666,11 @@ async function coverFile(entry: Entry): Promise<string | null> {
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
   if (!entry.emulator) {
-    return (await riotCover(entry)) ?? (await portCover(entry));
+    return (
+      (await riotCover(entry)) ??
+      (await epicCover(entry)) ??
+      (await portCover(entry))
+    );
   }
   const game = await coverGame(entry);
   const cover = game && (await downloadedCover(game));
@@ -1849,6 +1860,59 @@ async function fetchJson(url: string): Promise<unknown> {
   }
   return JSON.parse(text);
 }
+
+const EPIC_DATA = path.join(
+  process.env.ProgramData ?? 'C:\\ProgramData',
+  'Epic',
+  'EpicGamesLauncher',
+  'Data',
+);
+
+/** The games the Epic Games Launcher installed, from its manifests. */
+const epicInstalls = (async () => {
+  const root = path.join(EPIC_DATA, 'Manifests');
+  const names = await fs.readdir(root).catch(() => []);
+  const installs = await Promise.all(
+    names
+      .filter((name) => name.toLowerCase().endsWith('.item'))
+      .map((name) =>
+        fs
+          .readFile(path.join(root, name), 'utf8')
+          .then((text) => epicInstall(JSON.parse(text)))
+          .catch(() => null),
+      ),
+  );
+  return installs.filter((install): install is EpicInstall => !!install);
+})();
+
+/** The launcher's catalog, with each game's store art. Read once. */
+const epicItems = fs
+  .readFile(path.join(EPIC_DATA, 'Catalog', 'catcache.bin'), 'utf8')
+  .then(epicCatalog, () => []);
+
+/** An Epic game's tall store art, for a program in a game it installed. */
+async function epicCover(entry: Entry): Promise<string | null> {
+  const game = epicGameOf(entry.target, await epicInstalls);
+  const url = game && epicBoxArt(await epicItems, game);
+  return url && downloadedEpicCover(url);
+}
+
+/**
+ * Downloads Epic art once, named by its address: Epic gives new art (a new
+ * Fortnite season) a new one, so it's fetched again.
+ */
+async function downloadEpicCover(url: string): Promise<string | null> {
+  const name = createHash('sha256').update(url).digest('hex').slice(0, 32);
+  const file = path.join(app.getPath('userData'), 'covers', `epic-${name}.jpg`);
+  if (await exists(file)) return file;
+  const image = await fetchImage(url);
+  if (!image) return null;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, image.toJPEG(90));
+  return file;
+}
+
+const downloadedEpicCover = coverLookup(downloadEpicCover);
 
 /**
  * Downloads a game's cover once and keeps it in the covers folder. A Wii or

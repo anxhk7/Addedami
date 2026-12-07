@@ -31,7 +31,8 @@ click away.
   emulator is, add a games folder, and every game in it is ready to play.
 - **Box art finds itself.** Addedami reads each game's ID from its file and
   downloads the cover once. Steam games use the art Steam already keeps on
-  your PC, and Riot games the art the Riot Client shows.
+  your PC, Riot games the art the Riot Client shows, and Epic games the store
+  art the Epic Games Launcher lists.
 - **Cover flow or grid.** Browse cases on an arch with the mouse, keyboard or
   touch, or switch to a grid of tiles.
 - **Your colors.** Pick an accent color and the whole window re-tints to
@@ -131,6 +132,7 @@ Each cover is downloaded once and kept.
 | Xbox 360                                                              | the box art Microsoft's marketplace shows                                                                                                                                                     |
 | Steam games                                                           | the art Steam keeps on your PC, including art you set with Set Custom Artwork                                                                                                                 |
 | Riot games (VALORANT, League of Legends and others)                   | the card the Riot Client shows in its game library, fetched again each month as Riot changes it with the seasons                                                                              |
+| Epic games                                                            | the store art listed in the Epic Games Launcher's catalog, for a program in a game's install folder                                                                                           |
 | PC ports of console games (recompilations, decompilations, fan ports) | the original game's box from the sources above, from the console with the sharpest art                                                                                                        |
 
 Wii U games are found when kept as folders or as WUD or WUX disc images.
