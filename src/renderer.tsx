@@ -24,6 +24,7 @@ import {
   type Launching,
   type Notice,
 } from './sections.tsx';
+import type { CoverChoice } from './actions.tsx';
 import {
   addedSummary,
   libraryIndex,
@@ -369,12 +370,14 @@ function App() {
     setLibrary(await api.rename(entry.id, name));
   }
 
-  async function cover(entry: Entry, how: 'choose' | 'reset') {
+  async function cover(entry: Entry, how: CoverChoice) {
     const at = activeId;
     const result =
       how === 'choose'
         ? await api.chooseCover(entry.id)
-        : await api.resetCover(entry.id);
+        : how === 'reset'
+          ? await api.resetCover(entry.id)
+          : await api.coverFrom(entry.id, how);
     if (result === null) return;
     if (typeof result === 'string') {
       setNotice({ at, tone: 'error', messages: [result] });
@@ -386,7 +389,7 @@ function App() {
       ? `addedami.view.${at.slice(5)}`
       : VIEW_KEY;
     setNotice(
-      how === 'choose' && getSetting(viewKey) !== 'coverflow'
+      how !== 'reset' && getSetting(viewKey) !== 'coverflow'
         ? {
             at,
             tone: 'info',

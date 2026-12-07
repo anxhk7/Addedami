@@ -2330,6 +2330,11 @@ button.add-orb:active {
   text-align: left;
 }
 
+/* The console whose cover a port shows now. */
+.page-choice[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--accent-surface);
+}
+
 .page-choice:hover,
 .page-choice:focus-visible {
   background: oklch(from var(--accent) 0.94 min(c, 0.04) h);

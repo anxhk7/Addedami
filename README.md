@@ -123,20 +123,29 @@ starting the game.
 
 Each cover is downloaded once and kept.
 
-| Consoles                                            | Covers from                                                                                                                                                                                   |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GameCube, Wii, Wii U, DS, 3DS, PlayStation 3        | [GameTDB](https://www.gametdb.com/), or libretro's for Wii U games GameTDB lacks                                                                                                              |
-| PlayStation, PlayStation 2                          | the cover sets DuckStation and PCSX2 use ([PS1](https://github.com/xlenore/psx-covers), [PS2](https://github.com/xlenore/ps2-covers)), or libretro's when those lack one                      |
-| Everything else except Xbox 360                     | [libretro's thumbnails](https://github.com/libretro-thumbnails), found through [libretro's game database](https://github.com/libretro/libretro-database) (cartridges by their ROM's checksum) |
-| Xbox 360                                            | the box art Microsoft's marketplace shows                                                                                                                                                     |
-| Steam games                                         | the art Steam keeps on your PC, including art you set with Set Custom Artwork                                                                                                                 |
-| Riot games (VALORANT, League of Legends and others) | the card the Riot Client shows in its game library, fetched again each month as Riot changes it with the seasons                                                                              |
+| Consoles                                                              | Covers from                                                                                                                                                                                   |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GameCube, Wii, Wii U, DS, 3DS, PlayStation 3                          | [GameTDB](https://www.gametdb.com/), or libretro's for Wii U games GameTDB lacks                                                                                                              |
+| PlayStation, PlayStation 2                                            | the cover sets DuckStation and PCSX2 use ([PS1](https://github.com/xlenore/psx-covers), [PS2](https://github.com/xlenore/ps2-covers)), or libretro's when those lack one                      |
+| Everything else except Xbox 360                                       | [libretro's thumbnails](https://github.com/libretro-thumbnails), found through [libretro's game database](https://github.com/libretro/libretro-database) (cartridges by their ROM's checksum) |
+| Xbox 360                                                              | the box art Microsoft's marketplace shows                                                                                                                                                     |
+| Steam games                                                           | the art Steam keeps on your PC, including art you set with Set Custom Artwork                                                                                                                 |
+| Riot games (VALORANT, League of Legends and others)                   | the card the Riot Client shows in its game library, fetched again each month as Riot changes it with the seasons                                                                              |
+| PC ports of console games (recompilations, decompilations, fan ports) | the original game's box from the sources above, from the console with the sharpest art                                                                                                        |
 
 Wii U games are found when kept as folders or as WUD or WUX disc images.
 When a game's ID can't be read (a CHD or other compressed image, a Dreamcast
 `.cdi`) or finds nothing, its file name is looked up instead, so name files
 after their game: `Crash Bandicoot (USA).chd` or just `Crash Bandicoot.chd`.
 A case takes the shape of its art, so a Riot card makes a wide one.
+
+A program on a games page that's named after a console game gets that
+game's box, from any console Addedami supports. Ports whose names don't say
+the game are known by their program or name: Unleashed Recompiled, Marathon
+Recompiled, Shadow Recompiled, Sonic 3 A.I.R., Sonic P-06, Ship of
+Harkinian, 2 Ship 2 Harkinian, Zelda 64: Recompiled and sm64coopdx. A game
+released on several consoles shows the sharpest box; **Change cover** in
+its ⋯ menu shows the box from another.
 
 Small icons come from the games themselves. A GameCube or Wii game you've
 saved in Dolphin shows its save icon, and so does a PlayStation game saved on

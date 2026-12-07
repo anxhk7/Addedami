@@ -94,7 +94,8 @@ import {
   type FoundProgram,
   type Use,
 } from './discover.ts';
-import { parsePages } from './pages.ts';
+import { pageKind, pageOf, parsePages } from './pages.ts';
+import { datSerials, portCoverKeys, portLookup } from './ports.ts';
 import {
   chooseEmulators,
   consolesFor,
@@ -104,6 +105,7 @@ import {
   findGames,
   gameExtensions,
   isEmulatorKind,
+  isSystemId,
   launchArgs,
   parseEmulatorPaths,
   plays,
@@ -1530,18 +1532,115 @@ async function chooseCover(
 }
 
 /** Drops the entry's chosen cover, so its own art (if any) shows again. */
+/**
+ * Goes back to the entry's own cover: drops one chosen by hand, and a port's
+ * pick of console, so its sharpest shows again.
+ */
 async function resetCover(id: unknown): Promise<Entry[]> {
   const entry = library.find((item) => item.id === id);
-  if (!entry?.cover) return library;
+  if (!entry?.cover && !entry?.coverSystem) return library;
   const file = customCoverFile(entry.id);
   if (file) await fs.rm(file, { force: true });
   library = library.map((item) => {
     if (item.id !== entry.id) return item;
-    const { cover: _dropped, ...rest } = item;
+    const { cover: _cover, coverSystem: _system, ...rest } = item;
     return rest;
   });
   await saveLibrary();
   return library;
+}
+
+/** Shows a port with its game's cover from the console the user picked. */
+async function coverFrom(id: unknown, system: unknown): Promise<Entry[]> {
+  const entry = library.find((item) => item.id === id);
+  if (!entry || !isSystemId(system)) return library;
+  await resetCover(entry.id);
+  library = library.map((item) =>
+    item.id === entry.id ? { ...item, coverSystem: system } : item,
+  );
+  await saveLibrary();
+  return library;
+}
+
+/**
+ * The consoles a program is a port of, sharpest first, each with where its
+ * cover may be. A known port always; any other program only on a games
+ * page, so an app is never matched to a game by its name.
+ */
+async function portChoices(entry: Entry): Promise<PortChoice[]> {
+  if (entry.emulator || entry.steamAppId) return [];
+  const lookup = portLookup(entry);
+  const pages = parsePages(settings?.['addedami.pages'] ?? null);
+  const onGamesPage =
+    pages.split && pageKind(pages, pageOf(entry, pages)) === 'games';
+  if (!lookup.known && !onGamesPage) return [];
+  const id = `${lookup.keys.join('|')}/${lookup.systems.join('|')}`;
+  let choices = portsFound.get(id);
+  if (!choices) {
+    choices = findPort(lookup);
+    // A console's DAT that couldn't be fetched may hold it: look again.
+    choices.catch(() => portsFound.delete(id));
+    portsFound.set(id, choices);
+  }
+  return choices.catch(() => []);
+}
+
+type PortChoice = { system: LibretroSystem; keys: string[] };
+
+/** What each lookup found, kept for the run once every DAT was read. */
+const portsFound = new Map<string, Promise<PortChoice[]>>();
+
+/** Throws if a console's DAT couldn't be read. */
+async function findPort(lookup: ReturnType<typeof portLookup>) {
+  const found = await Promise.all(
+    lookup.systems.map(async (system) => {
+      const index = await datIndexOf(system);
+      const key = lookup.keys.find((k) => index.has(k));
+      if (!key) return null;
+      const serials = datSerials(index, index.get(key)!);
+      return { system, keys: portCoverKeys(system, key, serials) };
+    }),
+  );
+  return found.filter((choice) => choice !== null);
+}
+
+/** The first of a game's cover keys that has a cover. */
+async function firstCover(keys: string[]): Promise<string | null> {
+  for (const key of keys) {
+    const cover = await downloadedCover(key);
+    if (cover) return cover;
+  }
+  return null;
+}
+
+/** A port's cover: from the console picked, else the sharpest there is. */
+async function portCover(entry: Entry): Promise<string | null> {
+  const choices = await portChoices(entry);
+  const picked = choices.find((choice) => choice.system === entry.coverSystem);
+  for (const choice of picked ? [picked, ...choices] : choices) {
+    const cover = await firstCover(choice.keys);
+    if (cover) return cover;
+  }
+  return null;
+}
+
+/**
+ * The consoles whose cover a port can show, for Change cover, and the one
+ * it shows now (null with a cover chosen by hand).
+ */
+async function coverChoices(id: unknown) {
+  const entry = library.find((item) => item.id === id);
+  const choices = entry ? await portChoices(entry) : [];
+  const has = await Promise.all(choices.map(({ keys }) => firstCover(keys)));
+  const systems = choices
+    .filter((_, at) => has[at])
+    .map((choice) => choice.system);
+  const current = entry?.cover
+    ? null
+    : (systems.find((system) => system === entry?.coverSystem) ??
+      systems[0] ??
+      null);
+  return { systems, current };
 }
 
 async function coverFile(entry: Entry): Promise<string | null> {
@@ -1559,7 +1658,9 @@ async function coverFile(entry: Entry): Promise<string | null> {
     const steam = await steamPath;
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
-  if (!entry.emulator) return riotCover(entry);
+  if (!entry.emulator) {
+    return (await riotCover(entry)) ?? (await portCover(entry));
+  }
   const game = await coverGame(entry);
   const cover = game && (await downloadedCover(game));
   if (cover) return cover;
@@ -1836,11 +1937,13 @@ async function fetchImage(
 /** Each console's DAT, as serials and the games carrying them, once a run. */
 const datIndexes = new Map<LibretroSystem, Promise<Map<string, string[]>>>();
 
-/** Where libretro may have a game's box art, by its serial or name key. */
-async function libretroUrls(
-  system: LibretroSystem,
-  serial: string,
-): Promise<{ url: string; full: boolean }[]> {
+// Every console's index together is about 100 MB, so they're dropped a
+// minute after the last lookup; the DATs stay on disk.
+let dropIndexes: ReturnType<typeof setTimeout> | undefined;
+
+function datIndexOf(system: LibretroSystem) {
+  clearTimeout(dropIndexes);
+  dropIndexes = setTimeout(() => datIndexes.clear(), 60_000);
   let index = datIndexes.get(system);
   if (!index) {
     index = loadDat(system).then((dat) => datIndex(system, dat));
@@ -1848,7 +1951,15 @@ async function libretroUrls(
     index.catch(() => datIndexes.delete(system));
     datIndexes.set(system, index);
   }
-  const games = await index;
+  return index;
+}
+
+/** Where libretro may have a game's box art, by its serial or name key. */
+async function libretroUrls(
+  system: LibretroSystem,
+  serial: string,
+): Promise<{ url: string; full: boolean }[]> {
+  const games = await datIndexOf(system);
   const keys = isNameKey(serial) ? [serial] : serialForms(system, serial);
   const names = keys.flatMap((key) => games.get(key) ?? []);
   return namesToTry(names).map((name) => ({
@@ -2099,6 +2210,12 @@ function registerIpc() {
   ipcMain.handle('library:choose-cover', chooseCover);
   ipcMain.handle('library:reset-cover', (_event, id: unknown) =>
     resetCover(id),
+  );
+  ipcMain.handle('library:cover-choices', (_event, id: unknown) =>
+    coverChoices(id),
+  );
+  ipcMain.handle('library:cover-from', (_event, id: unknown, system: unknown) =>
+    coverFrom(id, system),
   );
   ipcMain.handle('library:move', async (_event, id: unknown, to: unknown) => {
     if (typeof id !== 'string' || !Number.isInteger(to)) return library;

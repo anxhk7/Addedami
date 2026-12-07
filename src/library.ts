@@ -32,6 +32,8 @@ export type Entry = {
    * from the image cache. The image itself is kept by main.
    */
   cover?: string;
+  /** For a PC port: the console whose cover the user picked. */
+  coverSystem?: SystemId;
   /** A program's case color: the main color of its icon, as #rrggbb. */
   iconColor?: string;
 };
@@ -169,6 +171,7 @@ function isEntry(value: unknown): value is Entry {
       (typeof value.page === 'string' && PAGE_ID.test(value.page))) &&
     (!('cover' in value) ||
       (typeof value.cover === 'string' && /^\d{1,20}$/.test(value.cover))) &&
+    (!('coverSystem' in value) || isSystemId(value.coverSystem)) &&
     // It goes into the page's CSS.
     (!('iconColor' in value) || isHexColor(value.iconColor))
   );

@@ -162,6 +162,13 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
   for (const cover of ['', '../x', 'abc', 1]) {
     assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, cover }])));
   }
+  const port = { ...entry, coverSystem: 'gamecube' };
+  assert.deepEqual(parseLibrary(JSON.stringify([port])), [port]);
+  for (const coverSystem of ['', 'dolphin', 'constructor', 7]) {
+    assert.throws(() =>
+      parseLibrary(JSON.stringify([{ ...entry, coverSystem }])),
+    );
+  }
   const colored = { ...entry, iconColor: '#1a73e8' };
   assert.deepEqual(parseLibrary(JSON.stringify([colored])), [colored]);
   for (const iconColor of ['', 'red', '#fff', '#1a73e8;x:y', 1]) {
