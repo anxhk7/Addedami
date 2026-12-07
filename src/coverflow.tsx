@@ -10,6 +10,7 @@ import {
 import { moveEntry, type Entry } from './library.ts';
 import { EntryActions, RenameField } from './actions.tsx';
 import {
+  caseScale,
   coverLayout,
   FIRST_GAP,
   GAP,
@@ -384,7 +385,7 @@ export function CoverFlow(props: {
                   '--a': Math.abs(offset),
                   '--s': Math.sign(offset),
                   aspectRatio: shapes[entry.id],
-                  '--narrow': Math.min((shapes[entry.id] ?? 1) * 1.5, 1),
+                  '--size': caseScale(shapes[entry.id]),
                   zIndex: 100 - Math.round(Math.abs(offset) * 10),
                 } as CSSProperties
               }

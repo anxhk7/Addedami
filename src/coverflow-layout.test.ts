@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  caseScale,
   coverLayout,
   FIRST_GAP,
   GAP,
@@ -34,4 +35,15 @@ test('a wider stage draws more cases, reaching past both edges', () => {
 
 test('a narrow stage still draws the neighbors', () => {
   assert.ok(coverLayout(100, 600).reach >= 2);
+});
+
+test('a case keeps the standard height when tall, the standard area when wide', () => {
+  const area = (shape: number) => caseScale(shape) ** 2 / shape;
+  assert.equal(caseScale(), 1);
+  assert.equal(caseScale(0.55), 0.55 * 1.5);
+  for (const shape of [0.8, 1, 1.13, 1.5]) {
+    assert.ok(Math.abs(area(shape) - 1.5) < 1e-9, String(shape));
+  }
+  // A 3:2 card: one and a half cases wide, two-thirds of a case's height.
+  assert.ok(Math.abs(caseScale(1.5) - 1.5) < 1e-9);
 });
