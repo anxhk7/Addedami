@@ -7,6 +7,7 @@ import {
 import type { AddResult, Entry, LaunchProblem } from './library.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import type { Settings } from './settings.ts';
+import type { FoundProgram } from './discover.ts';
 
 /**
  * Where updating stands. Unavailable: not installed, as in development.
@@ -51,6 +52,12 @@ const api = {
   setOpenAtSignIn: (on: boolean): Promise<boolean | null> =>
     ipcRenderer.invoke('startup:set', on),
   list: (): Promise<Entry[]> => ipcRenderer.invoke('library:list'),
+  /** Programs on this PC not in the library yet, most used first. */
+  findPrograms: (): Promise<FoundProgram[]> =>
+    ipcRenderer.invoke('discover:programs'),
+  /** Adds found programs by ID; `game` sends one to the games page. */
+  addFound: (choices: { id: string; game: boolean }[]): Promise<AddResult> =>
+    ipcRenderer.invoke('discover:add', choices),
   /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */
   addPrograms: (source: 'programs' | 'pc-game' | 'steam'): Promise<AddResult> =>
     ipcRenderer.invoke('library:add-programs', source),

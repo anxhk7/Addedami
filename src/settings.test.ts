@@ -15,6 +15,7 @@ test('only the app settings are keys', () => {
     'addedami.pages',
     'addedami.open',
     'addedami.libraryView',
+    'addedami.getStarted',
     'addedami.view.games',
     'addedami.view.page-1_a',
   ]) {

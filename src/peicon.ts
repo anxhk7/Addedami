@@ -2,6 +2,7 @@ import type { Read } from './discs.ts';
 
 const RT_ICON = 3;
 const RT_GROUP_ICON = 14;
+const RT_VERSION = 16;
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 /** Bigger than any real icon image; caps what a damaged file can make us read. */
 const MAX_ICON = 4 * 1024 * 1024;
@@ -9,13 +10,8 @@ const MAX_ENTRIES = 4096;
 
 type Leaf = { rva: number; size: number };
 
-/**
- * The largest image of a Windows program's own icon (its first icon group,
- * the one File Explorer shows), as PNG, or null when that image is under
- * 64px or isn't PNG. Modern programs keep a 256px PNG there; older ones only
- * have small bitmaps, which the 48px icon Windows gives already covers.
- */
-export async function largestIcon(read: Read): Promise<Buffer | null> {
+/** A program's resources: finds one by type and ID, and reads its data. */
+async function resourceReader(read: Read) {
   const dos = await read(0, 64);
   if (dos.length < 64 || dos.toString('latin1', 0, 2) !== 'MZ') return null;
   const pe = dos.readUInt32LE(0x3c);
@@ -90,7 +86,19 @@ export async function largestIcon(read: Read): Promise<Buffer | null> {
     const data = await read(offset, size);
     return data.length === size ? data : null;
   };
+  return { leaf, bytes };
+}
 
+/**
+ * The largest image of a Windows program's own icon (its first icon group,
+ * the one File Explorer shows), as PNG, or null when that image is under
+ * 64px or isn't PNG. Modern programs keep a 256px PNG there; older ones only
+ * have small bitmaps, which the 48px icon Windows gives already covers.
+ */
+export async function largestIcon(read: Read): Promise<Buffer | null> {
+  const resources = await resourceReader(read);
+  if (!resources) return null;
+  const { leaf, bytes } = resources;
   const group = await leaf(RT_GROUP_ICON);
   const directory = group && (await bytes(group));
   if (!directory || directory.length < 6) return null;
@@ -112,4 +120,25 @@ export async function largestIcon(read: Read): Promise<Buffer | null> {
   const image = await leaf(RT_ICON, best.id);
   const png = image && (await bytes(image));
   return png?.subarray(0, 8).equals(PNG) ? png : null;
+}
+
+const DESCRIPTION = Buffer.from('FileDescription\0', 'utf16le');
+
+/**
+ * A program's description from its version info, the name Task Manager and
+ * the taskbar show ("VALORANT" for VALORANT-Win64-Shipping.exe), or null.
+ */
+export async function programDescription(read: Read): Promise<string | null> {
+  const resources = await resourceReader(read);
+  const info = resources && (await resources.leaf(RT_VERSION));
+  const block = info && (await resources.bytes(info));
+  if (!block) return null;
+  let at = block.indexOf(DESCRIPTION);
+  while (at % 2 === 1) at = block.indexOf(DESCRIPTION, at + 1);
+  if (at < 0) return null;
+  // The value starts at the next 4-byte boundary and ends at a 0 character.
+  const start = Math.ceil((at + DESCRIPTION.length) / 4) * 4;
+  let end = start;
+  while (end + 1 < block.length && block.readUInt16LE(end) !== 0) end += 2;
+  return block.toString('utf16le', start, end).trim() || null;
 }

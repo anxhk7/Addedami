@@ -1579,6 +1579,61 @@ button.add-orb:active {
   margin-top: 32px;
 }
 
+.setting-action {
+  margin-top: 12px;
+}
+
+/* Get started */
+
+/* Its own page for a while: the tabs would lead away from it. */
+.topbar[inert] {
+  visibility: hidden;
+}
+
+.get-started {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.get-started > .toolbar {
+  margin-bottom: 0;
+}
+
+.found-skip {
+  margin-left: auto;
+}
+
+.get-started > .button {
+  justify-self: start;
+}
+
+.found h2 {
+  margin: 0 0 12px;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+/* Where the ⋯ sits on a library tile; Game sends it to the games page. */
+.found-kind {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.92);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: 0 4px 10px -4px var(--shadow);
+}
+
+.found-kind[aria-pressed='true'] {
+  background: var(--accent-surface);
+  color: var(--on-accent-surface);
+}
+
 /* Cards fill the width in columns, and the Add tile takes the next cell. */
 .emulators {
   display: grid;

@@ -39,12 +39,15 @@ import { LOGOS } from './logos.ts';
 import { nearest, type Direction, type Rect } from './spatial.ts';
 import { due, held, type Action } from './gamepad.ts';
 import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
+import { GetStarted } from './get-started.tsx';
 import './index.css';
 
 const api = window.addedami;
 const ACCENT_KEY = 'addedami.accent';
 const PAGES_KEY = 'addedami.pages';
 const OPEN_KEY = 'addedami.open';
+/** Set once Get started has been seen, so the first start shows it once. */
+const GET_STARTED_KEY = 'addedami.getStarted';
 
 /** A tab: one library page, or the whole library when pages are off. */
 type Tab = {
@@ -95,6 +98,9 @@ function App() {
   const [accent, setAccent] = useAccent();
   const [pages, setPages] = usePages();
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
+  const [getStarted, setGetStarted] = useState<'first' | 'settings' | null>(
+    null,
+  );
   // Entries being started; a second launch of one of them is ignored.
   const starting = useRef(new Set<string>());
 
@@ -131,7 +137,12 @@ function App() {
   });
 
   useEffect(() => {
-    api.list().then(setLibrary);
+    api.list().then((list) => {
+      setLibrary(list);
+      if (list.length === 0 && !getSetting(GET_STARTED_KEY)) {
+        setGetStarted('first');
+      }
+    });
     api.emulators().then(setEmulators);
   }, []);
 
@@ -366,6 +377,12 @@ function App() {
     );
   }
 
+  function endGetStarted(result: AddResult | null) {
+    setSetting(GET_STARTED_KEY, 'done');
+    setGetStarted(null);
+    if (result) showAdded(result, 'settings');
+  }
+
   const noticeFor = (id: string) => (notice?.at === id ? notice : null);
 
   function content(id: string): ReactNode {
@@ -386,6 +403,7 @@ function App() {
           onClearEmulator={async (kind) =>
             setEmulators(await api.clearEmulator(kind))
           }
+          onGetStarted={() => setGetStarted('settings')}
         />
       );
     }
@@ -458,7 +476,7 @@ function App() {
     <PageMoveContext value={pageMove}>
       <Aurora />
       <div className="app">
-        <header className="topbar">
+        <header className="topbar" inert={getStarted !== null}>
           <nav
             className="tabs"
             aria-label="Library pages"
@@ -504,13 +522,24 @@ function App() {
             <section
               key={id}
               id={`${id}-panel`}
-              className={id === activeId ? 'panel open' : 'panel'}
+              className={
+                id === activeId && !getStarted ? 'panel open' : 'panel'
+              }
               aria-labelledby={`${id}-tab`}
-              inert={id !== activeId}
+              inert={id !== activeId || getStarted !== null}
             >
               {content(id)}
             </section>
           ))}
+          {getStarted && (
+            <section className="panel open" aria-label="Get started">
+              <GetStarted
+                split={pages.split}
+                first={getStarted === 'first'}
+                onDone={endGetStarted}
+              />
+            </section>
+          )}
         </main>
         <footer className="brand">
           <p className="pad-hints">

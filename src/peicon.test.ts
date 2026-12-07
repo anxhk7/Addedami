@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { largestIcon } from './peicon.ts';
+import { largestIcon, programDescription } from './peicon.ts';
 
 const PNG = Buffer.concat([
   Buffer.from('89504e470d0a1a0a', 'hex'),
@@ -10,9 +10,10 @@ const BITMAP = Buffer.from('a 32px bitmap icon');
 
 /**
  * A 64-bit program whose one section holds an icon group of a 32px bitmap
- * and the given 256px image, laid out as a linker would.
+ * and the given 256px image, and version info if given, laid out as a
+ * linker would.
  */
-function program(big: Buffer, bigWidth = 0) {
+function program(big: Buffer, bigWidth = 0, version?: Buffer) {
   const file = Buffer.alloc(0x800);
   const u16 = (at: number, value: number) => file.writeUInt16LE(value, at);
   const u32 = (at: number, value: number) => file.writeUInt32LE(value, at);
@@ -44,7 +45,13 @@ function program(big: Buffer, bigWidth = 0) {
   directory(0, [
     [3, 0x40, true],
     [14, 0x60, true],
+    ...(version ? [[16, 0x80, true] as [number, number, boolean]] : []),
   ]);
+  if (version) {
+    directory(0x80, [[1, 0x160, true]]);
+    directory(0x160, [[1033, 0x1b0, false]]);
+    data(0x1b0, 0x300, version);
+  }
   directory(0x40, [
     [1, 0x100, true],
     [2, 0x120, true],
@@ -68,6 +75,17 @@ function program(big: Buffer, bigWidth = 0) {
   return file;
 }
 
+/** Version info holding a FileDescription string, after other blocks. */
+function versionInfo(description: string) {
+  const string = Buffer.concat([
+    Buffer.alloc(6), // length, value length, type
+    Buffer.from('FileDescription\0', 'utf16le'),
+    Buffer.alloc(2), // to the next 4-byte boundary
+    Buffer.from(`${description}\0`, 'utf16le'),
+  ]);
+  return Buffer.concat([Buffer.alloc(40), string]);
+}
+
 const reader = (file: Buffer) => async (offset: number, length: number) =>
   file.subarray(offset, offset + length);
 
@@ -84,4 +102,12 @@ test('no large PNG icon, or not a program: null', async () => {
     await largestIcon(reader(program(PNG).subarray(0, 0x300))),
     null,
   );
+});
+
+test("reads a program's description", async () => {
+  const file = program(PNG, 0, versionInfo('VALORANT'));
+  assert.equal(await programDescription(reader(file)), 'VALORANT');
+  assert.equal(await programDescription(reader(program(PNG))), null);
+  const blank = program(PNG, 0, versionInfo(' '));
+  assert.equal(await programDescription(reader(blank)), null);
 });

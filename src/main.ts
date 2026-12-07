@@ -67,6 +67,15 @@ import {
 } from './steam.ts';
 import { iniValue, regValue } from './emulator-config.ts';
 import {
+  byUse,
+  isOffered,
+  regExportValues,
+  userAssistUses,
+  type FoundProgram,
+  type Use,
+} from './discover.ts';
+import { parsePages } from './pages.ts';
+import {
   chooseEmulators,
   consolesFor,
   EMULATORS,
@@ -122,7 +131,7 @@ import {
   xboxSerial,
 } from './libretro.ts';
 import { mainColor } from './color.ts';
-import { largestIcon } from './peicon.ts';
+import { largestIcon, programDescription } from './peicon.ts';
 
 // Squirrel keeps each version in its own folder and starts the newest
 // through Update.exe, so that's what Windows runs at sign-in. Electron
@@ -288,6 +297,15 @@ async function readFrom<T>(
   }
 }
 
+/**
+ * The name to give a program added from its .exe: its description, as Task
+ * Manager shows it, else `fallback` (the file name).
+ */
+async function programName(exe: string, fallback: string): Promise<string> {
+  const description = await readFrom(exe, programDescription).catch(() => null);
+  return (description && cleanName(description)) || fallback;
+}
+
 /** Each program's large icon, read from its .exe once per run. */
 const largeIcons = new Map<string, Promise<Buffer | null>>();
 
@@ -416,6 +434,9 @@ async function addFromPaths(
         : undefined;
       if (shortcut?.target) shortcut.target = await realPath(shortcut.target);
       const entry = newEntry(randomUUID(), source, shortcut);
+      // A shortcut's name is the one the user knows; an .exe's file name
+      // often isn't a name at all ("VALORANT-Win64-Shipping").
+      if (!shortcut) entry.name = await programName(source, entry.name);
       if (isInLibrary(library, entry)) {
         skipped++;
         continue;
@@ -615,18 +636,240 @@ function whenStarted(
   });
 }
 
+const windowsFolder = () => process.env.SystemRoot ?? 'C:\\Windows';
+const regExe = () => path.join(windowsFolder(), 'System32', 'reg.exe');
+
 /** The values under a registry key, as `reg query` prints them; '' if none. */
 function regQuery(key: string): Promise<string> {
-  const reg = path.join(
-    process.env.SystemRoot ?? 'C:\\Windows',
-    'System32',
-    'reg.exe',
-  );
   return new Promise((resolve) =>
-    execFile(reg, ['query', key], { windowsHide: true }, (_error, stdout) =>
-      resolve(stdout ?? ''),
+    execFile(
+      regExe(),
+      ['query', key],
+      { windowsHide: true },
+      (_error, stdout) => resolve(stdout ?? ''),
     ),
   );
+}
+
+/** A registry key as `reg export` writes it (UTF-16); '' if it can't. */
+async function regExport(key: string): Promise<string> {
+  const file = path.join(app.getPath('temp'), `addedami-${randomUUID()}.reg`);
+  try {
+    await new Promise((resolve) =>
+      execFile(
+        regExe(),
+        ['export', key, file, '/y'],
+        { windowsHide: true },
+        resolve,
+      ),
+    );
+    return (await fs.readFile(file)).toString('utf16le');
+  } catch {
+    return '';
+  } finally {
+    await fs.rm(file, { force: true });
+  }
+}
+
+const USER_ASSIST =
+  'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist';
+/** UserAssist's lists of programs and of shortcuts started. */
+const USER_ASSIST_LISTS = [
+  '{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}',
+  '{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}',
+];
+const START_MENU = 'Microsoft\\Windows\\Start Menu\\Programs';
+/**
+ * Start menus and desktops, the user's and everyone's. Only the Start menus
+ * are read into their folders: a desktop's folders can hold whole projects,
+ * and Windows shows only its top level anyway.
+ */
+const SHORTCUT_FOLDERS = [
+  { guid: 'A77F5D77-2E2B-44C3-A6A2-ABA601054A51', recursive: true },
+  { guid: '0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8', recursive: true },
+  { guid: 'B4BFCC3A-DB2C-424C-B029-7FE99A87C641', recursive: false },
+  { guid: 'C4AA340D-F20F-4863-AFEF-F87EF2E6BA25', recursive: false },
+];
+
+/** Windows' known folders that hold programs and shortcuts, by GUID. */
+function knownFolders(): Record<string, string> {
+  const { env } = process;
+  const appData = app.getPath('appData');
+  const folders: Record<string, string | undefined> = {
+    '905E63B6-C1BF-494E-B29C-65B732D3D21A': env.ProgramFiles,
+    '6D809377-6AF0-444B-8957-A3773F02200E': env.ProgramW6432,
+    '7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E': env['ProgramFiles(x86)'],
+    'F1B32785-6FBA-4FCF-9D55-7B8E7F157091': env.LOCALAPPDATA,
+    '3EB685DB-65F9-4CF6-A03A-E3EF65729F3D': appData,
+    '5E6C858F-0E22-4760-9AFE-EA3317B67173': app.getPath('home'),
+    'B4BFCC3A-DB2C-424C-B029-7FE99A87C641': app.getPath('desktop'),
+    '374DE290-123F-4565-9164-39C4925E467B': app.getPath('downloads'),
+    'A77F5D77-2E2B-44C3-A6A2-ABA601054A51': path.join(appData, START_MENU),
+    '0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8':
+      env.ProgramData && path.join(env.ProgramData, START_MENU),
+    'C4AA340D-F20F-4863-AFEF-F87EF2E6BA25':
+      env.PUBLIC && path.join(env.PUBLIC, 'Desktop'),
+    '9E3995AB-1F9C-4F13-B827-48B24B6C7174': path.join(
+      appData,
+      'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned',
+    ),
+  };
+  return Object.fromEntries(
+    Object.entries(folders).filter((entry): entry is [string, string] =>
+      Boolean(entry[1]),
+    ),
+  );
+}
+
+type Program = { source: string; target: string; args: string };
+/**
+ * Scanned programs, by the ID the page got for each. Kept across scans, so
+ * two scans that finish out of order can't strand the page's IDs.
+ */
+const found = new Map<string, Program>();
+
+/**
+ * The programs on this PC that aren't in the library: the ones Windows saw
+ * used, most used first, then the rest of the Start menu and desktop
+ * shortcuts by name. Nothing leaves the PC or is kept beyond this run.
+ */
+async function findPrograms(): Promise<FoundProgram[]> {
+  const folders = knownFolders();
+  const exports = await Promise.all(
+    USER_ASSIST_LISTS.map((list) =>
+      regExport(`${USER_ASSIST}\\${list}\\Count`),
+    ),
+  );
+  const uses = exports.flatMap((text) =>
+    userAssistUses(regExportValues(text), folders),
+  );
+  const listed = await Promise.all(
+    SHORTCUT_FOLDERS.map(async ({ guid, recursive }) => {
+      const folder = folders[guid];
+      const files = folder
+        ? await fs.readdir(folder, { recursive }).catch(() => [])
+        : [];
+      return files
+        .filter((file) => file.toLowerCase().endsWith('.lnk'))
+        .map((file) => path.join(folder!, file));
+    }),
+  );
+  // One per program: usage adds up across its shortcuts, and a shortcut is
+  // the better source, with the name and arguments the user knows.
+  const programs = new Map<string, Program & { use: Use | null }>();
+  const sources = [
+    ...uses.map((use) => [use.path, use] as const),
+    ...listed.flat().map((file) => [file, null] as const),
+  ];
+  for (const [source, use] of sources) {
+    const isLink = source.toLowerCase().endsWith('.lnk');
+    let target = source;
+    let args = '';
+    if (isLink) {
+      try {
+        ({ target, args = '' } = shell.readShortcutLink(source));
+      } catch {
+        continue;
+      }
+    }
+    if (!path.win32.isAbsolute(target) || !/\.exe$/i.test(target)) continue;
+    const known = programs.get(target.toLowerCase());
+    if (!known) {
+      programs.set(target.toLowerCase(), { source, target, args, use });
+      continue;
+    }
+    if (use) {
+      known.use = known.use
+        ? {
+            ...known.use,
+            runs: known.use.runs + use.runs,
+            focusMs: known.use.focusMs + use.focusMs,
+            lastRun: Math.max(known.use.lastRun, use.lastRun),
+          }
+        : use;
+    }
+    if (isLink && !known.source.toLowerCase().endsWith('.lnk')) {
+      Object.assign(known, { source, args });
+    }
+  }
+  const offered: (Program & { name: string; use: Use | null })[] = [];
+  for (const program of programs.values()) {
+    const file = path.win32.parse(program.source).name;
+    if (!isOffered(program.target, file, windowsFolder())) continue;
+    if (program.target.toLowerCase() === process.execPath.toLowerCase()) {
+      continue;
+    }
+    if (isInLibrary(library, program)) continue;
+    const stat = await fs.stat(program.target).catch(() => null);
+    if (!stat?.isFile()) continue;
+    // Named as adding it will name it.
+    const name = cleanName(file) ?? file;
+    offered.push({
+      ...program,
+      name: program.source.toLowerCase().endsWith('.lnk')
+        ? name
+        : await programName(program.target, name),
+    });
+  }
+  offered.sort((a, b) =>
+    a.use && b.use
+      ? byUse(a.use, b.use)
+      : a.use
+        ? -1
+        : b.use
+          ? 1
+          : a.name.localeCompare(b.name),
+  );
+  return Promise.all(
+    offered.map(async ({ name, use, ...program }) => {
+      const id = randomUUID();
+      found.set(id, program);
+      const icon = await app
+        .getFileIcon(program.target, { size: 'large' })
+        .catch(() => null);
+      return {
+        id,
+        name,
+        icon: icon && !icon.isEmpty() ? icon.toDataURL() : '',
+        used: use !== null,
+      };
+    }),
+  );
+}
+
+/**
+ * Adds programs from the last scan, by ID. Ones marked as games go on the
+ * page games go to; the rest land where any program does.
+ */
+async function addFound(choices: unknown): Promise<AddResult> {
+  if (!Array.isArray(choices)) return nothingAdded();
+  const apps: string[] = [];
+  const games: string[] = [];
+  const seen = new Set<string>();
+  for (const choice of choices as unknown[]) {
+    if (typeof choice !== 'object' || choice === null) continue;
+    const { id, game } = choice as { id?: unknown; game?: unknown };
+    const program = typeof id === 'string' ? found.get(id) : undefined;
+    if (!program || seen.has(id as string)) continue;
+    seen.add(id as string);
+    (game === true ? games : apps).push(program.source);
+  }
+  const first = await addFromPaths(apps);
+  const before = new Set(library.map((entry) => entry.id));
+  const second = await addFromPaths(games);
+  if (second.added > 0) {
+    const page = parsePages(settings?.['addedami.pages'] ?? null).games;
+    library = library.map((entry) =>
+      before.has(entry.id) ? entry : { ...entry, page },
+    );
+    await saveLibrary();
+  }
+  return {
+    library,
+    added: first.added + second.added,
+    skipped: first.skipped + second.skipped,
+    errors: [...first.errors, ...second.errors],
+  };
 }
 
 /** Steam's install folder, or null if Steam isn't installed. Read once. */
@@ -1271,6 +1514,10 @@ function registerIpc() {
     return app.getLoginItemSettings(loginItem).executableWillLaunchAtLogin;
   });
   ipcMain.handle('library:list', () => library);
+  ipcMain.handle('discover:programs', findPrograms);
+  ipcMain.handle('discover:add', (_event, choices: unknown) =>
+    addFound(choices),
+  );
   // Steam games come as the .url shortcuts Steam puts on the desktop.
   ipcMain.handle('library:add-programs', (event, source: unknown) =>
     pickAndAdd(

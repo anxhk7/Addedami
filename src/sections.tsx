@@ -664,6 +664,7 @@ export function SettingsSection(props: {
   onChooseEmulator: (kind: EmulatorKind) => void;
   onAddGamesFolder: (kind: EmulatorKind) => void;
   onClearEmulator: (kind: EmulatorKind) => void;
+  onGetStarted: () => void;
   notice: Notice | null;
   onDismissNotice: () => void;
 }) {
@@ -713,6 +714,19 @@ export function SettingsSection(props: {
             emulators={props.emulators}
             onChange={props.onPages}
           />
+          <fieldset className="setting">
+            <legend>Find programs</legend>
+            <p className="hint">
+              Addedami looks for the programs you use most and offers the ones
+              not in your library. Nothing leaves this PC.
+            </p>
+            <button
+              className="button plain setting-action"
+              onClick={props.onGetStarted}
+            >
+              Find programs
+            </button>
+          </fieldset>
           <StartupSetting />
         </div>
         <div className="settings-column">
