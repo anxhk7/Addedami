@@ -133,9 +133,10 @@ function ConsoleTile(props: {
 
 /**
  * Adds an emulated game, starting from the decision left to make. With an
- * emulator set up it offers a game file or a games folder at once, with a
+ * emulator set up it offers game files or games folders at once, with a
  * chooser when several are set up. Without one, it first asks for the
- * console and the emulator's .exe, then offers the same two.
+ * console and the emulator's .exe, then offers the same two. On a console
+ * page it's only about that console: no emulator to switch, no others.
  */
 export function AddEmulatedGame(props: {
   emulators: EmulatorInfo[];
@@ -156,7 +157,17 @@ export function AddEmulatedGame(props: {
   const [busy, setBusy] = useState<'file' | 'folder' | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const emulator = ready.find((e) => e.kind === chosen) ?? ready[0];
+  const emulator =
+    ready.find((e) => e.kind === chosen) ?? (props.system ? null : ready[0]);
+  const page = props.emulators
+    .flatMap((e) => e.systems)
+    .find((s) => s.id === props.system);
+  // A console page sets up only its own console's emulators.
+  const choices = page
+    ? props.emulators
+        .filter((e) => e.systems.some((s) => s.id === page.id))
+        .map((e) => ({ ...e, systems: [page] }))
+    : props.emulators;
 
   // showModal moves focus to the first button, the close one; the next step
   // should have it instead.
@@ -194,7 +205,9 @@ export function AddEmulatedGame(props: {
       onClose={props.onClose}
     >
       <div className="console-picker-head">
-        <h2 id={titleId}>Add emulated game</h2>
+        <h2 id={titleId}>
+          {page ? `Add ${page.name} games` : 'Add emulated game'}
+        </h2>
         <button
           className="picker-icon"
           title="Close"
@@ -206,12 +219,14 @@ export function AddEmulatedGame(props: {
       {settingUp || !emulator ? (
         <>
           <p className="hint add-game-step">
-            {ready.length > 0
-              ? 'Which console is the game for?'
-              : "Choose a console, then its emulator. You'll need the emulator's .exe file."}
+            {page
+              ? `${page.name} games play in an emulator. Choose yours; you'll need its .exe file.`
+              : ready.length > 0
+                ? 'Which console is the game for?'
+                : "Choose a console, then its emulator. You'll need the emulator's .exe file."}
           </p>
-          <ConsoleGrid emulators={props.emulators} allowAdded onPick={pick} />
-          {ready.length > 0 && (
+          <ConsoleGrid emulators={choices} allowAdded onPick={pick} />
+          {ready.length > 0 && !page && (
             <button
               className="button plain add-game-back"
               onClick={() => setSettingUp(false)}
@@ -222,30 +237,34 @@ export function AddEmulatedGame(props: {
         </>
       ) : (
         <>
-          <div className="played-with">
-            <span className="hint">Emulator</span>
-            {ready.length > 1 ? (
-              <select
-                aria-label="Emulator"
-                value={emulator.kind}
-                onChange={(event) =>
-                  setChosen(event.target.value as EmulatorKind)
-                }
-              >
-                {ready.map((e) => (
-                  <option key={e.kind} value={e.kind}>
-                    {e.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <strong>{emulator.name}</strong>
-            )}
-            <SystemLogos systems={emulator.systems} />
-          </div>
-          <p className="emulator-path" title={emulator.path ?? undefined}>
-            {systemNames(emulator.systems)} · {emulator.path}
-          </p>
+          {!page && (
+            <>
+              <div className="played-with">
+                <span className="hint">Emulator</span>
+                {ready.length > 1 ? (
+                  <select
+                    aria-label="Emulator"
+                    value={emulator.kind}
+                    onChange={(event) =>
+                      setChosen(event.target.value as EmulatorKind)
+                    }
+                  >
+                    {ready.map((e) => (
+                      <option key={e.kind} value={e.kind}>
+                        {e.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <strong>{emulator.name}</strong>
+                )}
+                <SystemLogos systems={emulator.systems} />
+              </div>
+              <p className="emulator-path" title={emulator.path ?? undefined}>
+                {systemNames(emulator.systems)} · {emulator.path}
+              </p>
+            </>
+          )}
           <div className="add-game-actions" aria-busy={busy !== null}>
             <button
               className="button glossy-text"
@@ -255,12 +274,14 @@ export function AddEmulatedGame(props: {
               {busy === 'file' ? 'Adding…' : 'Choose game files'}
             </button>
             <button className="button plain" onClick={() => add('folder')}>
-              {busy === 'folder' ? 'Adding…' : 'Choose games folder'}
+              {busy === 'folder' ? 'Adding…' : 'Choose games folders'}
             </button>
           </div>
-          <button className="link-button" onClick={() => setSettingUp(true)}>
-            A game for another console? Set up its emulator
-          </button>
+          {!page && (
+            <button className="link-button" onClick={() => setSettingUp(true)}>
+              A game for another console? Set up its emulator
+            </button>
+          )}
         </>
       )}
     </dialog>
