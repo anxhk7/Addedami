@@ -67,6 +67,18 @@ export function GetStarted(props: {
     // Scanned once per opening, whatever the parent passes later.
   }, []);
 
+  // Escape skips. Listened for on the window, since on opening nothing in
+  // the screen has focus, and controller B sends Escape to whatever does.
+  useEffect(() => {
+    const skip = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      onDone(null);
+    };
+    window.addEventListener('keydown', skip);
+    return () => window.removeEventListener('keydown', skip);
+  }, [onDone]);
+
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set);
     if (!next.delete(id)) next.add(id);
@@ -207,14 +219,7 @@ export function GetStarted(props: {
   );
 
   return (
-    <div
-      className="get-started"
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        onDone(null);
-      }}
-    >
+    <div className="get-started">
       <header className="toolbar">
         <h1>Get started</h1>
         <button
