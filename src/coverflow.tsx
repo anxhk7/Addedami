@@ -19,8 +19,6 @@ import {
 import { CheckIcon, EntryIcon, PlayIcon } from './icons.tsx';
 import type { Launching } from './sections.tsx';
 
-/** How long the pointer rests on a case before it slides to the center. */
-const DWELL = 120;
 /** Glide time constant in ms: quick, never floaty. */
 const GLIDE = 65;
 /** Wheel travel that moves one cover. */
@@ -126,7 +124,6 @@ export function CoverFlow(props: {
     observer.observe(stage.current!);
     return () => observer.disconnect();
   }, []);
-  const hover = useRef<{ index: number; timer: number } | null>(null);
   const swipe = useRef<{
     x: number;
     from: number;
@@ -191,48 +188,26 @@ export function CoverFlow(props: {
     if (swipe.current.moved) setScrub(null);
   }
 
-  // Resting the mouse on a case brings it to the center. Only pointer moves
-  // count, so a case gliding under a still pointer doesn't keep the row going,
-  // and the short dwell lets the pointer cross the row without changing it.
-  // A touch has no hover to read; it swipes instead.
+  // The mouse picks a case by clicking it; only a finger or pen drags the row.
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const pressed = swipe.current;
-    if (event.pointerType !== 'mouse') {
-      if (!pressed?.down) return;
-      const dx = event.clientX - pressed.x;
-      if (!pressed.moved && Math.abs(dx) < 8) return;
-      if (!pressed.moved) {
-        pressed.moved = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
-      const at = Math.max(
-        0,
-        Math.min(
-          library.length - 1,
-          pressed.from - dx / (layout.caseWidth * GAP),
-        ),
-      );
-      setScrub(at);
-      setSelected(Math.round(at));
-      return;
+    if (!pressed?.down) return;
+    const dx = event.clientX - pressed.x;
+    if (!pressed.moved && Math.abs(dx) < 8) return;
+    if (!pressed.moved) {
+      pressed.moved = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
     }
-    const cover = (event.target as Element).closest<HTMLElement>('.cover');
-    const index = cover ? Number(cover.dataset.index) : -1;
-    if (hover.current?.index === index) return;
-    stopHover();
-    if (index < 0) return;
-    hover.current = {
-      index,
-      timer: window.setTimeout(() => setSelected(index), DWELL),
-    };
+    const at = Math.max(
+      0,
+      Math.min(
+        library.length - 1,
+        pressed.from - dx / (layout.caseWidth * GAP),
+      ),
+    );
+    setScrub(at);
+    setSelected(Math.round(at));
   }
-
-  function stopHover() {
-    if (hover.current) clearTimeout(hover.current.timer);
-    hover.current = null;
-  }
-
-  useEffect(() => stopHover, []);
 
   // Covers that failed offline load again when the network is back; the
   // page stays mounted on other tabs, so nothing else would ask again.
@@ -247,7 +222,6 @@ export function CoverFlow(props: {
   // click without a drag jumps to the icon clicked.
   function onStripDown(event: PointerEvent<HTMLDivElement>) {
     event.currentTarget.setPointerCapture(event.pointerId);
-    stopHover();
     const icon = (event.target as Element).closest<HTMLElement>('.strip-icon');
     const index = icon ? Number(icon.dataset.index) : -1;
     drag.current = {
@@ -372,7 +346,6 @@ export function CoverFlow(props: {
         onPointerMove={onPointerMove}
         onPointerUp={onStageUp}
         onPointerCancel={onStageUp}
-        onPointerLeave={stopHover}
         onClickCapture={(event) => {
           if (swipe.current?.moved) event.stopPropagation();
           swipe.current = null;
@@ -489,10 +462,7 @@ export function CoverFlow(props: {
             key={`actions-${current.id}`}
             entry={current}
             placement="cover"
-            onRename={() => {
-              stopHover();
-              setRenaming(true);
-            }}
+            onRename={() => setRenaming(true)}
             onShowInFolder={() => props.onShowInFolder(current)}
             onCover={(how) => props.onCover(current, how)}
             onRemove={() => props.onRemove(current)}
