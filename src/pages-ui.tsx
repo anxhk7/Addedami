@@ -296,7 +296,6 @@ function PageRow(props: {
                 key={icon}
                 className="icon-choice"
                 aria-pressed={icon === page.icon}
-                aria-label={label(icon)}
                 title={label(icon)}
                 onClick={() => {
                   choices.current?.hidePopover();

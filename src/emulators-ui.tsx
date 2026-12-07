@@ -197,7 +197,6 @@ export function AddEmulatedGame(props: {
         <h2 id={titleId}>Add emulated game</h2>
         <button
           className="picker-icon"
-          aria-label="Close"
           title="Close"
           onClick={() => dialog.current?.close()}
         >

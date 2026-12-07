@@ -99,12 +99,7 @@ function NoticeView(props: { notice: Notice | null; onDismiss: () => void }) {
           </div>
         )}
       </div>
-      <button
-        className="picker-icon"
-        aria-label="Dismiss"
-        title="Dismiss"
-        onClick={props.onDismiss}
-      >
+      <button className="picker-icon" title="Dismiss" onClick={props.onDismiss}>
         <CloseIcon />
       </button>
     </div>
@@ -350,7 +345,6 @@ export function LibrarySection(props: {
             <button
               key={option.id}
               aria-pressed={view === option.id}
-              aria-label={option.title}
               title={option.title}
               onClick={() => {
                 stopSelecting();
@@ -872,12 +866,7 @@ function AddEmulator(props: {
     >
       <div className="console-picker-head">
         <h2>Choose a console</h2>
-        <button
-          className="picker-icon"
-          aria-label="Close"
-          title="Close"
-          onClick={close}
-        >
+        <button className="picker-icon" title="Close" onClick={close}>
           <CloseIcon />
         </button>
       </div>
