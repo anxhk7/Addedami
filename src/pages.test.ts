@@ -11,6 +11,7 @@ import {
   pageOf,
   parsePages,
   removePage,
+  shownKind,
   type Pages,
 } from './pages.ts';
 
@@ -124,6 +125,16 @@ test('a page holds games, apps or both, by where Settings sends them', () => {
   assert.equal(pageKind(three, 'work'), 'items');
   assert.equal(pageKind(three, null), 'items');
   assert.equal(pageKind({ ...three, apps: 'games' }, 'games'), 'items');
+});
+
+test('a program on a console page makes it mixed', () => {
+  const game = entry('g', { emulator: 'dolphin' });
+  const program = entry('p');
+  assert.equal(shownKind('games', [game], true), 'games');
+  assert.equal(shownKind('games', [game, program], true), 'items');
+  // On the Games page a PC game is a plain .exe too, so it stays games.
+  assert.equal(shownKind('games', [game, program], false), 'games');
+  assert.equal(shownKind('apps', [program], false), 'apps');
 });
 
 test('counts and add labels use the page noun, singular for one', () => {

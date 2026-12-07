@@ -33,6 +33,7 @@ import {
   addLabel,
   countOf,
   isGame,
+  shownKind,
   type PageKind,
   type Pages,
 } from './pages.ts';
@@ -257,12 +258,13 @@ export function LibrarySection(props: {
   ) => Promise<boolean>;
 }) {
   const { library, pageId, kind } = props;
+  const shown = shownKind(kind, library, Boolean(props.system));
   const [view, setView] = useView(props.viewKey);
   const [addingGame, setAddingGame] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   // Games are played; anything else, or a program on a mixed page, is opened.
   const verb = (entry: Entry) =>
-    kind === 'games' || (kind === 'items' && isGame(entry)) ? 'Play' : 'Open';
+    shown === 'games' || (shown === 'items' && isGame(entry)) ? 'Play' : 'Open';
   const pageMove = useContext(PageMoveContext);
   // The tile being dragged, and the order shown while it's over the others.
   const [dragged, setDragged] = useState<string | null>(null);
@@ -320,7 +322,7 @@ export function LibrarySection(props: {
     <>
       <header className="toolbar">
         <h1 className="visually-hidden">{props.title}</h1>
-        <p className="count">{countOf(library.length, kind)}</p>
+        <p className="count">{countOf(library.length, shown)}</p>
         {view === 'grid' && library.length > 0 && (
           <button
             className="button plain select-toggle"
