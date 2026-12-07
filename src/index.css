@@ -1436,7 +1436,8 @@ button.add-orb:active {
 .cover-position {
   grid-column: 3;
   padding-left: 14px;
-  color: var(--ink-muted);
+  /* Muted ink is 3.5:1 on the aurora at the foot of the panel; this is 6.8. */
+  color: var(--ink);
   font-size: 0.85rem;
 }
 
