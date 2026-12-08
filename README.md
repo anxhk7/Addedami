@@ -234,7 +234,11 @@ games show their emulator's icon.
   again**, but they won't start or be looked through until it's set up.
 - Drag programs, shortcuts or games onto the window to add them.
 - A shortcut's arguments and start folder carry over. A program added from
-  its `.exe` takes the name Task Manager shows for it.
+  its `.exe` takes the name Task Manager shows for it. Shortcuts that start
+  one program with different arguments or start folders are kept apart, by
+  Scan this PC too.
+- Scan this PC leaves out Steam and Epic games whose folder is gone, such as
+  one on a drive that isn't plugged in.
 - Anything already in the library isn't added twice, and the result says how
   many were added and how many were already there.
 

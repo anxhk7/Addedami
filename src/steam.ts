@@ -70,10 +70,19 @@ export async function installedSteamGames(steamPath: string) {
     const apps = path.join(library, 'steamapps');
     const files = await fs.readdir(apps).catch(() => []);
     for (const file of files.filter((f) => /^appmanifest_\d+\.acf$/.test(f))) {
-      const app = appFromAcf(
-        await fs.readFile(path.join(apps, file), 'utf8').catch(() => ''),
-      );
+      const text = await fs
+        .readFile(path.join(apps, file), 'utf8')
+        .catch(() => '');
+      const app = appFromAcf(text);
       if (!app || NOT_GAMES.has(app.appId) || games.has(app.appId)) continue;
+      const dir = installDirFromAcf(text);
+      const installed =
+        dir &&
+        (await fs.stat(path.join(apps, 'common', dir)).then(
+          (stat) => stat.isDirectory(),
+          () => false,
+        ));
+      if (!installed) continue;
       const cache = path.join(steamPath, 'appcache', 'librarycache', app.appId);
       const icon = (await fs.readdir(cache).catch(() => [])).find((f) =>
         /^[0-9a-f]{40}\.jpg$/.test(f),

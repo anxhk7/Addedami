@@ -196,6 +196,17 @@ test('lists installed Steam games across libraries, once each', async () => {
     `${'a'.repeat(40)}.jpg`,
   );
   await write(icon, 'jpeg');
+  // Each game's folder, but none for a manifest left behind.
+  await fs.mkdir(path.join(steam, 'steamapps', 'common', 'Here'), {
+    recursive: true,
+  });
+  await fs.mkdir(path.join(other, 'steamapps', 'common', 'There'), {
+    recursive: true,
+  });
+  await write(
+    path.join(other, 'steamapps', 'appmanifest_30.acf'),
+    acf('Gone', '30', 'Gone Game'),
+  );
   const games = await installedSteamGames(steam);
   await fs.rm(root, { recursive: true });
   assert.deepEqual(games, [

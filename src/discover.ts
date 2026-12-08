@@ -136,9 +136,18 @@ export const byUse = (a: Use, b: Use) =>
  * Whether a program is worth offering: not in one of the `skipped` folders
  * (Windows, Steam's libraries), not an installer, uninstaller or updater,
  * and not Addedami itself. `name` is the shortcut's name when it came from
- * one ("Uninstall Foo").
+ * one ("Uninstall Foo"), `args` its arguments. A file named like an
+ * installer is one, but a shortcut's name only when it says so at either
+ * end ("Foo Setup", "Uninstall Foo"), so "Workshop Setup Designer" stays.
+ * An app installed with Squirrel (Discord, Slack) is started through its
+ * Update.exe, so a shortcut to that which starts a program is offered.
  */
-export function isOffered(target: string, name: string, skipped: string[]) {
+export function isOffered(
+  target: string,
+  name: string,
+  skipped: string[],
+  args = '',
+) {
   for (const folder of skipped) {
     const inside = path.win32.relative(folder, target);
     if (!inside.startsWith('..') && !path.win32.isAbsolute(inside)) {
@@ -146,6 +155,15 @@ export function isOffered(target: string, name: string, skipped: string[]) {
     }
   }
   const file = path.win32.basename(target).toLowerCase();
-  if (file === 'update.exe' || file === 'addedami.exe') return false;
-  return !/^unins\d*\b|setup|install|uninst/i.test(`${file} ${name}`);
+  if (file === 'addedami.exe') return false;
+  if (file === 'update.exe') {
+    const started = /--processStart\s+"?([^"\s]+\.exe)/i.exec(args)?.[1];
+    return !!started && started.toLowerCase() !== 'addedami.exe';
+  }
+  return (
+    !/^unins\d*\b|setup|install|uninst/i.test(file) &&
+    !/^(un)?install\b|^setup\b|\b(setup|installer|uninstall)$/i.test(
+      name.trim(),
+    )
+  );
 }

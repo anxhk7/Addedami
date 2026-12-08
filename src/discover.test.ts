@@ -162,3 +162,24 @@ test('isOffered drops skipped folders, installers and Addedami', () => {
     false,
   );
 });
+
+test('isOffered keeps apps that only sound like installers', () => {
+  const offered = (target: string, name: string, args = '') =>
+    isOffered(target, name, [], args);
+  assert.equal(offered('C:\\W\\Layout.exe', 'Workshop Setup Designer'), true);
+  assert.equal(offered('C:\\W\\foo.exe', 'Foo Setup'), false);
+  assert.equal(offered('C:\\W\\foo.exe', 'Install Foo'), false);
+  assert.equal(offered('C:\\W\\foo.exe', 'Foo Installer'), false);
+  // A Squirrel app's shortcut starts it through Update.exe.
+  const update = 'C:\\Users\\a\\AppData\\Local\\Discord\\Update.exe';
+  assert.equal(offered(update, 'Discord', '--processStart Discord.exe'), true);
+  assert.equal(
+    offered(update, 'Discord', '--processStart "Discord.exe" -a'),
+    true,
+  );
+  assert.equal(offered(update, 'Update', '--checkForUpdates'), false);
+  assert.equal(
+    offered(update, 'Addedami', '--processStart Addedami.exe'),
+    false,
+  );
+});

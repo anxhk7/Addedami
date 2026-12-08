@@ -201,14 +201,25 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
+/** A start folder as Windows sees it: an empty one is the program's own. */
+export const startFolder = (cwd: string, target: string) =>
+  path.win32
+    .normalize(cwd || path.win32.dirname(target))
+    .replace(/\\+$/, '')
+    .toLowerCase();
+
 /**
  * Whether the library already launches the same thing: the same Steam or
  * Epic game, or the same file (Windows paths ignore case) with the same
- * arguments.
+ * arguments and, for a program, the same start folder, since a program can
+ * act differently started from elsewhere. A `cwd` left out isn't compared,
+ * as for a game file, which its emulator starts.
  */
 export function isInLibrary(
   library: Entry[],
-  entry: Pick<Entry, 'target' | 'args' | 'steamAppId' | 'epicApp'>,
+  entry: Pick<Entry, 'target' | 'args' | 'steamAppId' | 'epicApp'> & {
+    cwd?: string;
+  },
 ): boolean {
   // An older Epic shortcut names the game alone.
   const epicGame = (epicApp: string) => epicApp.split(':').at(-1);
@@ -220,7 +231,11 @@ export function isInLibrary(
         : !item.steamAppId &&
           !item.epicApp &&
           item.target.toLowerCase() === entry.target.toLowerCase() &&
-          item.args === entry.args,
+          item.args === entry.args &&
+          (entry.cwd === undefined ||
+            !!item.emulator ||
+            startFolder(item.cwd, item.target) ===
+              startFolder(entry.cwd, entry.target)),
   );
 }
 
