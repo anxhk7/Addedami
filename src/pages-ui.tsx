@@ -1,23 +1,17 @@
-import { createContext, useId, useRef, useState } from 'react';
+import { createContext, Fragment, useId, useRef, useState } from 'react';
 import { SYSTEMS, type EmulatorInfo, type SystemId } from './emulators.ts';
 import { cleanName, MAX_NAME, moveEntry, type Entry } from './library.ts';
 import {
   PAGE_ICONS,
+  removalNote,
   removePage,
   withConsolePages,
   type Page,
   type PageIcon,
   type Pages,
 } from './pages.ts';
-import {
-  GripIcon,
-  LeftIcon,
-  PAGE_ICON_VIEWS,
-  PlusIcon,
-  RightIcon,
-} from './icons.tsx';
+import { PAGE_ICON_VIEWS, PlusIcon } from './icons.tsx';
 import { LOGOS, pageLogo } from './logos.ts';
-import { dragToReorder } from './drag-reorder.ts';
 
 /** What an entry's ⋯ menu needs to move it to another page. */
 export type PageMove = {
@@ -43,42 +37,16 @@ export function PagesSettings(props: {
   onChange: (pages: Pages) => void;
 }) {
   const { pages, onChange } = props;
-  // A page just added, so its name field takes focus to be named.
-  const [added, setAdded] = useState<string | null>(null);
+  // A page is named before it's added; renaming, moving and removing pages
+  // happen on their tabs.
+  const [naming, setNaming] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
 
-  function update(id: string, change: Partial<Page>) {
+  function addPage(name: string) {
     onChange({
       ...pages,
-      list: pages.list.map((page) =>
-        page.id === id ? { ...page, ...change } : page,
-      ),
+      list: [...pages.list, { id: crypto.randomUUID(), name, icon: 'star' }],
     });
-  }
-
-  // Tabs follow this order, so left and right here are left and right there.
-  function move(id: string, step: -1 | 1) {
-    const at = pages.list.findIndex((page) => page.id === id);
-    onChange({ ...pages, list: moveEntry(pages.list, id, at + step) });
-    // React may move the row's node, which drops focus; put it back, on the
-    // other arrow if this one is now disabled at the end of the list.
-    requestAnimationFrame(() => {
-      const row = document.getElementById(`page-row-${id}`);
-      const arrow = (selector: string) =>
-        row?.querySelector<HTMLButtonElement>(selector);
-      (
-        arrow(`.page-move[data-step="${step}"]:enabled`) ??
-        arrow('.page-move:enabled')
-      )?.focus();
-    });
-  }
-
-  function addPage() {
-    const id = crypto.randomUUID();
-    onChange({
-      ...pages,
-      list: [...pages.list, { id, name: 'New page', icon: 'star' }],
-    });
-    setAdded(id);
   }
 
   function addStorePage(store: 'steam' | 'epic') {
@@ -121,33 +89,37 @@ export function PagesSettings(props: {
       </label>
       {pages.split && (
         <>
-          <ul className="page-list">
-            {pages.list.map((page, index) => (
-              <PageRow
-                key={page.id}
-                page={page}
-                focus={page.id === added}
-                canRemove={pages.list.length > 1}
-                first={index === 0}
-                last={index === pages.list.length - 1}
-                onMove={(step) => move(page.id, step)}
-                onChange={(change) => update(page.id, change)}
-                onRemove={() => onChange(removePage(pages, page.id))}
-                onNamed={() => setAdded(null)}
-                onDrop={(to) =>
-                  onChange({
-                    ...pages,
-                    list: moveEntry(pages.list, page.id, to),
-                  })
-                }
-              />
-            ))}
-          </ul>
           <div className="add-pages">
-            <button className="button plain add-page" onClick={addPage}>
-              <PlusIcon />
-              Add page
-            </button>
+            {naming ? (
+              <input
+                className="page-name"
+                aria-label="New page's name"
+                placeholder="Page name"
+                maxLength={MAX_NAME}
+                autoFocus
+                onBlur={(event) => {
+                  setNaming(false);
+                  const name = cleanName(event.currentTarget.value);
+                  if (name) addPage(name);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') event.currentTarget.value = '';
+                  if (event.key !== 'Escape' && event.key !== 'Enter') return;
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                  requestAnimationFrame(() => addButton.current?.focus());
+                }}
+              />
+            ) : (
+              <button
+                ref={addButton}
+                className="button plain add-page"
+                onClick={() => setNaming(true)}
+              >
+                <PlusIcon />
+                Add page
+              </button>
+            )}
             {(['steam', 'epic'] as const)
               .filter((store) => !pages.list.some((page) => page[store]))
               .map((store) => (
@@ -191,8 +163,10 @@ export function PagesSettings(props: {
           </div>
           <p className="hint">
             Console games go to their console page, and Steam and Epic games to
-            their store's page, when there is one. Drag a page by its dots to
-            reorder. To move items, use More actions or Select in grid view.
+            their store's page, when there is one. To rename, move or remove a
+            page, right-click its tab or use the ⋯ beside the open one; drag
+            tabs to reorder. To move items, use More actions or Select in grid
+            view.
           </p>
         </>
       )}
@@ -309,137 +283,172 @@ export const PageMark = ({ page }: { page: Page }) =>
     <PageIconView icon={page.icon} />
   );
 
-function PageRow(props: {
-  page: Page;
-  focus: boolean;
-  canRemove: boolean;
-  first: boolean;
-  last: boolean;
-  onMove: (step: -1 | 1) => void;
-  onChange: (change: Partial<Page>) => void;
-  onRemove: () => void;
-  onNamed: () => void;
-  /** Dropped after being dragged to a new place in the list. */
-  onDrop: (to: number) => void;
+/** The one page menu, opened from a tab; see PageMenu. */
+export const PAGE_MENU = 'page-menu';
+
+/**
+ * A page's menu, from its tab: rename it, change its icon, move it, remove
+ * it. Removing asks first and says where what's on the page goes; nothing
+ * leaves the library. `onDone` puts focus back on the page's tab.
+ */
+export function PageMenu(props: {
+  page: Page | undefined;
+  pages: Pages;
+  library: Entry[];
+  onChange: (pages: Pages) => void;
+  onRename: (id: string) => void;
+  onDone: (id: string) => void;
 }) {
-  const { page } = props;
-  const choices = useRef<HTMLDivElement>(null);
-  const id = `page-icons-${page.id}`;
-  const fixed = madeName(page);
-  return (
-    <li className="page-row" id={`page-row-${page.id}`}>
-      {/* Only the dots drag, so the name stays selectable. Mouse and touch:
-          the arrows do the same for keyboard and controller. */}
-      <span
-        className="page-grip"
-        aria-hidden="true"
-        title="Drag to move"
-        onPointerDown={(event) => {
-          const row = event.currentTarget.closest('li')!;
-          dragToReorder(
-            event.nativeEvent,
-            row,
-            [...row.parentElement!.querySelectorAll('li')],
-            row.closest<HTMLElement>('.panel')!,
-            props.onDrop,
-          );
-        }}
-      >
-        <GripIcon />
-      </span>
-      {/* A console or store page shows its logo where a page icon goes. */}
-      {!fixed && (
-        <>
-          <button
-            className="page-icon"
-            popoverTarget={id}
-            aria-label={`Icon for ${page.name}`}
-            title="Change icon"
-          >
-            <PageIconView icon={page.icon} />
-          </button>
-          <div
-            id={id}
-            ref={choices}
-            popover="auto"
-            className="icon-choices"
-            role="group"
-            aria-label={`Icon for ${page.name}`}
-          >
-            {PAGE_ICONS.map((icon) => (
-              <button
-                key={icon}
-                className="icon-choice"
-                aria-pressed={icon === page.icon}
-                title={label(icon)}
-                onClick={() => {
-                  choices.current?.hidePopover();
-                  props.onChange({ icon });
-                }}
-              >
-                <PageIconView icon={icon} />
-              </button>
-            ))}
+  const [mode, setMode] = useState<'menu' | 'icons' | 'remove'>('menu');
+  const { page, pages } = props;
+
+  function view(page: Page) {
+    const at = pages.list.findIndex((p) => p.id === page.id);
+    const close = (then: () => void) => {
+      document.getElementById(PAGE_MENU)?.hidePopover();
+      then();
+      props.onDone(page.id);
+    };
+    const change = (list: Page[]) =>
+      close(() => props.onChange({ ...pages, list }));
+    // Keyed views, so React mounts fresh buttons and Remove isn't pressed
+    // by the same press that asked for it.
+    if (mode === 'remove') {
+      const note = removalNote(props.library, pages, page.id);
+      return (
+        <Fragment key="remove">
+          <p className="page-menu-note">
+            <strong>Remove the {page.name} page?</strong>
+            {note && ` ${note}`}
+          </p>
+          <div className="page-menu-buttons">
+            <button
+              className="button plain"
+              autoFocus
+              onClick={() => setMode('menu')}
+            >
+              Cancel
+            </button>
+            <button
+              className="button danger"
+              onClick={() =>
+                close(() => props.onChange(removePage(pages, page.id)))
+              }
+            >
+              Remove
+            </button>
           </div>
-        </>
-      )}
-      {fixed && (
-        <span className="page-console" title={`Holds ${fixed} games`}>
-          <PageMark page={page} />
-          <span className="visually-hidden">{fixed} games</span>
-        </span>
-      )}
-      <input
-        // Keyed by the name, so a saved rename shows if it was tidied.
-        key={page.name}
-        className="page-name"
-        aria-label="Page name"
-        defaultValue={page.name}
-        maxLength={MAX_NAME}
-        autoFocus={props.focus}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={(event) => {
-          props.onNamed();
-          const name = cleanName(event.currentTarget.value);
-          if (!name) event.currentTarget.value = page.name;
-          else if (name !== page.name) props.onChange({ name });
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') event.currentTarget.value = page.name;
-          if (event.key === 'Escape' || event.key === 'Enter') {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-      />
-      <button
-        className="page-move"
-        data-step={-1}
-        disabled={props.first}
-        aria-label={`Move ${page.name} left`}
-        title="Move left"
-        onClick={() => props.onMove(-1)}
-      >
-        <LeftIcon />
-      </button>
-      <button
-        className="page-move"
-        data-step={1}
-        disabled={props.last}
-        aria-label={`Move ${page.name} right`}
-        title="Move right"
-        onClick={() => props.onMove(1)}
-      >
-        <RightIcon />
-      </button>
-      <button
-        className="button plain"
-        disabled={!props.canRemove}
-        aria-label={`Remove page ${page.name}`}
-        onClick={props.onRemove}
-      >
-        Remove page
-      </button>
-    </li>
+        </Fragment>
+      );
+    }
+    if (mode === 'icons') {
+      return (
+        <div key="icons" className="page-menu-icons" role="group">
+          {PAGE_ICONS.map((icon) => (
+            <button
+              key={icon}
+              className="icon-choice"
+              aria-pressed={icon === page.icon}
+              title={label(icon)}
+              autoFocus={icon === page.icon}
+              onClick={() =>
+                change(
+                  pages.list.map((p) =>
+                    p.id === page.id ? { ...p, icon } : p,
+                  ),
+                )
+              }
+            >
+              <PageIconView icon={icon} />
+            </button>
+          ))}
+        </div>
+      );
+    }
+    return (
+      <Fragment key="menu">
+        {/* Focused when Cancel brings the menu back. */}
+        <button
+          className="add-menu-item"
+          role="menuitem"
+          autoFocus
+          onClick={() => close(() => props.onRename(page.id))}
+        >
+          Rename
+        </button>
+        {/* A console or store page shows its logo, not an icon. */}
+        {!madeName(page) && (
+          <button
+            className="add-menu-item"
+            role="menuitem"
+            onClick={() => setMode('icons')}
+          >
+            Change icon
+          </button>
+        )}
+        <button
+          className="add-menu-item"
+          role="menuitem"
+          disabled={at === 0}
+          onClick={() => change(moveEntry(pages.list, page.id, at - 1))}
+        >
+          Move left
+        </button>
+        <button
+          className="add-menu-item"
+          role="menuitem"
+          disabled={at === pages.list.length - 1}
+          onClick={() => change(moveEntry(pages.list, page.id, at + 1))}
+        >
+          Move right
+        </button>
+        <button
+          className="add-menu-item danger"
+          role="menuitem"
+          disabled={pages.list.length < 2}
+          onClick={() => setMode('remove')}
+        >
+          Remove page…
+        </button>
+      </Fragment>
+    );
+  }
+
+  return (
+    <div
+      id={PAGE_MENU}
+      popover="auto"
+      className="add-menu page-menu"
+      role="menu"
+      aria-label={page ? `${page.name} page` : 'Page'}
+      onToggle={(event) => {
+        if (event.newState === 'open') {
+          event.currentTarget
+            .querySelector<HTMLElement>('button:enabled')
+            ?.focus();
+        } else {
+          setMode('menu');
+        }
+      }}
+      onKeyDown={(event) => {
+        const step = {
+          ArrowDown: 1,
+          ArrowRight: 1,
+          ArrowUp: -1,
+          ArrowLeft: -1,
+        }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const items = [
+          ...event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:enabled',
+          ),
+        ];
+        const now = items.indexOf(document.activeElement as HTMLElement);
+        items[(now + step + items.length) % items.length]?.focus();
+      }}
+    >
+      {page && view(page)}
+    </div>
   );
 }

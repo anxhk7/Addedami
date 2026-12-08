@@ -162,10 +162,13 @@ games show their emulator's icon.
 - The library starts with two pages, shown as tabs at the top left: Games
   (emulator, Steam, Epic and PC games) and Apps (everything else). Settings
   is the gear at the top right.
-- In Settings, add, rename, reorder and remove pages and give each an icon,
-  choose where games and programs go, or turn pages off for one library.
-- Reorder pages by dragging a row by its dots, or by dragging a tab at the
-  top (on a touch screen, hold it first). The arrows in Settings do the same.
+- Right-click a tab, or use the ⋯ beside the open one, to rename the page
+  where it stands, give it an icon, move it left or right, or remove it.
+  Removing asks first and says which pages its games and programs go to.
+  The menu key, Shift+F10 and a controller's X open it too.
+- Drag a tab to reorder the pages (on a touch screen, hold it first).
+- In Settings, add pages, choose where games and programs go, or turn pages
+  off for one library.
 - **Add console page** makes a page for one console, such as GameCube or Wii.
   It holds that console's emulator games, including ones added later;
   Addedami reads each disc to tell GameCube from Wii. Its tab shows the

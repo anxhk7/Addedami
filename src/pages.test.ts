@@ -12,6 +12,7 @@ import {
   pageKind,
   pageOf,
   parsePages,
+  removalNote,
   removePage,
   shownKind,
   withConsolePages,
@@ -40,6 +41,24 @@ test('games and programs sort to their pages unless put on one by hand', () => {
   assert.equal(pageOf(entry('d', { page: 'work' }), three), 'work');
   // A page that's gone: sorted again.
   assert.equal(pageOf(entry('e', { page: 'gone' }), three), 'apps');
+});
+
+test('removing a page says where what was on it goes', () => {
+  const library = [
+    entry('a', { emulator: 'dolphin', page: 'work' }),
+    entry('b', { page: 'work' }),
+    entry('c', { page: 'work' }),
+    entry('d'),
+  ];
+  assert.equal(
+    removalNote(library, three, 'work'),
+    'Its 3 items will appear in Games and Apps.',
+  );
+  assert.equal(
+    removalNote(library, three, 'apps'),
+    'Its 1 app will appear in Games.',
+  );
+  assert.equal(removalNote([], three, 'work'), null);
 });
 
 test("a console's games go to its page unless put elsewhere by hand", () => {
