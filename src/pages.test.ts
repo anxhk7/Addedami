@@ -144,8 +144,8 @@ test('saved pages are checked, and anything off falls back', () => {
 
 test('an entry keeps only a well-formed page', () => {
   const line = (page: string) => JSON.stringify([{ ...entry('a'), page }]);
-  assert.equal(parseLibrary(line('work'))[0].page, 'work');
-  assert.throws(() => parseLibrary(line('a"b')));
+  assert.equal(parseLibrary(line('work')).entries[0].page, 'work');
+  assert.deepEqual(parseLibrary(line('a"b')).entries, []);
 });
 
 test('moving on a page keeps the other pages in place', () => {

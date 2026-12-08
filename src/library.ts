@@ -157,13 +157,22 @@ export function newGameEntry(
 
 const FIELDS = ['id', 'name', 'target', 'args', 'cwd', 'icon'] as const;
 
-/** Parses library.json. Throws if the file isn't a list of valid entries. */
-export function parseLibrary(text: string): Entry[] {
+/**
+ * Parses library.json: its valid entries, and the rows that aren't, so one
+ * bad row doesn't cost the rest. Throws if the file isn't a list.
+ */
+export function parseLibrary(text: string): {
+  entries: Entry[];
+  invalid: unknown[];
+} {
   const data: unknown = JSON.parse(text);
-  if (!Array.isArray(data) || !data.every(isEntry)) {
+  if (!Array.isArray(data)) {
     throw new Error('The library file is not a list of entries.');
   }
-  return data;
+  return {
+    entries: data.filter(isEntry),
+    invalid: data.filter((row) => !isEntry(row)),
+  };
 }
 
 function isEntry(value: unknown): value is Entry {

@@ -60,7 +60,13 @@ import logo from './assets/branding/Addedami-Pearl.png';
 import { pageLogo } from './logos.ts';
 import { nearest, type Direction, type Rect } from './spatial.ts';
 import { due, held, type Action } from './gamepad.ts';
-import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
+import {
+  getSetting,
+  loadSettings,
+  onSettingsFailure,
+  retrySettings,
+  setSetting,
+} from './renderer-settings.ts';
 import { GetStarted } from './get-started.tsx';
 import './index.css';
 
@@ -89,6 +95,9 @@ type Tab = {
  * ignored until then, so a double-click or a held Enter starts it once.
  */
 const STARTED_FOR = 1500;
+
+const NOT_SAVED =
+  "Couldn't save your library, so that change didn't happen. Check that there's room on the drive, then try again.";
 
 function usePages() {
   const [pages, setPages] = useState(() => parsePages(getSetting(PAGES_KEY)));
@@ -194,6 +203,29 @@ function App() {
 
   // Remembered games folders are looked through once the library is on
   // screen; only new games are worth a word.
+  useEffect(
+    () =>
+      onSettingsFailure(() =>
+        setNotice({
+          at: latest.current.activeId,
+          tone: 'error',
+          messages: [
+            "Your settings changed for this session, but couldn't be saved to disk.",
+          ],
+          actions: [
+            {
+              label: 'Try again',
+              run: () => {
+                setNotice(null);
+                retrySettings();
+              },
+            },
+          ],
+        }),
+      ),
+    [],
+  );
+
   async function rescanAtStart(list: Entry[]) {
     const result = await api.rescanFolders();
     if (result.added === 0) return;
@@ -244,6 +276,7 @@ function App() {
       });
     });
     api.emulators().then(setEmulators);
+    return api.onLibrary(setLibrary);
   }, []);
 
   // Folder counts follow the library and the emulators; opening a page also
@@ -251,18 +284,48 @@ function App() {
   const refreshFolders = () => void api.folders().then(setFolderList);
   useEffect(refreshFolders, [library, emulators, activeId]);
 
+  /**
+   * Shows the library a change leaves. One that couldn't be saved shows the
+   * library as it still is on disk, and offers to try again.
+   */
+  async function change(
+    save: () => Promise<Entry[]>,
+    from = latest.current.activeId,
+  ) {
+    try {
+      setLibrary(await save());
+    } catch {
+      setLibrary(await api.list());
+      setNotice({
+        at: from,
+        tone: 'error',
+        messages: [NOT_SAVED],
+        actions: [
+          {
+            label: 'Try again',
+            run: () => {
+              setNotice(null);
+              void change(save, from);
+            },
+          },
+        ],
+      });
+    }
+  }
+
   const folders: Folders = {
     list: folderList,
     refresh: refreshFolders,
-    remove: async (folder, takeGames) => {
-      const result = await api.removeFolder(
-        folder.path,
-        folder.emulator,
-        takeGames,
-      );
-      setLibrary(result.library);
-      setFolderList(result.folders);
-    },
+    remove: (folder, takeGames) =>
+      change(async () => {
+        const result = await api.removeFolder(
+          folder.path,
+          folder.emulator,
+          takeGames,
+        );
+        setFolderList(result.folders);
+        return result.library;
+      }),
     rescan: async () => {
       const from = latest.current.activeId;
       setNotice(null);
@@ -332,7 +395,9 @@ function App() {
         .filter((entry) => !ownPage(entry, pages))
         .filter((entry) => pageOf(entry, pages) !== page.id)
         .map((entry) => entry.id);
-      if (elsewhere.length > 0) next = await api.setPage(elsewhere, page.id);
+      if (elsewhere.length > 0) {
+        next = await api.setPage(elsewhere, page.id).catch(() => next);
+      }
     }
     setLibrary(next);
     const landed = pages.split
@@ -472,7 +537,15 @@ function App() {
           label:
             problem.locate === 'game' ? 'Locate game file' : 'Locate program',
           run: async () => {
-            const next = await api.locate(entry.id);
+            const next = await api.locate(entry.id).catch(() => NOT_SAVED);
+            if (typeof next === 'string') {
+              setNotice({
+                at: latest.current.activeId,
+                tone: 'error',
+                messages: [next],
+              });
+              return;
+            }
             if (!next) return;
             setLibrary(next);
             again();
@@ -491,9 +564,23 @@ function App() {
   }
 
   async function chooseEmulator(kind: EmulatorKind) {
-    const list = await api.chooseEmulator(kind);
+    const list = await savedEmulators(api.chooseEmulator(kind));
     setEmulators(list);
     return list;
+  }
+
+  /** The emulators a change leaves, or as they were if it wasn't saved. */
+  function savedEmulators(saving: Promise<EmulatorInfo[]>) {
+    return saving.catch(() => {
+      setNotice({
+        at: latest.current.activeId,
+        tone: 'error',
+        messages: [
+          "Couldn't save your emulators, so that change didn't happen. Try again.",
+        ],
+      });
+      return api.emulators();
+    });
   }
 
   /**
@@ -536,28 +623,29 @@ function App() {
     );
   }
 
-  async function remove(ids: string[]) {
-    setLibrary(await api.remove(ids));
+  function remove(ids: string[]) {
+    return change(() => api.remove(ids));
   }
 
-  async function move(id: string, to: number) {
+  function move(id: string, to: number) {
     // Shown at once, so a dropped game doesn't jump back while main saves.
     setLibrary((current) => moveEntry(current, id, to));
-    setLibrary(await api.move(id, to));
+    return change(() => api.move(id, to));
   }
 
-  async function rename(entry: Entry, name: string) {
-    setLibrary(await api.rename(entry.id, name));
+  function rename(entry: Entry, name: string) {
+    return change(() => api.rename(entry.id, name));
   }
 
   async function cover(entry: Entry, how: CoverChoice) {
     const at = activeId;
-    const result =
+    const result = await (
       how === 'choose'
-        ? await api.chooseCover(entry.id)
+        ? api.chooseCover(entry.id)
         : how === 'reset'
-          ? await api.resetCover(entry.id)
-          : await api.coverFrom(entry.id, how);
+          ? api.resetCover(entry.id)
+          : api.coverFrom(entry.id, how)
+    ).catch(() => NOT_SAVED);
     if (result === null) return;
     if (typeof result === 'string') {
       setNotice({ at, tone: 'error', messages: [result] });
@@ -633,7 +721,7 @@ function App() {
             add(() => api.addGamesFolder(kind), 'settings')
           }
           onClearEmulator={async (kind) =>
-            setEmulators(await api.clearEmulator(kind))
+            setEmulators(await savedEmulators(api.clearEmulator(kind)))
           }
           onGetStarted={() => setGetStarted({ from: 'settings' })}
         />
@@ -682,8 +770,8 @@ function App() {
       ? {
           pages: pages.list,
           pageOf: (entry: Entry) => pageOf(entry, pages),
-          onMove: async (ids: string[], page: string) =>
-            setLibrary(await api.setPage(ids, page)),
+          onMove: (ids: string[], page: string) =>
+            change(() => api.setPage(ids, page)),
         }
       : null;
 

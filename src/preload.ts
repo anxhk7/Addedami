@@ -57,11 +57,33 @@ const api = {
     ipcRenderer.invoke('startup:set', on),
   list: (...none: []): Promise<Entry[]> =>
     ipcRenderer.invoke('library:list', ...none),
+  /** Calls back when main changes the library on its own. Returns an unsubscribe. */
+  onLibrary: (listener: (library: Entry[]) => void) => {
+    const relay = (_event: IpcRendererEvent, library: Entry[]) =>
+      listener(library);
+    ipcRenderer.on('library:changed', relay);
+    return () => {
+      ipcRenderer.off('library:changed', relay);
+    };
+  },
   /** Programs, Steam and Epic games and emulators on this PC, as far as new. */
   find: (
     ...none: []
   ): Promise<{ programs: FoundProgram[]; emulators: FoundEmulator[] }> =>
     ipcRenderer.invoke('discover:find', ...none),
+  onDiscovery: (
+    listener: (phase: string, programs: FoundProgram[]) => void,
+  ) => {
+    const receive = (
+      _event: IpcRendererEvent,
+      phase: string,
+      programs: FoundProgram[],
+    ) => listener(phase, programs);
+    ipcRenderer.on('discover:progress', receive);
+    return () => {
+      ipcRenderer.off('discover:progress', receive);
+    };
+  },
   /**
    * The games folders a set-up emulator lists in its own settings, as far as
    * they hold new games; add them with `addFound`.

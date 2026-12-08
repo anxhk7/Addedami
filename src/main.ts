@@ -179,6 +179,7 @@ import {
   thumbnailUrl,
   xboxSerial,
 } from './libretro.ts';
+import { catalogEdits } from './catalog.ts';
 import { mainColor } from './color.ts';
 import { largestIcon, programDescription } from './peicon.ts';
 
@@ -205,93 +206,240 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'cover', privileges: { standard: true, secure: true } },
 ]);
 
-/** Saves a value as JSON by way of a temp file, one write at a time. */
-function jsonSaver(file: () => string, value: () => unknown) {
-  let saving = Promise.resolve();
-  return () => {
-    const json = JSON.stringify(value(), null, 2);
-    const target = file();
-    // Queue writes so two saves never race on the temp file.
-    saving = saving
-      .catch(() => {})
-      .then(async () => {
-        await fs.writeFile(`${target}.tmp`, json);
-        await fs.rename(`${target}.tmp`, target);
-      });
-    return saving;
+// Two processes would each hold their own copy of the library and save it
+// over the other's, so a second start only brings the first one forward.
+if (!started && !app.requestSingleInstanceLock()) app.exit();
+
+app.on('second-instance', () => {
+  const window = BrowserWindow.getAllWindows()[0];
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+});
+
+const profileFile = (name: string) => path.join(app.getPath('userData'), name);
+
+/**
+ * Writes JSON through a temp file of its own, so a failed write leaves the
+ * old file whole and two writes never share a temp file.
+ */
+async function writeJson(file: string, value: unknown) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temp, JSON.stringify(value, null, 2));
+    await fs.rename(temp, file);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Changes a value kept in a profile file, one change at a time: each is made
+ * from the value as it is then, written, and kept only once it's on disk, so
+ * nothing is served that the file doesn't hold. Resolves to the value after
+ * the change; rejects, changing nothing, if it couldn't be written.
+ */
+function changer<T>(file: () => string, get: () => T, set: (value: T) => void) {
+  let queue: Promise<unknown> = Promise.resolve();
+  return (change: (now: T) => T): Promise<T> => {
+    const run = queue.then(async () => {
+      const next = change(get());
+      if (next !== get()) {
+        await writeJson(file(), next);
+        set(next);
+      }
+      return get();
+    });
+    queue = run.catch(() => {});
+    return run;
   };
 }
 
-let library: Entry[] = [];
-const libraryFile = () => path.join(app.getPath('userData'), 'library.json');
+/** What was wrong with the profile's files at start, told once it's open. */
+const loadProblems: string[] = [];
 
-async function loadLibrary() {
-  let text: string;
+/**
+ * Reads a profile file: null if there's none yet. One that can't be read
+ * throws, so the app stops rather than save over it. One that won't parse
+ * is moved aside, and the copy kept at the last start that read it is used
+ * instead, if there is one.
+ */
+async function readProfile<T>(
+  name: string,
+  parse: (text: string) => T,
+  what: string,
+  intact: (value: T) => boolean = () => true,
+): Promise<T | null> {
+  const file = profileFile(name);
+  const copy = file.replace(/\.json$/, '.last-good.json');
+  const text = await readIfThere(file);
+  if (text === null) {
+    const backup = await readIfThere(copy);
+    if (backup === null) return null;
+    const value = parse(backup);
+    await writeJson(file, JSON.parse(backup));
+    loadProblems.push(what + ' was missing. The saved backup was restored.');
+    return value;
+  }
   try {
-    text = await fs.readFile(libraryFile(), 'utf8');
+    const value = parse(text);
+    if (intact(value)) await writeJson(copy, JSON.parse(text)).catch(() => {});
+    return value;
+  } catch {
+    const aside = await setAside(file);
+    const kept = await readIfThere(copy).catch(() => null);
+    let value: T | null = null;
+    try {
+      value = kept === null ? null : parse(kept);
+    } catch {
+      // The copy is damaged too: start over.
+    }
+    if (value !== null) await fs.copyFile(copy, file);
+    loadProblems.push(
+      `${what} couldn't be read, so ${value === null ? 'it starts over' : 'the copy from an earlier start is used'}. The damaged file was kept at ${aside}`,
+    );
+    return value;
+  }
+}
+
+async function readIfThere(file: string): Promise<string | null> {
+  try {
+    return await fs.readFile(file, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
-  try {
-    library = parseLibrary(text);
-  } catch {
-    // Move the unreadable file aside instead of overwriting it on next save.
-    const backup = libraryFile().replace(/\.json$/, `.${Date.now()}.bad.json`);
-    await fs.rename(libraryFile(), backup);
-    dialog.showErrorBox(
-      'Addedami',
-      `Your library file couldn't be read, so Addedami started a new one. The old file was kept at:\n${backup}`,
-    );
-  }
 }
 
-const saveLibrary = jsonSaver(libraryFile, () => library);
+/** Moves a damaged file out of the way, keeping it; resolves to its new path. */
+async function setAside(file: string) {
+  const aside = file.replace(/\.json$/, `.${Date.now()}.bad.json`);
+  await fs.rename(file, aside);
+  return aside;
+}
+
+let library: Entry[] = [];
+const libraryFile = () => profileFile('library.json');
+
+async function loadLibrary() {
+  const read = await readProfile(
+    'library.json',
+    parseLibrary,
+    'Your library',
+    (value) => value.invalid.length === 0,
+  );
+  if (!read) return;
+  library = read.entries;
+  if (read.invalid.length === 0) return;
+  // The rest still opens; the rows that don't read are kept in a file of
+  // their own, as the whole file was.
+  const aside = libraryFile().replace(/\.json$/, `.${Date.now()}.bad.json`);
+  await fs.copyFile(libraryFile(), aside);
+  await writeJson(libraryFile(), library);
+  const items = read.invalid.length === 1 ? 'item' : 'items';
+  loadProblems.push(
+    `${read.invalid.length} ${items} in your library couldn't be read and ${read.invalid.length === 1 ? 'was' : 'were'} left out. The file as it was is kept at ${aside}`,
+  );
+}
 
 let emulatorPaths: EmulatorPaths = {};
-const emulatorsFile = () =>
-  path.join(app.getPath('userData'), 'emulators.json');
+const emulatorsFile = () => profileFile('emulators.json');
 
 async function loadEmulators() {
-  try {
-    emulatorPaths = parseEmulatorPaths(
-      await fs.readFile(emulatorsFile(), 'utf8'),
-    );
-  } catch {
-    // Missing or unreadable: no emulators set up; they're quick to redo.
-  }
+  emulatorPaths =
+    (await readProfile(
+      'emulators.json',
+      (text) => {
+        const d = JSON.parse(text);
+        if (!d || typeof d !== 'object' || Array.isArray(d))
+          throw Error('Invalid emulators file');
+        return parseEmulatorPaths(text);
+      },
+      'Your emulators',
+    )) ?? {};
 }
 
-const saveEmulators = jsonSaver(emulatorsFile, () => emulatorPaths);
+const changeEmulators = changer(
+  emulatorsFile,
+  () => emulatorPaths,
+  (value) => (emulatorPaths = value),
+);
 
 let gameFolders: RememberedFolder[] = [];
-const foldersFile = () =>
-  path.join(app.getPath('userData'), 'gamefolders.json');
+const foldersFile = () => profileFile('gamefolders.json');
 
 async function loadFolders() {
-  try {
-    gameFolders = parseGameFolders(await fs.readFile(foldersFile(), 'utf8'));
-  } catch {
-    // Missing or unreadable: no folders remembered; adding one starts over.
-  }
+  gameFolders =
+    (await readProfile(
+      'gamefolders.json',
+      (text) => {
+        if (!Array.isArray(JSON.parse(text)))
+          throw Error('Invalid games folder file');
+        return parseGameFolders(text);
+      },
+      'Your games folders',
+    )) ?? [];
 }
 
-const saveFolders = jsonSaver(foldersFile, () => gameFolders);
+const catalogJournal = () => profileFile('catalog-pending.json');
+const finishCatalog = () => fs.rm(catalogJournal(), { force: true });
+const changeCatalog = catalogEdits(
+  () => ({ library, folders: gameFolders }),
+  (next) => {
+    library = next.library;
+    gameFolders = next.folders;
+  },
+  (next) => writeJson(libraryFile(), next),
+  (next) => writeJson(foldersFile(), next),
+  (before) => writeJson(catalogJournal(), before),
+  finishCatalog,
+);
+const changeLibrary = async (change: (now: Entry[]) => Entry[]) =>
+  (await changeCatalog((now) => ({ ...now, library: change(now.library) })))
+    .library;
+const changeFolders = async (
+  change: (now: RememberedFolder[]) => RememberedFolder[],
+) =>
+  (await changeCatalog((now) => ({ ...now, folders: change(now.folders) })))
+    .folders;
+
+async function recoverCatalog() {
+  const text = await readIfThere(catalogJournal());
+  if (text === null) return;
+  const before = JSON.parse(text);
+  if (!Array.isArray(before?.library) || !Array.isArray(before?.folders)) {
+    throw new Error(
+      'The interrupted library save could not be recovered. Your profile has been preserved.',
+    );
+  }
+  for (const [file, value] of [
+    [libraryFile(), before.library],
+    [foldersFile(), before.folders],
+  ] as const) {
+    if ((await readIfThere(file)) !== JSON.stringify(value, null, 2))
+      await writeJson(file, value);
+  }
+  await finishCatalog();
+}
 
 // Null until settings.json exists; the page then brings over what it kept in
 // localStorage, where settings lived before.
 let settings: Settings | null = null;
-const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+const settingsFile = () => profileFile('settings.json');
 
 async function loadSettings() {
-  try {
-    settings = parseSettings(await fs.readFile(settingsFile(), 'utf8'));
-  } catch {
-    // Missing or unreadable: the page starts from localStorage or defaults.
-  }
+  settings = await readProfile('settings.json', parseSettings, 'Your settings');
 }
 
-const saveSettings = jsonSaver(settingsFile, () => settings);
+// The page's prefers-color-scheme and the title bar both follow this.
+
+const changeSettings = changer(
+  settingsFile,
+  () => settings,
+  (value) => (settings = value),
+);
 
 /**
  * What Settings shows: every known emulator and where it is, if set up. The
@@ -327,7 +475,7 @@ async function discImage(file: string): Promise<string | null> {
   const stat = await fs.stat(file).catch(() => null);
   // A sheet is text a few lines long; don't read a big file renamed.
   if (!stat || stat.size > 64 * 1024) return null;
-  const text = await fs.readFile(file, 'latin1');
+  const text = await fs.readFile(file, 'utf8');
   const track = sheet === '.cue' ? cueDataFile(text) : gdiDataFile(text);
   return track && path.join(path.dirname(file), track);
 }
@@ -341,7 +489,7 @@ async function dumpProblem(file: string): Promise<string | null> {
   const stat = await fs.stat(file).catch(() => null);
   if (!stat?.isFile()) return null;
   // A sheet is text a few lines long; a big file renamed lists no tracks.
-  const text = stat.size <= 64 * 1024 ? await fs.readFile(file, 'latin1') : '';
+  const text = stat.size <= 64 * 1024 ? await fs.readFile(file, 'utf8') : '';
   const items = await fs
     .readdir(path.dirname(file), { withFileTypes: true })
     .catch(() => []);
@@ -380,20 +528,50 @@ async function programName(exe: string, fallback: string): Promise<string> {
   return (description && cleanName(description)) || fallback;
 }
 
-/** Each program's large icon, read from its .exe once per run. */
-const largeIcons = new Map<string, Promise<Buffer | null>>();
+/**
+ * Programs' large icons, read from their .exe again only when it changes.
+ * Map order is use order, so past ICON_CACHE bytes the least used go.
+ */
+const largeIcons = new Map<
+  string,
+  { stamp: string; bytes: number; icon: Promise<Buffer | null> }
+>();
+const ICON_CACHE = 32 * 1024 * 1024;
 
-function largeIcon(exe: string): Promise<Buffer | null> {
-  let icon = largeIcons.get(exe);
-  if (!icon) {
-    icon = readFrom(exe, largestIcon)
+async function largeIcon(exe: string): Promise<Buffer | null> {
+  const stat = await fs.stat(exe).catch(() => null);
+  if (!stat?.isFile()) return null;
+  const stamp = `${stat.size}:${stat.mtimeMs}`;
+  let cached = largeIcons.get(exe);
+  largeIcons.delete(exe);
+  if (cached?.stamp !== stamp) {
+    const fresh = {
+      stamp,
+      bytes: 0,
+      icon: Promise.resolve<Buffer | null>(null),
+    };
+    fresh.icon = readFrom(exe, largestIcon)
       .then((png) =>
         png && !nativeImage.createFromBuffer(png).isEmpty() ? png : null,
       )
-      .catch(() => null);
-    largeIcons.set(exe, icon);
+      .catch(() => null)
+      .then((png) => {
+        fresh.bytes = png?.length ?? 0;
+        trimIcons();
+        return png;
+      });
+    cached = fresh;
   }
-  return icon;
+  largeIcons.set(exe, cached);
+  return cached.icon;
+}
+
+function trimIcons() {
+  let total = 0;
+  for (const [exe, { bytes }] of [...largeIcons].reverse()) {
+    total += bytes;
+    if (total > ICON_CACHE) largeIcons.delete(exe);
+  }
 }
 
 /** A program's case color, from its large icon, else its small one. */
@@ -405,25 +583,77 @@ async function iconColorOf(entry: Entry): Promise<string | undefined> {
   return (image.isEmpty() ? null : mainColor(image.toBitmap())) ?? undefined;
 }
 
-/** Programs added before cases took their icon's color get it. */
-async function recordIconColors() {
-  let changed = false;
-  for (const [index, entry] of library.entries()) {
-    if (
-      entry.emulator ||
-      entry.steamAppId ||
-      entry.epicApp ||
-      entry.iconColor
-    ) {
-      continue;
+/** Runs `work` on each item, at most `limit` at once. */
+async function eachLimited<T>(
+  items: T[],
+  limit: number,
+  work: (item: T) => Promise<void>,
+) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await work(items[next++]);
+  };
+  await Promise.all(Array.from({ length: limit }, worker));
+}
+
+/**
+ * Fills in what entries from older versions lack: a program's case color,
+ * a game's console. Runs after the window opens, a few files at a time, and
+ * passes over drives that don't answer; what can't be told is tried again
+ * next start. Each value is only set where the entry still lacks it, so an
+ * edit made meanwhile stays.
+ */
+async function fillInOldEntries() {
+  const colors = new Map<string, string>();
+  const consoles = new Map<string, SystemId>();
+  const stale = library.filter(
+    (entry) =>
+      (entry.emulator && !entry.system) ||
+      (!entry.emulator &&
+        !entry.steamAppId &&
+        !entry.epicApp &&
+        !entry.iconColor),
+  );
+  const sources = new Map(stale.map((entry) => [entry.id, entry]));
+  await eachLimited(stale, 4, async (entry) => {
+    if (!(await answers(entry.target))) return;
+    if (entry.emulator) {
+      const system = await consoleOf(entry.target, entry.emulator);
+      if (system) consoles.set(entry.id, system);
+    } else {
+      const color = await iconColorOf(entry);
+      if (color) colors.set(entry.id, color);
     }
-    const iconColor = await iconColorOf(entry);
-    if (iconColor) {
-      library[index] = { ...entry, iconColor };
-      changed = true;
-    }
+  });
+  if (colors.size === 0 && consoles.size === 0) return;
+  await changeLibrary((now) =>
+    now.map((entry) => {
+      const original = sources.get(entry.id);
+      if (
+        !original ||
+        original.target !== entry.target ||
+        original.icon !== entry.icon
+      )
+        return entry;
+      const iconColor = entry.iconColor ?? colors.get(entry.id);
+      const system = entry.system ?? consoles.get(entry.id);
+      return iconColor === entry.iconColor && system === entry.system
+        ? entry
+        : {
+            ...entry,
+            ...(iconColor && { iconColor }),
+            ...(system && { system }),
+          };
+    }),
+  );
+  publishLibrary();
+}
+
+/** Tells the windows the library changed without their asking. */
+function publishLibrary() {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send('library:changed', library);
   }
-  if (changed) await saveLibrary();
 }
 
 /**
@@ -464,23 +694,6 @@ async function foundConsole(
   return disc ?? (await consoleOf(file, kind));
 }
 
-/**
- * Games added before their console was recorded get it, so console pages
- * find them. Ones that can't be told are tried again next start.
- */
-async function recordConsoles() {
-  let changed = false;
-  for (const [index, entry] of library.entries()) {
-    if (!entry.emulator || entry.system) continue;
-    const system = await consoleOf(entry.target, entry.emulator);
-    if (system) {
-      library[index] = { ...entry, system };
-      changed = true;
-    }
-  }
-  if (changed) await saveLibrary();
-}
-
 const realPath = (file: string) => fs.realpath(file).catch(() => file);
 
 /**
@@ -495,16 +708,14 @@ async function addFromPaths(
   page?: SystemId,
 ): Promise<AddResult> {
   const errors: string[] = [];
-  let added = 0;
   let skipped = 0;
-  // Checked as it goes in: another add may have taken it while it was read.
+  const batch: Entry[] = [];
   const keep = (entry: Entry) => {
-    if (isInLibrary(library, entry)) {
+    if (isInLibrary(library, entry) || isInLibrary(batch, entry)) {
       skipped++;
       return;
     }
-    library.push(entry);
-    added++;
+    batch.push(entry);
   };
   for (const given of paths) {
     // An 8.3 name or a link becomes the file's own path, so a file added
@@ -565,8 +776,14 @@ async function addFromPaths(
       errors.push(`Couldn't add ${path.basename(source)}: ${reason}`);
     }
   }
-  await saveLibrary();
-  return { library, added, skipped, errors };
+  // Checked again as it goes in: another add may have taken one meanwhile.
+  let added = 0;
+  await changeLibrary((now) => {
+    const fresh = batch.filter((entry) => !isInLibrary(now, entry));
+    added = fresh.length;
+    return fresh.length > 0 ? [...now, ...fresh] : now;
+  });
+  return { library, added, skipped: skipped + batch.length - added, errors };
 }
 
 /** A library entry for a game, played by the first of `kinds` set up. */
@@ -637,6 +854,14 @@ const nothingAdded = (errors: string[] = []): AddResult => ({
   skipped: 0,
   errors,
 });
+
+/** An add whose library couldn't be saved reports it as its result. */
+const saved = <T extends AddResult>(adding: Promise<T>) =>
+  adding.catch((error: unknown) =>
+    nothingAdded([
+      `Couldn't save your library, so nothing was added: ${error instanceof Error ? error.message : String(error)}`,
+    ]),
+  );
 
 async function pickAndAdd(
   event: IpcMainInvokeEvent,
@@ -766,12 +991,11 @@ async function addFolders(
       );
       continue;
     }
-    const remembered = withFolder(gameFolders, folder);
-    if (remembered.coveredBy) {
-      notes.push(`${remembered.coveredBy.path} already covers ${folder.path}.`);
+    const covering = withFolder(gameFolders, folder).coveredBy;
+    if (covering) {
+      notes.push(`${covering.path} already covers ${folder.path}.`);
     } else {
-      gameFolders = remembered.folders;
-      await saveFolders();
+      await changeFolders((now) => withFolder(now, folder).folders);
     }
     results.push(await addFromPaths(games, emulator, page));
   }
@@ -823,8 +1047,7 @@ async function removeEntries(ids: unknown[]) {
   const covers = library
     .filter((item) => gone.has(item.id) && item.cover)
     .map((item) => customCoverFile(item.id));
-  library = library.filter((item) => !gone.has(item.id));
-  await saveLibrary();
+  await changeLibrary((now) => now.filter((item) => !gone.has(item.id)));
   // After the save: a cover left behind is harmless, a lost one isn't.
   await Promise.all(
     covers.map((file) => file && fs.rm(file, { force: true }).catch(() => {})),
@@ -848,8 +1071,7 @@ async function removeFolder(file: unknown, kind: unknown, games: unknown) {
           .filter((entry) => folderOf(entry, gameFolders) === folder)
           .map((entry) => entry.id)
       : [];
-  gameFolders = gameFolders.filter((item) => item !== folder);
-  await saveFolders();
+  await changeFolders((now) => now.filter((item) => item !== folder));
   if (ids.length > 0) await removeEntries(ids);
 }
 
@@ -1398,25 +1620,41 @@ async function addFound(choices: unknown): Promise<AddResult> {
   }
   found.clear();
   // One already set up keeps its .exe.
-  const newSetUps = setUps.filter(({ emulator }) => !emulatorPaths[emulator]);
-  for (const { emulator, exe } of newSetUps) emulatorPaths[emulator] = exe;
-  if (newSetUps.length > 0) await saveEmulators();
+  await changeEmulators((now) => {
+    const fresh = setUps.filter(({ emulator }) => !now[emulator]);
+    if (fresh.length === 0) return now;
+    return {
+      ...now,
+      ...Object.fromEntries(fresh.map(({ emulator, exe }) => [emulator, exe])),
+    };
+  });
   const first = await addFromPaths(apps);
   const before = new Set(library.map((entry) => entry.id));
   const second = await addFromPaths(games);
-  if (second.added > 0) {
-    const page = parsePages(settings?.['addedami.pages'] ?? null).games;
-    library = library.map((entry) =>
-      before.has(entry.id) ? entry : { ...entry, page },
-    );
-  }
+  const gameIds = new Set(
+    library.map((entry) => entry.id).filter((id) => !before.has(id)),
+  );
   let added = 0;
-  for (const game of storeGames) {
-    if (isInLibrary(library, { target: '', args: '', ...game })) continue;
-    library.push({ id: randomUUID(), target: '', args: '', cwd: '', ...game });
-    added++;
-  }
-  if (second.added > 0 || added > 0) await saveLibrary();
+  await changeLibrary((now) => {
+    const page = parsePages(settings?.['addedami.pages'] ?? null).games;
+    const placed =
+      gameIds.size > 0
+        ? now.map((entry) =>
+            gameIds.has(entry.id) ? { ...entry, page } : entry,
+          )
+        : now;
+    const fresh = storeGames
+      .filter((game) => !isInLibrary(now, { target: '', args: '', ...game }))
+      .map((game) => ({
+        id: randomUUID(),
+        target: '',
+        args: '',
+        cwd: '',
+        ...game,
+      }));
+    added = fresh.length;
+    return fresh.length > 0 ? [...placed, ...fresh] : placed;
+  });
   // After the games page is set, so emulator games reach their console's page.
   // One whose emulator was unticked is left: nothing would play its games.
   const total = combined([
@@ -1795,12 +2033,23 @@ async function gameCubeSaveFiles(folder: string, depth = 0) {
  * Where the cover the user chose for an entry is kept. Null for an ID that
  * isn't safe in a file name, which only a hand-edited library could hold.
  */
-function customCoverFile(id: string): string | null {
-  return /^[\w-]{1,64}$/.test(id)
-    ? path.join(app.getPath('userData'), 'covers', 'custom', `${id}.png`)
-    : null;
+function customCoverFile(id: string, version?: string): string | null {
+  if (!/^[\w-]{1,64}$/.test(id) || (version && !/^\d{1,20}$/.test(version)))
+    return null;
+  const name = version ? id + '.' + version + '.png' : id + '.png';
+  return path.join(app.getPath('userData'), 'covers', 'custom', name);
 }
 
+// Older profiles stored a single image per entry. New saves publish a fresh
+// image through the library so a failed save cannot replace its previous art.
+async function discardCover(entry: Entry) {
+  if (!entry.cover) return;
+  for (const version of [entry.cover, undefined]) {
+    const file = customCoverFile(entry.id, version);
+    if (file) await fs.rm(file, { force: true }).catch(() => {});
+  }
+}
+let lastCoverVersion = 0;
 /**
  * Makes an image the entry's cover. Only a copy is kept, scaled to at most
  * twice the widest case (300px), so the original can move or go. PNG keeps
@@ -1812,7 +2061,10 @@ async function chooseCover(
   id: unknown,
 ): Promise<Entry[] | string | null> {
   const entry = library.find((item) => item.id === id);
-  const target = entry && customCoverFile(entry.id);
+  const version = String(
+    (lastCoverVersion = Math.max(Date.now(), lastCoverVersion + 1)),
+  );
+  const target = entry && customCoverFile(entry.id, version);
   if (!entry || !target) return null;
   const result = await openDialog(event, {
     title: `Choose a cover for ${entry.name}`,
@@ -1841,12 +2093,23 @@ async function chooseCover(
     });
   }
   await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(target, image.toPNG());
-  library = library.map((item) =>
-    item.id === entry.id ? { ...item, cover: String(Date.now()) } : item,
-  );
-  await saveLibrary();
-  return library;
+  await fs.writeFile(target, image.toPNG(), { flag: 'wx' });
+  let old: Entry | undefined;
+  try {
+    const next = await changeLibrary((now) => {
+      old = now.find((item) => item.id === entry.id);
+      if (!old) return now;
+      return now.map((item) =>
+        item === old ? { ...item, cover: version } : item,
+      );
+    });
+    if (old) await discardCover(old);
+    else await fs.rm(target, { force: true });
+    return next;
+  } catch (error) {
+    await fs.rm(target, { force: true }).catch(() => {});
+    throw error;
+  }
 }
 
 /** Drops the entry's chosen cover, so its own art (if any) shows again. */
@@ -1857,14 +2120,16 @@ async function chooseCover(
 async function resetCover(id: unknown): Promise<Entry[]> {
   const entry = library.find((item) => item.id === id);
   if (!entry?.cover && !entry?.coverSystem) return library;
-  const file = customCoverFile(entry.id);
-  if (file) await fs.rm(file, { force: true });
-  library = library.map((item) => {
-    if (item.id !== entry.id) return item;
-    const { cover: _cover, coverSystem: _system, ...rest } = item;
-    return rest;
-  });
-  await saveLibrary();
+  // The entry lets go of the file before it's deleted, so a failed save
+  // never leaves it pointing at nothing.
+  await changeLibrary((now) =>
+    now.map((item) => {
+      if (item.id !== entry.id) return item;
+      const { cover: _cover, coverSystem: _system, ...rest } = item;
+      return rest;
+    }),
+  );
+  await discardCover(entry);
   return library;
 }
 
@@ -1872,12 +2137,17 @@ async function resetCover(id: unknown): Promise<Entry[]> {
 async function coverFrom(id: unknown, system: unknown): Promise<Entry[]> {
   const entry = library.find((item) => item.id === id);
   if (!entry || !isSystemId(system)) return library;
-  await resetCover(entry.id);
-  library = library.map((item) =>
-    item.id === entry.id ? { ...item, coverSystem: system } : item,
+  let previous: Entry | undefined;
+  const next = await changeLibrary((now) =>
+    now.map((item) => {
+      if (item.id !== entry.id) return item;
+      previous = item;
+      const { cover: _old, ...rest } = item;
+      return { ...rest, coverSystem: system };
+    }),
   );
-  await saveLibrary();
-  return library;
+  if (previous) await discardCover(previous);
+  return next;
 }
 
 /**
@@ -2416,12 +2686,12 @@ function registerIpc() {
     'settings:get',
     noArgs(() => settings),
   );
-  ipcMain.handle('settings:set', (_event, key: unknown, value: unknown) => {
-    const changed = withSetting(settings, key, value);
-    if (!changed) return;
-    settings = changed;
-    return saveSettings();
-  });
+  ipcMain.handle(
+    'settings:set',
+    async (_event, key: unknown, value: unknown) => {
+      await changeSettings((now) => withSetting(now, key, value) ?? now);
+    },
+  );
   // Null when not installed, as in development: there's no Update.exe.
   // Windows' own Startup apps switch counts, so read whether it will run.
   ipcMain.handle(
@@ -2447,7 +2717,7 @@ function registerIpc() {
     ownFolders(kind),
   );
   ipcMain.handle('discover:add', (_event, choices: unknown) =>
-    addFound(choices),
+    saved(addFound(choices)),
   );
   // Steam and Epic games come as the .url shortcuts they put on the desktop.
   ipcMain.handle('library:add-programs', (event, source: unknown) => {
@@ -2456,27 +2726,31 @@ function registerIpc() {
     if (!store && source !== 'programs' && source !== 'pc-game') {
       return nothingAdded();
     }
-    return pickAndAdd(
-      event,
-      store
-        ? {
-            title: `Add ${store === 'Epic' ? 'an Epic' : 'a Steam'} game`,
-            defaultPath: app.getPath('desktop'),
-            properties: ['openFile', 'multiSelections'],
-            filters: [{ name: `${store} game shortcuts`, extensions: ['url'] }],
-          }
-        : {
-            title: source === 'pc-game' ? 'Add a PC game' : 'Add a program',
-            defaultPath: app.getPath('desktop'),
-            properties: ['openFile', 'multiSelections'],
-            // Steam and Epic games come as .url shortcuts.
-            filters: [
-              {
-                name: 'Programs and shortcuts',
-                extensions: ['exe', 'lnk', 'url'],
-              },
-            ],
-          },
+    return saved(
+      pickAndAdd(
+        event,
+        store
+          ? {
+              title: `Add ${store === 'Epic' ? 'an Epic' : 'a Steam'} game`,
+              defaultPath: app.getPath('desktop'),
+              properties: ['openFile', 'multiSelections'],
+              filters: [
+                { name: `${store} game shortcuts`, extensions: ['url'] },
+              ],
+            }
+          : {
+              title: source === 'pc-game' ? 'Add a PC game' : 'Add a program',
+              defaultPath: app.getPath('desktop'),
+              properties: ['openFile', 'multiSelections'],
+              // Steam and Epic games come as .url shortcuts.
+              filters: [
+                {
+                  name: 'Programs and shortcuts',
+                  extensions: ['exe', 'lnk', 'url'],
+                },
+              ],
+            },
+      ),
     );
   });
   ipcMain.handle('emulators:list', noArgs(emulatorList));
@@ -2489,8 +2763,8 @@ function registerIpc() {
       filters: [{ name: 'Programs', extensions: ['exe'] }],
     });
     if (!result.canceled) {
-      emulatorPaths[kind] = result.filePaths[0];
-      await saveEmulators();
+      const exe = result.filePaths[0];
+      await changeEmulators((now) => ({ ...now, [kind]: exe }));
     }
     return emulatorList();
   });
@@ -2512,9 +2786,11 @@ function registerIpc() {
         filters: [gameFilter(kind, page)],
       });
       if (result.canceled) return nothingAdded();
-      return page
-        ? addForConsole(result.filePaths, kind, page)
-        : addFromPaths(result.filePaths, kind);
+      return saved(
+        page
+          ? addForConsole(result.filePaths, kind, page)
+          : addFromPaths(result.filePaths, kind),
+      );
     },
   );
   ipcMain.handle('folders:list', noArgs(folderList));
@@ -2543,7 +2819,7 @@ function registerIpc() {
         path: folder,
         recursive: true,
       }));
-      return done(await addFolders(folders, page));
+      return done(await saved(addFolders(folders, page)));
     },
   );
   ipcMain.handle(
@@ -2553,11 +2829,14 @@ function registerIpc() {
       return { library, folders: await folderList() };
     },
   );
-  ipcMain.handle('folders:rescan', noArgs(rescanFolders));
+  ipcMain.handle(
+    'folders:rescan',
+    noArgs(() => saved(rescanFolders())),
+  );
+  // Lets a folder's removed games come back, and adds them.
   ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
     if (isEmulatorKind(kind)) {
-      delete emulatorPaths[kind];
-      await saveEmulators();
+      await changeEmulators(({ [kind]: _gone, ...rest }) => rest);
     }
     return emulatorList();
   });
@@ -2567,7 +2846,7 @@ function registerIpc() {
       Array.isArray(paths) &&
       paths.every((p) => typeof p === 'string' && path.win32.isAbsolute(p));
     if (!valid) return nothingAdded(["That drop couldn't be read."]);
-    return addFromPaths(paths.slice(0, 200));
+    return saved(addFromPaths(paths.slice(0, 200)));
   });
   // Finds a program or game file that moved. Resolves to the library, or null
   // if the picker was canceled.
@@ -2604,18 +2883,18 @@ function registerIpc() {
       ));
     // The file found may be another dump of the game, even another console's.
     const system = kind && (await consoleOf(file, kind));
-    library = library.map((item) => {
-      if (item.id !== entry.id) return item;
-      const { system: _old, ...rest } = item;
-      return {
-        ...rest,
-        ...(system && { system }),
-        target: file,
-        cwd: movesCwd ? path.dirname(file) : item.cwd,
-      };
-    });
-    await saveLibrary();
-    return library;
+    return changeLibrary((now) =>
+      now.map((item) => {
+        if (item.id !== entry.id) return item;
+        const { system: _old, ...rest } = item;
+        return {
+          ...rest,
+          ...(system && { system }),
+          target: file,
+          cwd: movesCwd ? path.dirname(file) : item.cwd,
+        };
+      }),
+    );
   });
   ipcMain.handle('library:remove', async (_event, ids: unknown) => {
     if (Array.isArray(ids)) await removeEntries(ids);
@@ -2633,9 +2912,7 @@ function registerIpc() {
   );
   ipcMain.handle('library:move', async (_event, id: unknown, to: unknown) => {
     if (typeof id !== 'string' || !Number.isInteger(to)) return library;
-    library = moveEntry(library, id, to as number);
-    await saveLibrary();
-    return library;
+    return changeLibrary((now) => moveEntry(now, id, to as number));
   });
   ipcMain.handle(
     'library:set-page',
@@ -2647,11 +2924,9 @@ function registerIpc() {
       )
         return library;
       const moving = new Set(ids);
-      library = library.map((item) =>
-        moving.has(item.id) ? { ...item, page } : item,
+      return changeLibrary((now) =>
+        now.map((item) => (moving.has(item.id) ? { ...item, page } : item)),
       );
-      await saveLibrary();
-      return library;
     },
   );
   ipcMain.handle('library:launch', (_event, id: unknown) => launch(id));
@@ -2660,11 +2935,9 @@ function registerIpc() {
     async (_event, id: unknown, name: unknown) => {
       const clean = cleanName(name);
       if (!clean) return library;
-      library = library.map((item) =>
-        item.id === id ? { ...item, name: clean } : item,
+      return changeLibrary((now) =>
+        now.map((item) => (item.id === id ? { ...item, name: clean } : item)),
       );
-      await saveLibrary();
-      return library;
     },
   );
   ipcMain.handle(
@@ -2788,6 +3061,7 @@ const createWindow = () => {
   if (!app.isPackaged) {
     mainWindow.webContents.openDevTools();
   }
+  return mainWindow;
 };
 
 app
@@ -2796,9 +3070,8 @@ app
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, done) =>
       done(false),
     );
+    await recoverCatalog();
     await loadLibrary();
-    await recordConsoles();
-    await recordIconColors();
     await loadEmulators();
     await loadFolders();
     await loadSettings();
@@ -2824,8 +3097,18 @@ app
     }
     registerIpc();
     protocol.handle('cover', serveCover);
-    createWindow();
+    const window = createWindow();
     setUpUpdates();
+    if (loadProblems.length > 0) {
+      void dialog.showMessageBox(window, {
+        type: 'warning',
+        title: 'Addedami',
+        message: "Some of what Addedami keeps couldn't be read.",
+        detail: loadProblems.join('\n\n'),
+      });
+    }
+    // Not saved: the next start tries again.
+    void fillInOldEntries().catch(() => {});
   })
   .catch((error: unknown) => {
     // Quit rather than run with an empty library that would overwrite the file.
