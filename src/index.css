@@ -1176,6 +1176,12 @@ button.add-orb:active {
   font-size: 1.05rem;
 }
 
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 /* Library views */
 
 .view-toggle {

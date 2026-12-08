@@ -797,6 +797,8 @@ function App() {
         steam={page?.steam}
         epic={page?.epic}
         library={shown}
+        active={id === activeId && !getStarted}
+        libraryEmpty={library.length === 0}
         notice={noticeFor(id)}
         onDismissNotice={() => setNotice(null)}
         launching={launching}

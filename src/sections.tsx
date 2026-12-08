@@ -248,6 +248,9 @@ export function LibrarySection(props: {
   /** Set on the Epic page. */
   epic?: true;
   library: Entry[];
+  /** Nothing on any page: offer to fill it, not to move things here. */
+  libraryEmpty: boolean;
+  active: boolean;
   notice: Notice | null;
   onDismissNotice: () => void;
   launching: Launching | null;
@@ -433,17 +436,37 @@ export function LibrarySection(props: {
           }}
         />
       )}
-      {library.length === 0 ? (
+      {library.length === 0 && props.libraryEmpty ? (
         <div className="empty">
           <p>
-            {pageId
-              ? `Nothing on this page yet. Use ${addLabel(kind)} above, drag files onto the window, or move something here with its ⋯ menu.`
-              : `Your library is empty. Use ${addLabel(kind)} above, or drag programs, shortcuts or games onto this window.`}
+            Your library is empty. Scan this PC for your programs, games and
+            emulators, or add them yourself. You can also drag them onto this
+            window.
+          </p>
+          <div className="empty-actions">
+            <button className="button glossy-text" onClick={props.onScan}>
+              Scan this PC
+            </button>
+            <button
+              className="button plain"
+              onClick={() => addButton.current?.click()}
+            >
+              {addLabel(kind)}
+            </button>
+          </div>
+        </div>
+      ) : library.length === 0 ? (
+        <div className="empty">
+          <p>
+            Nothing on this page yet. Use {addLabel(kind)} above, drag files
+            onto the window, or move something here from another page with its ⋯
+            menu.
           </p>
         </div>
       ) : view === 'coverflow' ? (
         <CoverFlow
           label={props.title}
+
           library={library}
           launching={props.launching}
           verb={verb}
