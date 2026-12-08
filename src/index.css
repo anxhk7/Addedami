@@ -17,12 +17,29 @@
   --glass: rgb(255 255 255 / 0.4);
   --glass-edge: rgb(255 255 255 / 0.92);
   --danger: #a01b28;
+  --danger-fill: #a01b28;
+  --danger-wash: rgb(255 238 238 / 0.85);
+
+  /* Glass panes, menus and fields are --surface at some opacity. */
+  --surface: #fff;
+  /* Scales every white highlight that sits on glass rather than on color. */
+  --sheen: 1;
+  --hover: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  --line: oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  --field-line: oklch(from var(--accent) 0.72 min(c, 0.08) h);
+  --well-top: oklch(from var(--accent) 0.93 min(c, 0.05) h);
+  --well-bottom: oklch(from var(--accent) 0.84 min(c, 0.09) h);
+  --art-top: oklch(from var(--accent) 0.9 min(c, 0.1) h);
+  --art-bottom: oklch(from var(--accent) 0.62 min(c, 0.15) h);
+  --sky-bottom: oklch(from var(--accent) 0.9 min(c, 0.06) h);
+  --selection: oklch(from var(--accent) 0.82 min(c, 0.1) h);
+  --veil: oklch(from var(--accent) 0.85 min(c, 0.08) h / 0.45);
 
   /* The Aero split gloss: a bright sheen that stops halfway down. */
   --gloss: linear-gradient(
     180deg,
-    rgb(255 255 255 / 0.46),
-    rgb(255 255 255 / 0.14) 50%,
+    rgb(255 255 255 / calc(0.46 * var(--sheen))),
+    rgb(255 255 255 / calc(0.14 * var(--sheen))) 50%,
     rgb(255 255 255 / 0) 50.5%
   );
 
@@ -33,6 +50,35 @@
   --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 
   color-scheme: light;
+}
+
+/* Main sets the scheme from the Theme setting: System, Light or Dark. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: oklch(from var(--accent) 0.94 min(c, 0.02) h);
+    --ink-muted: oklch(from var(--accent) 0.8 min(c, 0.03) h);
+    --sky-top: oklch(from var(--accent) 0.34 min(c, 0.1) h);
+    --sky-mid: oklch(from var(--accent) 0.2 min(c, 0.04) h);
+    --sky-bottom: oklch(from var(--accent) 0.16 min(c, 0.04) h);
+    --tint: oklch(from var(--accent) 0.22 min(c, 0.04) h);
+    --shadow: rgb(0 0 0 / 0.55);
+    --glass-edge: rgb(255 255 255 / 0.16);
+    --danger: #ff9aa0;
+    --danger-wash: oklch(0.3 0.07 20 / 0.85);
+    --surface: oklch(from var(--accent) 0.27 min(c, 0.04) h);
+    --sheen: 0.3;
+    --hover: oklch(from var(--accent) 0.38 min(c, 0.06) h);
+    --line: oklch(from var(--accent) 0.44 min(c, 0.05) h);
+    --field-line: oklch(from var(--accent) 0.58 min(c, 0.08) h);
+    --well-top: oklch(from var(--accent) 0.35 min(c, 0.05) h);
+    --well-bottom: oklch(from var(--accent) 0.26 min(c, 0.06) h);
+    --art-top: oklch(from var(--accent) 0.52 min(c, 0.1) h);
+    --art-bottom: oklch(from var(--accent) 0.34 min(c, 0.12) h);
+    --selection: oklch(from var(--accent) 0.46 min(c, 0.1) h);
+    --veil: oklch(from var(--accent) 0.12 min(c, 0.04) h / 0.55);
+
+    color-scheme: dark;
+  }
 }
 
 * {
@@ -53,14 +99,14 @@ body {
   background:
     radial-gradient(
       ellipse 70% 55% at 12% -8%,
-      rgb(255 255 255 / 0.85),
+      rgb(255 255 255 / calc(0.85 * var(--sheen))),
       transparent 70%
     ),
     linear-gradient(
       180deg,
       var(--sky-top),
       var(--sky-mid) 50%,
-      oklch(from var(--accent) 0.9 min(c, 0.06) h)
+      var(--sky-bottom)
     );
 }
 
@@ -81,7 +127,7 @@ img {
 }
 
 ::selection {
-  background: oklch(from var(--accent) 0.82 min(c, 0.1) h);
+  background: var(--selection);
   color: var(--ink);
 }
 
@@ -92,11 +138,11 @@ img {
 ::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
   border-radius: 999px;
-  background: oklch(from var(--accent) 0.45 min(c, 0.05) h / 0.35) padding-box;
+  background: oklch(from var(--ink-muted) l c h / 0.35) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: oklch(from var(--accent) 0.4 min(c, 0.06) h / 0.55);
+  background-color: oklch(from var(--ink-muted) l c h / 0.55);
 }
 
 /* Sky */
@@ -228,7 +274,7 @@ button.add-orb:active {
   z-index: 100;
   display: grid;
   place-items: center;
-  background: oklch(from var(--accent) 0.85 min(c, 0.08) h / 0.45);
+  background: var(--veil);
   backdrop-filter: blur(6px);
   pointer-events: none;
 }
@@ -241,9 +287,10 @@ button.add-orb:active {
   border: 1px solid var(--glass-edge);
   border-radius: 22px;
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.92), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.92), var(--tint));
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 24px 48px -20px var(--shadow);
 }
 
@@ -372,10 +419,10 @@ button.add-orb:active {
   flex: none;
   align-items: center;
   border: 1px solid var(--glass-edge);
-  background: var(--gloss), rgb(255 255 255 / 0.45);
+  background: var(--gloss), rgb(from var(--surface) r g b / 0.45);
   color: var(--ink);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 6px 14px -10px var(--shadow);
   backdrop-filter: blur(16px) saturate(1.4);
   transition: background-color 150ms var(--ease);
@@ -443,7 +490,7 @@ button.add-orb:active {
 
 .tab:hover,
 .gear:hover {
-  background-color: rgb(255 255 255 / 0.75);
+  background-color: rgb(from var(--surface) r g b / 0.75);
 }
 
 .tab[aria-current='page'],
@@ -475,12 +522,12 @@ button.add-orb:active {
   border-radius: var(--radius);
   background: linear-gradient(
     180deg,
-    rgb(255 255 255 / 0.66),
-    rgb(255 255 255 / 0.5) 45%,
-    rgb(255 255 255 / 0.26)
+    rgb(from var(--surface) r g b / 0.66),
+    rgb(from var(--surface) r g b / 0.5) 45%,
+    rgb(from var(--surface) r g b / 0.26)
   );
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 14px 30px -12px var(--shadow);
   backdrop-filter: blur(22px) saturate(1.5);
 }
@@ -492,11 +539,11 @@ button.add-orb:active {
   inset: 0;
   background: linear-gradient(
     115deg,
-    rgb(255 255 255 / 0.5),
-    rgb(255 255 255 / 0.12) 22%,
+    rgb(255 255 255 / calc(0.5 * var(--sheen))),
+    rgb(255 255 255 / calc(0.12 * var(--sheen))) 22%,
     rgb(255 255 255 / 0) 22.2%,
     rgb(255 255 255 / 0) 58%,
-    rgb(255 255 255 / 0.14) 58.2%,
+    rgb(255 255 255 / calc(0.14 * var(--sheen))) 58.2%,
     rgb(255 255 255 / 0) 72%
   );
   pointer-events: none;
@@ -574,10 +621,14 @@ button.add-orb:active {
   border-radius: 16px;
   background:
     var(--gloss),
-    linear-gradient(180deg, rgb(255 255 255 / 0.9), rgb(255 238 238 / 0.85));
+    linear-gradient(
+      180deg,
+      rgb(from var(--surface) r g b / 0.9),
+      var(--danger-wash)
+    );
   color: var(--danger);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 10px 22px -12px rgb(160 27 40 / 0.4);
 }
 
@@ -587,7 +638,8 @@ button.add-orb:active {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--gloss), linear-gradient(180deg, #e2525e, var(--danger));
+  background:
+    var(--gloss), linear-gradient(180deg, #e2525e, var(--danger-fill));
   color: #fff;
   box-shadow:
     inset 0 -1px 0 rgb(0 0 0 / 0.2),
@@ -610,10 +662,11 @@ button.add-orb:active {
 /* A result rather than a problem: the accent instead of signal red. */
 .notice.info {
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.92), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.92), var(--tint));
   color: var(--ink);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 10px 22px -12px var(--shadow);
 }
 
@@ -698,17 +751,13 @@ button.add-orb:active {
   background:
     linear-gradient(
       180deg,
-      rgb(255 255 255 / 0.75),
-      rgb(255 255 255 / 0.3) 48%,
+      rgb(255 255 255 / calc(0.75 * var(--sheen))),
+      rgb(255 255 255 / calc(0.3 * var(--sheen))) 48%,
       rgb(255 255 255 / 0) 48.5%
     ),
-    linear-gradient(
-      180deg,
-      oklch(from var(--accent) 0.93 min(c, 0.05) h),
-      oklch(from var(--accent) 0.84 min(c, 0.09) h)
-    );
+    linear-gradient(180deg, var(--well-top), var(--well-bottom));
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     inset 0 -2px 6px oklch(from var(--accent) 0.6 min(c, 0.1) h / 0.25),
     0 10px 20px -12px var(--shadow);
   transition:
@@ -719,7 +768,7 @@ button.add-orb:active {
 .tile-launch:hover {
   transform: translateY(-3px);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 0 0 1px oklch(from var(--accent) 0.7 min(c, 0.1) h / 0.55),
     0 16px 26px -14px var(--shadow);
 }
@@ -733,19 +782,15 @@ button.add-orb:active {
   place-items: center;
   width: 72px;
   height: 72px;
-  border: 1px solid rgb(255 255 255 / 0.85);
+  border: 1px solid rgb(255 255 255 / calc(0.85 * var(--sheen)));
   border-radius: 50%;
   background:
     radial-gradient(
       ellipse 70% 42% at 50% 18%,
-      rgb(255 255 255 / 0.9),
+      rgb(255 255 255 / calc(0.9 * var(--sheen))),
       rgb(255 255 255 / 0) 100%
     ),
-    radial-gradient(
-      circle at 50% 75%,
-      oklch(from var(--accent) 0.9 min(c, 0.1) h),
-      oklch(from var(--accent) 0.62 min(c, 0.15) h)
-    );
+    radial-gradient(circle at 50% 75%, var(--art-top), var(--art-bottom));
   box-shadow:
     inset 0 -3px 8px oklch(from var(--accent) 0.35 min(c, 0.1) h / 0.35),
     0 4px 10px -4px var(--shadow);
@@ -787,7 +832,7 @@ button.add-orb:active {
   padding: 0;
   border: 1px solid var(--glass-edge);
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.9);
+  background: rgb(from var(--surface) r g b / 0.9);
   color: var(--ink-muted);
   box-shadow: 0 2px 6px -2px var(--shadow);
   opacity: 0;
@@ -809,9 +854,9 @@ button.add-orb:active {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  border: 1px solid var(--line);
   border-radius: 50%;
-  background: var(--gloss), #fff;
+  background: var(--gloss), var(--surface);
   color: var(--ink-muted);
   box-shadow: 0 4px 10px -6px var(--shadow);
 }
@@ -849,10 +894,11 @@ button.add-orb:active {
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius);
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.96), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.96), var(--tint));
   color: var(--ink);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 12px 24px -12px var(--shadow);
 }
 
@@ -966,7 +1012,7 @@ button.add-orb:active {
 
 .entry-action:hover,
 .entry-action:focus-visible {
-  background: oklch(from var(--accent) 0.9 min(c, 0.07) h);
+  background: var(--hover);
 }
 
 .entry-action:focus-visible {
@@ -984,9 +1030,9 @@ button.add-orb:active {
   left: 8px;
   right: 8px;
   padding: 4px 6px;
-  border: 1px solid oklch(from var(--accent) 0.72 min(c, 0.08) h);
+  border: 1px solid var(--field-line);
   border-radius: var(--radius-inner);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-weight: 600;
@@ -1009,7 +1055,7 @@ button.add-orb:active {
 /* Started, or starting: ringed until the launch settles. */
 .tile.launching .tile-launch {
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 0 0 3px var(--accent-surface),
     0 10px 20px -12px var(--shadow);
 }
@@ -1036,7 +1082,7 @@ button.add-orb:active {
   height: 24px;
   border: 2px solid oklch(from var(--accent) 0.6 min(c, 0.1) h / 0.7);
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.9);
+  background: rgb(from var(--surface) r g b / 0.9);
 }
 
 .tile-check svg {
@@ -1054,7 +1100,7 @@ button.add-orb:active {
 .tile.ticked .tile-launch,
 .tile.ticked .tile-launch:hover {
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 0 0 3px var(--accent-surface),
     0 10px 20px -12px var(--shadow);
 }
@@ -1095,10 +1141,11 @@ button.add-orb:active {
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius);
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.97), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.97), var(--tint));
   color: var(--ink);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 14px 28px -14px var(--shadow);
 }
 
@@ -1129,7 +1176,7 @@ button.add-orb:active {
 
 .add-menu-item:hover,
 .add-menu-item:focus-visible {
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  background: var(--hover);
   outline-offset: -2px;
 }
 
@@ -1156,9 +1203,10 @@ button.add-orb:active {
   border: 1px solid var(--glass-edge);
   border-radius: 26px;
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.96), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.96), var(--tint));
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 14px 28px -12px var(--shadow);
 }
 
@@ -1178,13 +1226,13 @@ button.add-orb:active {
 }
 
 .button.plain {
-  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
-  background: var(--gloss), #fff;
+  border: 1px solid var(--line);
+  background: var(--gloss), var(--surface);
   color: var(--ink);
 }
 
 .button.danger {
-  border: 1px solid oklch(from var(--danger) calc(l - 0.08) c h);
+  border: 1px solid oklch(from var(--danger-fill) calc(l - 0.08) c h);
   background:
     linear-gradient(
       180deg,
@@ -1192,7 +1240,7 @@ button.add-orb:active {
       rgb(255 255 255 / 0.06) 50%,
       rgb(255 255 255 / 0) 50.5%
     ),
-    var(--danger);
+    var(--danger-fill);
   color: #fff;
 }
 
@@ -1223,7 +1271,7 @@ button.add-orb:active {
   padding: 3px;
   border: 1px solid var(--glass-edge);
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.55);
+  background: rgb(from var(--surface) r g b / 0.55);
   box-shadow: inset 0 1px 2px var(--shadow);
 }
 
@@ -1237,6 +1285,16 @@ button.add-orb:active {
   border-radius: 999px;
   background: none;
   color: var(--ink-muted);
+}
+
+.view-toggle.words {
+  width: fit-content;
+}
+
+.view-toggle.words button {
+  width: auto;
+  padding: 0 14px;
+  font: inherit;
 }
 
 .view-toggle button:hover {
@@ -1396,19 +1454,15 @@ button.add-orb:active {
   place-items: center;
   width: 62cqi;
   aspect-ratio: 1;
-  border: 1px solid rgb(255 255 255 / 0.8);
+  border: 1px solid rgb(255 255 255 / calc(0.8 * var(--sheen)));
   border-radius: 50%;
   background:
     radial-gradient(
       ellipse 70% 42% at 50% 18%,
-      rgb(255 255 255 / 0.85),
+      rgb(255 255 255 / calc(0.85 * var(--sheen))),
       rgb(255 255 255 / 0) 100%
     ),
-    radial-gradient(
-      circle at 50% 75%,
-      oklch(from var(--accent) 0.92 min(c, 0.08) h),
-      oklch(from var(--accent) 0.7 min(c, 0.12) h)
-    );
+    radial-gradient(circle at 50% 75%, var(--art-top), var(--art-bottom));
   color: var(--ink);
   box-shadow:
     inset 0 -3px 8px oklch(from var(--accent) 0.35 min(c, 0.1) h / 0.35),
@@ -1474,12 +1528,7 @@ button.add-orb:active {
   border: 1px solid var(--glass-edge);
   border-radius: 7px;
   background:
-    var(--gloss),
-    linear-gradient(
-      180deg,
-      oklch(from var(--accent) 0.93 min(c, 0.05) h),
-      oklch(from var(--accent) 0.82 min(c, 0.09) h)
-    );
+    var(--gloss), linear-gradient(180deg, var(--well-top), var(--well-bottom));
   color: var(--ink);
   font-size: 0.8rem;
   font-weight: 700;
@@ -1562,9 +1611,9 @@ button.add-orb:active {
   align-items: center;
   min-width: 0;
   padding: 8px 8px 8px 12px;
-  border: 1px solid oklch(from var(--accent) 0.85 min(c, 0.04) h);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: rgb(255 255 255 / 0.7);
+  background: rgb(from var(--surface) r g b / 0.7);
 }
 
 .folder-row .button {
@@ -1736,9 +1785,9 @@ button.add-orb:active {
   /* The border and padding would add height; this keeps the row still. */
   margin-block: -3px;
   padding: 2px 8px;
-  border: 1px solid oklch(from var(--accent) 0.72 min(c, 0.08) h);
+  border: 1px solid var(--field-line);
   border-radius: var(--radius-inner);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font-family: inherit;
   text-align: center;
@@ -1854,7 +1903,7 @@ button.add-orb:active {
   padding: 2px 10px;
   border: 1px solid var(--glass-edge);
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.92);
+  background: rgb(from var(--surface) r g b / 0.92);
   color: var(--ink);
   font-size: 0.85rem;
   font-weight: 600;
@@ -1889,7 +1938,7 @@ button.add-orb:active {
   min-width: 0;
   padding: 16px 18px;
   border: 1px solid var(--glass-edge);
-  background: var(--gloss), rgb(255 255 255 / 0.62);
+  background: var(--gloss), rgb(from var(--surface) r g b / 0.62);
   box-shadow: 0 10px 24px -18px var(--shadow);
 }
 
@@ -1971,7 +2020,7 @@ button.add-orb:active {
 }
 
 .emulator-toggle:hover {
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  background: var(--hover);
 }
 
 .emulator-details {
@@ -2013,8 +2062,8 @@ button.add-orb:active {
   width: 100%;
   height: 100%;
   min-height: 126px;
-  border: 2px dashed oklch(from var(--accent) 0.8 min(c, 0.06) h);
-  background: rgb(255 255 255 / 0.28);
+  border: 2px dashed var(--line);
+  background: rgb(from var(--surface) r g b / 0.28);
   color: var(--ink);
   font: inherit;
   font-weight: 600;
@@ -2026,7 +2075,7 @@ button.add-orb:active {
 .add-emulator:hover,
 .add-emulator:focus-visible {
   border-color: oklch(from var(--accent) 0.6 min(c, 0.1) h);
-  background-color: rgb(255 255 255 / 0.55);
+  background-color: rgb(from var(--surface) r g b / 0.55);
   outline-offset: -2px;
 }
 
@@ -2050,7 +2099,8 @@ button.add-orb:active {
   padding: 14px 18px 18px;
   border: 1px solid var(--glass-edge);
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.85), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.85), var(--tint));
   box-shadow: 0 14px 30px -20px var(--shadow);
   animation: unfold 220ms var(--ease);
 }
@@ -2103,7 +2153,7 @@ button.add-orb:active {
 .picker-icon:focus-visible,
 .console-tile:hover,
 .console-tile:focus-visible {
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  background: var(--hover);
   outline-offset: -2px;
 }
 
@@ -2124,9 +2174,9 @@ button.add-orb:active {
   width: 100%;
   height: 100%;
   padding: 14px 8px 10px;
-  border: 1px solid rgb(255 255 255 / 0.9);
+  border: 1px solid rgb(255 255 255 / calc(0.9 * var(--sheen)));
   border-radius: var(--radius);
-  background: rgb(255 255 255 / 0.7);
+  background: rgb(from var(--surface) r g b / 0.7);
   color: var(--ink-muted);
   font: inherit;
   font-size: 0.85rem;
@@ -2167,8 +2217,8 @@ button.add-orb:active {
 
 /* The tile whose menu is open stays lit, so the menu reads as its own. */
 .console-grid li:has(.console-menu:popover-open) .console-tile {
-  border-color: oklch(from var(--accent) 0.78 min(c, 0.08) h);
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  border-color: var(--line);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -2185,10 +2235,11 @@ button.add-orb:active {
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius);
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.97), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.97), var(--tint));
   color: var(--ink);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 14px 28px -14px var(--shadow);
 }
 
@@ -2216,7 +2267,7 @@ button.add-orb:active {
 
 .console-menu-item:enabled:hover,
 .console-menu-item:focus-visible {
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  background: var(--hover);
   outline-offset: -2px;
 }
 
@@ -2347,7 +2398,7 @@ button.add-orb:active {
   width: 44px;
   height: 26px;
   border-radius: 999px;
-  background: oklch(from var(--accent) 0.85 min(c, 0.03) h);
+  background: var(--line);
   box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.18);
   transition: background-color 150ms var(--ease);
 }
@@ -2374,7 +2425,7 @@ button.add-orb:active {
 }
 
 .switch input:focus-visible + .switch-track {
-  outline: 3px solid oklch(from var(--accent) 0.7 min(c, 0.12) h);
+  outline: 3px solid var(--art-bottom);
   outline-offset: 2px;
 }
 
@@ -2437,12 +2488,12 @@ button.add-orb:active {
   padding: 0;
   border: 1px solid var(--glass-edge);
   border-radius: 50%;
-  background: var(--gloss), rgb(255 255 255 / 0.45);
+  background: var(--gloss), rgb(from var(--surface) r g b / 0.45);
   color: var(--ink);
 }
 
 .tab-more:hover {
-  background-color: rgb(255 255 255 / 0.75);
+  background-color: rgb(from var(--surface) r g b / 0.75);
 }
 
 .tab-more svg {
@@ -2454,7 +2505,7 @@ button.add-orb:active {
 .tab-rename {
   field-sizing: content;
   min-width: 8ch;
-  background: #fff;
+  background: var(--surface);
   font-family: inherit;
   user-select: text;
 }
@@ -2526,7 +2577,7 @@ button.add-orb:active {
 
 .icon-choice:hover,
 .icon-choice:focus-visible {
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  background: var(--hover);
   outline-offset: -2px;
 }
 
@@ -2547,9 +2598,9 @@ button.add-orb:active {
 .page-name {
   width: 16rem;
   padding: 7px 10px;
-  border: 1px solid oklch(from var(--accent) 0.72 min(c, 0.08) h);
+  border: 1px solid var(--field-line);
   border-radius: var(--radius-inner);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-weight: 600;
@@ -2624,9 +2675,9 @@ button.add-orb:active {
 .page-target select {
   min-width: 140px;
   padding: 6px 10px;
-  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  border: 1px solid var(--line);
   border-radius: var(--radius-inner);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
 }
@@ -2653,7 +2704,7 @@ button.add-orb:active {
 
 .page-choice:hover,
 .page-choice:focus-visible {
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+  background: var(--hover);
   outline-offset: -2px;
 }
 
@@ -2662,9 +2713,9 @@ button.add-orb:active {
   width: 11rem;
   min-width: 0;
   padding: 7px 14px;
-  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
 }
@@ -2680,9 +2731,9 @@ button.add-orb:active {
 
 .sort-select {
   padding: 8px 12px;
-  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--gloss), #fff;
+  background: var(--gloss), var(--surface);
   color: var(--ink);
   font: inherit;
   font-weight: 600;
@@ -2700,10 +2751,11 @@ button.add-orb:active {
   border: 1px solid var(--glass-edge);
   border-radius: 18px;
   background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.97), var(--tint));
+    var(--gloss),
+    linear-gradient(180deg, rgb(from var(--surface) r g b / 0.97), var(--tint));
   color: var(--ink);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgb(255 255 255 / var(--sheen)),
     0 24px 48px -20px var(--shadow);
 }
 
@@ -2712,7 +2764,7 @@ button.add-orb:active {
 }
 
 .add-game::backdrop {
-  background: oklch(from var(--accent) 0.85 min(c, 0.08) h / 0.45);
+  background: var(--veil);
   backdrop-filter: blur(4px);
 }
 
@@ -2735,9 +2787,9 @@ button.add-orb:active {
 
 .played-with select {
   padding: 6px 10px;
-  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  border: 1px solid var(--line);
   border-radius: var(--radius-inner);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-weight: 600;
@@ -2765,4 +2817,54 @@ button.add-orb:active {
 
 .link-button:hover {
   color: var(--ink);
+}
+
+/* Dark: the rules above that a token can't reach. */
+@media (prefers-color-scheme: dark) {
+  .aurora-a {
+    stop-color: oklch(from var(--accent) 0.45 min(c, 0.12) h);
+  }
+
+  .aurora-b {
+    stop-color: oklch(from var(--accent) 0.3 min(c, 0.06) h);
+  }
+
+  .wordmark {
+    background: linear-gradient(180deg, #fff, var(--ink-muted));
+  }
+
+  /* Some console logos are near black: they keep a pearl backing. */
+  .tab-logo,
+  .tab[aria-current='page'] .tab-logo,
+  .system-logo,
+  .console-logo img,
+  .console-mark img {
+    border-radius: 999px;
+    background: #f6f5f0;
+  }
+
+  .system-logo,
+  .console-logo img,
+  .console-mark img {
+    padding: 2px 8px;
+  }
+}
+
+@media (forced-colors: active) {
+  body,
+  .panels,
+  .panel,
+  .select-bar {
+    background: Canvas;
+    backdrop-filter: none;
+  }
+  .aurora,
+  .panels::before {
+    display: none;
+  }
+  button[aria-pressed='true'],
+  .tab[aria-current='page'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
 }
