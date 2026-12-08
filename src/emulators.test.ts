@@ -241,26 +241,57 @@ test('a games folder scan finds what the emulator plays, a few levels down unles
   }
 });
 
-test('a scan counts a cue sheet, not the tracks beside it', async () => {
+test('a scan counts a cue sheet, not the tracks it lists', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'games-'));
-  const files = [
-    'Crash/Crash (USA).cue',
-    'Crash/Crash (USA) (Track 1).bin',
-    'Crash/Crash (USA) (Track 2).bin',
-    'Spyro (USA).bin',
+  const files: [string, string][] = [
+    [
+      'Crash/Crash (USA).cue',
+      'FILE "Crash (USA) (Track 1).bin" BINARY\nFILE "Crash (USA) (Track 2).bin" BINARY\n',
+    ],
+    ['Crash/Crash (USA) (Track 1).bin', ''],
+    ['Crash/Crash (USA) (Track 2).bin', ''],
+    // Beside a sheet, but not on it: a game of its own.
+    ['Crash/Spyro (USA).img', ''],
+    ['Spyro (USA).bin', ''],
+    // A UTF-8 sheet naming an accented track.
+    ['Café/Café.cue', 'FILE "Café.bin" BINARY\n'],
+    ['Café/Café.bin', ''],
   ];
-  for (const file of files) {
+  for (const [file, text] of files) {
     const full = path.join(root, file);
     await fs.mkdir(path.dirname(full), { recursive: true });
-    await fs.writeFile(full, '');
+    await fs.writeFile(full, text);
   }
   try {
     assert.deepEqual(
       (await findGames(root, 'duckstation')).map((file) =>
         path.relative(root, file),
       ),
-      [path.join('Crash', 'Crash (USA).cue'), 'Spyro (USA).bin'],
+      [
+        path.join('Café', 'Café.cue'),
+        path.join('Crash', 'Crash (USA).cue'),
+        path.join('Crash', 'Spyro (USA).img'),
+        'Spyro (USA).bin',
+      ],
     );
+  } finally {
+    await fs.rm(root, { recursive: true });
+  }
+});
+
+test('a scan says where games lie too deep to take', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'games-'));
+  const deep = path.join(root, '1', '2', '3', '4');
+  await fs.mkdir(deep, { recursive: true });
+  await fs.writeFile(path.join(deep, 'sample.gba'), '');
+  await fs.writeFile(path.join(root, 'top.gba'), '');
+  const stops: [string, string][] = [];
+  try {
+    const games = await findGames(root, 'mgba', true, (why, where) =>
+      stops.push([why, where]),
+    );
+    assert.deepEqual(games, [path.join(root, 'top.gba')]);
+    assert.deepEqual(stops, [['depth', deep]]);
   } finally {
     await fs.rm(root, { recursive: true });
   }

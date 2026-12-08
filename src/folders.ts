@@ -9,11 +9,16 @@ import {
 } from './emulators.ts';
 import type { Entry } from './library.ts';
 
-/** A games folder Addedami remembers and rescans, for one emulator. */
+/**
+ * A games folder Addedami remembers and rescans, for one emulator.
+ * `removed` holds the games taken out of the library, by their path from
+ * the folder, so a rescan leaves them out.
+ */
 export type RememberedFolder = {
   emulator: EmulatorKind;
   path: string;
   recursive: boolean;
+  removed?: string[];
 };
 
 /** A remembered folder as the page sees it. */
@@ -112,35 +117,77 @@ export const sameFolder = (
   b: Pick<RememberedFolder, 'emulator' | 'path'>,
 ) => a.emulator === b.emulator && depthBelow(a.path, b.path) === 0;
 
-/** Whether scanning `outer` already looks into `inner`. */
-function covers(outer: RememberedFolder, inner: RememberedFolder) {
+/** Whether scanning `folder` takes `file`: it isn't too far down. */
+export function reaches(folder: RememberedFolder, file: string): boolean {
+  const depth = depthBelow(folder.path, path.win32.dirname(file));
+  return (
+    depth !== null && (folder.recursive ? depth <= SCAN_DEPTH : depth === 0)
+  );
+}
+
+/**
+ * Whether scanning `outer` already looks into `inner`: it's inside, within
+ * reach, and `inner` has no games further down than `outer` reaches.
+ */
+function covers(
+  outer: RememberedFolder,
+  inner: RememberedFolder,
+  deeper: (outer: RememberedFolder, inner: RememberedFolder) => boolean,
+) {
   const depth = depthBelow(outer.path, inner.path);
-  // shortcut: games further down than SCAN_DEPTH from `outer` but within it
-  // from `inner` are only found when `inner` is added; walk both if reported.
   return (
     outer.emulator === inner.emulator &&
     outer.recursive &&
     depth !== null &&
     depth > 0 &&
-    depth <= SCAN_DEPTH
+    depth <= SCAN_DEPTH &&
+    !deeper(outer, inner)
   );
 }
 
 /**
  * The folders with one more. A folder another one already covers isn't kept,
  * and is named in `coveredBy`; one that covers others replaces them.
+ * `deeper` says whether `inner` holds games below what `outer` reaches; a
+ * folder that does is kept, as scanning only the outer one would miss them.
  */
 export function withFolder(
   folders: RememberedFolder[],
   added: RememberedFolder,
+  deeper: (outer: RememberedFolder, inner: RememberedFolder) => boolean = () =>
+    false,
 ): { folders: RememberedFolder[]; coveredBy?: RememberedFolder } {
-  const coveredBy = folders.find((folder) => covers(folder, added));
-  if (coveredBy) return { folders, coveredBy };
+  const coveredBy = folders.find((folder) => covers(folder, added, deeper));
   const known = folders.find((folder) => sameFolder(folder, added));
-  const kept = { ...added, recursive: added.recursive || !!known?.recursive };
-  const next = folders
-    .map((folder) => (folder === known ? kept : folder))
-    .filter((folder) => !covers(kept, folder));
+  const root = coveredBy ?? {
+    ...added,
+    recursive: added.recursive || !!known?.recursive,
+  };
+  const absorbed = folders.filter(
+    (folder) => folder === known || covers(root, folder, deeper),
+  );
+  const removed = new Map<string, string>();
+  for (const folder of [root, ...absorbed, added]) {
+    for (const file of folder.removed ?? []) {
+      const local = path.win32.relative(
+        root.path,
+        path.win32.join(folder.path, file),
+      );
+      removed.set(local.toLowerCase(), local);
+    }
+  }
+  const kept = removed.size
+    ? { ...root, removed: [...removed.values()] }
+    : root;
+  if (coveredBy)
+    return {
+      folders:
+        kept === root ? folders : folders.map((f) => (f === root ? kept : f)),
+      coveredBy,
+    };
+  const next = folders.flatMap((folder) =>
+    folder === known ? [kept] : absorbed.includes(folder) ? [] : [folder],
+  );
   return { folders: known ? next : [...next, kept] };
 }
 
@@ -149,18 +196,81 @@ export function parseGameFolders(text: string): RememberedFolder[] {
   const data: unknown = JSON.parse(text);
   if (!Array.isArray(data)) return [];
   return data.reduce<RememberedFolder[]>((folders, row) => {
-    const { emulator, path: folder, recursive } = row ?? {};
+    const { emulator, path: folder, recursive, removed } = row ?? {};
+    // Only paths inside the folder: they're joined to it.
+    const inside = Array.isArray(removed)
+      ? removed.filter(
+          (file: unknown): file is string =>
+            typeof file === 'string' &&
+            file !== '' &&
+            !path.win32.isAbsolute(file) &&
+            !file.split(/[\\/]/).includes('..'),
+        )
+      : [];
     return isEmulatorKind(emulator) &&
       typeof folder === 'string' &&
       path.win32.isAbsolute(folder) &&
       typeof recursive === 'boolean'
-      ? withFolder(folders, {
-          emulator,
-          path: path.win32.resolve(folder),
-          recursive,
-        }).folders
+      ? withFolder(
+          folders,
+          {
+            emulator,
+            path: path.win32.resolve(folder),
+            recursive,
+            ...(inside.length > 0 && { removed: inside }),
+            // A folder inside another was kept for a reason when it was added.
+          },
+          () => true,
+        ).folders
       : folders;
   }, []);
+}
+
+/** Whether a game file was taken out of the library from a folder of its emulator. */
+export function isRemoved(
+  folders: RememberedFolder[],
+  emulator: EmulatorKind,
+  file: string,
+): boolean {
+  return folders.some(
+    (folder) =>
+      folder.emulator === emulator &&
+      !!folder.removed?.some(
+        (gone) =>
+          path.win32.join(folder.path, gone).toLowerCase() ===
+          path.win32.resolve(file).toLowerCase(),
+      ),
+  );
+}
+
+/**
+ * The folders with games taken out of the library remembered as removed
+ * (`gone`), or with games added back forgotten (`back`).
+ */
+export function withRemoved(
+  folders: RememberedFolder[],
+  gone: Entry[],
+  back: string[] = [],
+): RememberedFolder[] {
+  const returning = new Set(back.map((file) => file.toLowerCase()));
+  const next = folders.map((folder) => {
+    const removed = [
+      ...(folder.removed ?? []).filter(
+        (file) =>
+          !returning.has(path.win32.join(folder.path, file).toLowerCase()),
+      ),
+      ...gone
+        .filter((entry) => folderOf(entry, folders) === folder)
+        .map((entry) => path.win32.relative(folder.path, entry.target)),
+    ];
+    const same =
+      removed.length === (folder.removed?.length ?? 0) &&
+      removed.every((file, i) => file === folder.removed?.[i]);
+    if (same) return folder;
+    const { removed: _old, ...rest } = folder;
+    return removed.length > 0 ? { ...rest, removed } : rest;
+  });
+  return next.every((folder, i) => folder === folders[i]) ? folders : next;
 }
 
 /**
@@ -198,4 +308,18 @@ export function folderCounts(library: Entry[], folders: RememberedFolder[]) {
     }
   }
   return counted;
+}
+export function movedGames(
+  library: Entry[],
+  folders: RememberedFolder[],
+  folder: RememberedFolder,
+  to: string,
+): Map<string, string> {
+  const moved = new Map<string, string>();
+  for (const entry of library) {
+    if (folderOf(entry, folders) !== folder) continue;
+    const inside = path.win32.relative(folder.path, entry.target);
+    moved.set(entry.id, path.win32.join(to, inside));
+  }
+  return moved;
 }

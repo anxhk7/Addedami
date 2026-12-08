@@ -123,20 +123,26 @@ import {
   otherConsoleNotes,
   parseEmulatorPaths,
   plays,
+  SCAN_DEPTH,
   SYSTEMS,
   systemsOf,
   type EmulatorInfo,
   type EmulatorKind,
   type EmulatorPaths,
+  type ScanStop,
   type SystemId,
 } from './emulators.ts';
 import {
   answering,
   folderCounts,
   folderOf,
+  isRemoved,
   parseGameFolders,
+  reaches,
+  movedGames,
   sameFolder,
   withFolder,
+  withRemoved,
   type FolderInfo,
   type RememberedFolder,
 } from './folders.ts';
@@ -708,6 +714,7 @@ async function addFromPaths(
   page?: SystemId,
   stopped = () => false,
   destination?: string,
+  watched?: RememberedFolder,
 ): Promise<AddResult> {
   const errors: string[] = [];
   let skipped = 0;
@@ -781,10 +788,39 @@ async function addFromPaths(
   }
   // Checked again as it goes in: another add may have taken one meanwhile.
   let added = 0;
-  await changeLibrary((now) => {
-    const fresh = batch.filter((entry) => !isInLibrary(now, entry));
+  await changeCatalog((now) => {
+    if (
+      watched &&
+      !now.folders.some(
+        (f) =>
+          sameFolder(f, watched) ||
+          (f.emulator === watched.emulator && gamesReach(f)),
+      )
+    )
+      return now;
+    function gamesReach(f: RememberedFolder) {
+      return (
+        batch.length > 0 && batch.every((entry) => reaches(f, entry.target))
+      );
+    }
+    const fresh = batch.filter(
+      (entry) =>
+        !isInLibrary(now.library, entry) &&
+        !(
+          watched &&
+          entry.emulator &&
+          isRemoved(now.folders, entry.emulator, entry.target)
+        ),
+    );
     added = fresh.length;
-    return fresh.length > 0 ? [...now, ...fresh] : now;
+    if (!added) return now;
+    const back = watched
+      ? []
+      : fresh.filter((entry) => entry.emulator).map((entry) => entry.target);
+    return {
+      library: [...now.library, ...fresh],
+      folders: back.length ? withRemoved(now.folders, [], back) : now.folders,
+    };
   });
   return { library, added, skipped: skipped + batch.length - added, errors };
 }
@@ -973,10 +1009,12 @@ async function addFolders(
     if (halted()) break;
     const folder = { ...picked, path: await realPath(picked.path) };
     const { emulator, recursive } = folder;
-    let stopped = false;
-    const files = await findGames(folder.path, emulator, recursive, () => {
-      stopped = true;
-    });
+    const stops = new Map<ScanStop, string>();
+    const files = (
+      await findGames(folder.path, emulator, recursive, (why, where) =>
+        stops.set(why, where),
+      )
+    ).filter((file) => !isRemoved(gameFolders, emulator, file));
     const { games, others } = await gamesOfEmulator(files, emulator);
     notes.push(
       ...otherConsoleNotes(
@@ -984,11 +1022,7 @@ async function addFolders(
         `${EMULATORS[emulator].name} doesn't play that console`,
       ),
     );
-    if (stopped) {
-      notes.push(
-        `${folder.path} holds too much to look through: some games in it may be missing.`,
-      );
-    }
+    notes.push(...scanNotes(folder.path, stops));
     if (games.length === 0) {
       const name = page ? SYSTEMS[page].name : EMULATORS[emulator].name;
       notes.push(
@@ -996,33 +1030,114 @@ async function addFolders(
       );
       continue;
     }
-    const covering = withFolder(gameFolders, folder).coveredBy;
-    if (covering) {
-      notes.push(`${covering.path} already covers ${folder.path}.`);
-    } else {
-      await changeFolders((now) => withFolder(now, folder).folders);
-    }
-    results.push(await addFromPaths(games, emulator, page, halted));
+    await changeFolders((now) => {
+      const remembered = withFolder(now, folder, (outer, inner) =>
+        (inner === folder
+          ? files
+          : library
+              .filter((entry) => folderOf(entry, [inner]))
+              .map((entry) => entry.target)
+        ).some((file) => !reaches(outer, file)),
+      );
+      if (remembered.coveredBy)
+        notes.push(
+          remembered.coveredBy.path + ' already covers ' + folder.path + '.',
+        );
+      return remembered.folders;
+    });
+    results.push(
+      await addFromPaths(games, emulator, page, halted, undefined, folder),
+    );
   }
   const total = combined(results);
   return { ...total, errors: [...total.errors, ...notes] };
 }
 
-/** Adds the games that turned up in remembered folders since the last look. */
-async function rescanFolders(): Promise<AddResult> {
+/**
+ * What's said about games a scan of `folder` may have missed, from where
+ * findGames stopped.
+ */
+function scanNotes(folder: string, stops: Map<ScanStop, string>): string[] {
+  return [...stops].map(([why, where]) =>
+    why === 'limit'
+      ? `${folder} holds too much to look through: some games in it may be missing.`
+      : why === 'depth'
+        ? `${folder} has games more than ${SCAN_DEPTH} folders down, in ${where}. Add that folder too to include them.`
+        : `${where} couldn't be read, so games in it may be missing.`,
+  );
+}
+
+/**
+ * Adds the games that turned up in remembered folders since the last look,
+ * leaving out those removed from the library. Says which folders couldn't
+ * be looked through, or not all the way, and how many were.
+ */
+async function rescanFolders(): Promise<AddResult & { looked: number }> {
   const results: AddResult[] = [];
-  for (const folder of gameFolders) {
+  const notes: string[] = [];
+  let looked = 0;
+  for (const saved of gameFolders) {
+    let folder = saved;
     const { emulator, recursive } = folder;
-    if (!emulatorPaths[emulator] || !(await answers(folder.path))) continue;
-    const files = (await findGames(folder.path, emulator, recursive)).filter(
-      (file) => !isInLibrary(library, { target: file, args: '' }),
+    if (!emulatorPaths[emulator]) continue;
+    if (!(await answers(folder.path))) {
+      notes.push(`${folder.path} wasn't found, so it wasn't looked through.`);
+      continue;
+    }
+    const canonical = await realPath(folder.path);
+    if (canonical.toLowerCase() !== folder.path.toLowerCase()) {
+      await changeCatalog((now) => {
+        const current = now.folders.find((f) => sameFolder(f, saved));
+        if (!current) return now;
+        const moved = movedGames(now.library, now.folders, current, canonical);
+        folder = { ...current, path: canonical };
+        return {
+          folders: withFolder(
+            now.folders.filter((f) => f !== current),
+            folder,
+            () => true,
+          ).folders,
+          library: moved.size
+            ? now.library.map((entry) => {
+                const target = moved.get(entry.id);
+                return target
+                  ? { ...entry, target, cwd: path.dirname(target) }
+                  : entry;
+              })
+            : now.library,
+        };
+      });
+      folder = gameFolders.find((f) => sameFolder(f, folder)) ?? folder;
+    }
+    const stops = new Map<ScanStop, string>();
+    const files = (
+      await findGames(folder.path, emulator, recursive, (why, where) =>
+        stops.set(why, where),
+      )
+    ).filter(
+      (file) =>
+        !isInLibrary(library, { target: file, args: '' }) &&
+        !isRemoved(gameFolders, emulator, file),
     );
+    if (stops.get('unreadable') !== folder.path) looked++;
+    notes.push(...scanNotes(folder.path, stops));
     const { games } = await gamesOfEmulator(files, emulator);
     // It may have been removed while it was being looked through.
-    if (games.length === 0 || !gameFolders.includes(folder)) continue;
-    results.push(await addFromPaths(games, emulator));
+    if (games.length === 0 || !gameFolders.some((f) => sameFolder(f, folder)))
+      continue;
+    results.push(
+      await addFromPaths(
+        games,
+        emulator,
+        undefined,
+        undefined,
+        undefined,
+        folder,
+      ),
+    );
   }
-  return combined(results);
+  const total = combined(results);
+  return { ...total, errors: [...total.errors, ...notes], looked };
 }
 
 /** The folders of the emulators that are set up, with their games counted. */
@@ -1049,14 +1164,23 @@ async function folderStatus(folder: string): Promise<FolderInfo['status']> {
 
 async function removeEntries(ids: unknown[]) {
   const gone = new Set(ids);
-  const covers = library
-    .filter((item) => gone.has(item.id) && item.cover)
-    .map((item) => customCoverFile(item.id));
-  await changeLibrary((now) => now.filter((item) => !gone.has(item.id)));
-  // After the save: a cover left behind is harmless, a lost one isn't.
-  await Promise.all(
-    covers.map((file) => file && fs.rm(file, { force: true }).catch(() => {})),
-  );
+  let removed: Entry[] = [];
+  await changeCatalog((now) => {
+    removed = now.library.filter((item) => gone.has(item.id));
+    return removed.length
+      ? {
+          library: now.library.filter((item) => !gone.has(item.id)),
+          folders: withRemoved(now.folders, removed),
+        }
+      : now;
+  });
+  await discardCovers(removed);
+}
+
+async function discardCovers(removed: Entry[]) {
+  for (const entry of removed) {
+    await discardCover(entry);
+  }
 }
 
 /**
@@ -1066,18 +1190,28 @@ async function removeEntries(ids: unknown[]) {
 async function removeFolder(file: unknown, kind: unknown, games: unknown) {
   if (typeof file !== 'string' || !isEmulatorKind(kind)) return;
   // Only a folder already remembered: the path is looked up, never used.
-  const folder = gameFolders.find((item) =>
-    sameFolder(item, { emulator: kind, path: file }),
-  );
-  if (!folder) return;
-  const ids =
-    games === true
-      ? library
-          .filter((entry) => folderOf(entry, gameFolders) === folder)
-          .map((entry) => entry.id)
-      : [];
-  await changeFolders((now) => now.filter((item) => item !== folder));
-  if (ids.length > 0) await removeEntries(ids);
+  let removed: Entry[] = [];
+  await changeCatalog((now) => {
+    const folder = now.folders.find((item) =>
+      sameFolder(item, { emulator: kind, path: file }),
+    );
+    if (!folder) return now;
+    removed =
+      games === true
+        ? now.library.filter((entry) => folderOf(entry, now.folders) === folder)
+        : [];
+    const ids = new Set(removed.map((entry) => entry.id));
+    return {
+      folders: withRemoved(
+        now.folders.filter((item) => item !== folder),
+        removed,
+      ),
+      library: ids.size
+        ? now.library.filter((entry) => !ids.has(entry.id))
+        : now.library,
+    };
+  });
+  await discardCovers(removed);
 }
 
 const isFile = (file: string) =>
@@ -1326,7 +1460,9 @@ async function foundFolder(
   { path: folder, recursive }: GameFolder,
 ): Promise<FoundFolder | null> {
   const files = (await findGames(folder, kind, recursive)).filter(
-    (game) => !isInLibrary(library, { target: game, args: '' }),
+    (game) =>
+      !isInLibrary(library, { target: game, args: '' }) &&
+      !isRemoved(gameFolders, kind, game),
   );
   // Counted as adding will count them: another console's discs aren't its.
   const { games } = await gamesOfEmulator(files, kind);
@@ -2863,6 +2999,49 @@ function registerIpc() {
     noArgs(() => saved(rescanFolders())),
   );
   // Lets a folder's removed games come back, and adds them.
+  ipcMain.handle(
+    'folders:restore',
+    async (_event, file: unknown, kind: unknown) => {
+      const folder =
+        typeof file === 'string' && isEmulatorKind(kind)
+          ? gameFolders.find((item) =>
+              sameFolder(item, { emulator: kind, path: file }),
+            )
+          : undefined;
+      if (folder?.removed) {
+        await changeFolders((now) =>
+          now.map((item) => {
+            if (!sameFolder(item, folder)) return item;
+            const { removed: _back, ...rest } = item;
+            return rest;
+          }),
+        );
+      }
+      return { ...(await rescanFolders()), folders: await folderList() };
+    },
+  );
+  // Lets a folder's removed games come back, and adds them.
+  ipcMain.handle(
+    'folders:restore',
+    async (_event, file: unknown, kind: unknown) => {
+      const folder =
+        typeof file === 'string' && isEmulatorKind(kind)
+          ? gameFolders.find((item) =>
+              sameFolder(item, { emulator: kind, path: file }),
+            )
+          : undefined;
+      if (folder?.removed) {
+        await changeFolders((now) =>
+          now.map((item) => {
+            if (item !== folder) return item;
+            const { removed: _back, ...rest } = item;
+            return rest;
+          }),
+        );
+      }
+      return { ...(await rescanFolders()), folders: await folderList() };
+    },
+  );
   ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
     if (isEmulatorKind(kind)) {
       await changeEmulators(({ [kind]: _gone, ...rest }) => rest);

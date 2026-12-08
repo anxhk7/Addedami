@@ -20,6 +20,7 @@ import {
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
 import { FolderList, FoldersContext, NO_FOLDERS } from './folders-ui.tsx';
+import { folderOf } from './folders.ts';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
 import { AddEmulatedGame, ConsoleGrid, SystemLogos } from './emulators-ui.tsx';
@@ -286,6 +287,7 @@ export function LibrarySection(props: {
   const verb = (entry: Entry) =>
     shown === 'games' || (shown === 'items' && isGame(entry)) ? 'Play' : 'Open';
   const pageMove = useContext(PageMoveContext);
+  const folderList = useContext(FoldersContext).list ?? [];
   // The tile being dragged, and the order shown while it's over the others.
   const [dragged, setDragged] = useState<string | null>(null);
   const [preview, setPreview] = useState<Entry[] | null>(null);
@@ -522,6 +524,8 @@ export function LibrarySection(props: {
                 <Fragment key="confirm">
                   <p>
                     Remove {countOf(ticked.length, shown)} from your library?
+                    {ticked.some((entry) => folderOf(entry, folderList)) &&
+                      ' Rescans of their folders leave them out.'}
                   </p>
                   <button
                     className="button plain"
