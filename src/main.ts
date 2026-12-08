@@ -108,6 +108,7 @@ import {
   type FoundProgram,
   type Use,
 } from './discover.ts';
+import { gogGames, isAppId, startApps, type GogGame } from './winapps.ts';
 import { pageKind, pageOf, parsePages } from './pages.ts';
 import { datSerials, portCoverKeys, portLookup } from './ports.ts';
 import {
@@ -619,6 +620,7 @@ async function fillInOldEntries() {
       (!entry.emulator &&
         !entry.steamAppId &&
         !entry.epicApp &&
+        !entry.appId &&
         !entry.iconColor),
   );
   const sources = new Map(stale.map((entry) => [entry.id, entry]));
@@ -764,6 +766,21 @@ async function addFromPaths(
       const shortcut = source.toLowerCase().endsWith('.lnk')
         ? shell.readShortcutLink(source)
         : undefined;
+      // A Store app's shortcut names no file, only the app Windows starts.
+      if (shortcut && !shortcut.target && isAppId(shortcut.appUserModelId)) {
+        const name = path.parse(source).name;
+        const icon = await app.getFileIcon(source, { size: 'large' });
+        keep({
+          id: randomUUID(),
+          name: cleanName(name) ?? name,
+          target: '',
+          args: '',
+          cwd: '',
+          appId: shortcut.appUserModelId,
+          icon: icon.isEmpty() ? '' : icon.toDataURL(),
+        });
+        continue;
+      }
       if (shortcut?.target) shortcut.target = await realPath(shortcut.target);
       const entry = newEntry(randomUUID(), source, shortcut);
       // A shortcut's name is the one the user knows; an .exe's file name
@@ -1244,6 +1261,26 @@ async function launch(id: unknown): Promise<LaunchProblem | null> {
       }),
     );
   }
+  if (entry.appId) {
+    // Checked against APP_ID when the library was read: one plain argument.
+    const child = spawn(
+      path.join(windowsFolder(), 'explorer.exe'),
+      [`shell:AppsFolder\\${entry.appId}`],
+      { detached: true, stdio: 'ignore' },
+    );
+    // File Explorer hands the app to Windows and exits, often with code 1.
+    return new Promise((resolve) => {
+      child.once('spawn', () => {
+        child.unref();
+        resolve(null);
+      });
+      child.once('error', () =>
+        resolve({
+          message: `Couldn't start ${entry.name}: File Explorer didn't open.`,
+        }),
+      );
+    });
+  }
   if (entry.emulator) return launchGame(entry, entry.emulator);
   if (!(await isFile(entry.target))) {
     return {
@@ -1375,6 +1412,8 @@ const USER_ASSIST_LISTS = [
   '{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}',
 ];
 const START_MENU = 'Microsoft\\Windows\\Start Menu\\Programs';
+/** Where GOG Galaxy lists the games it installed, one key each. */
+const GOG_GAMES = 'HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games';
 /** Windows' lists of installed programs: 64-bit, 32-bit, the user's own. */
 const UNINSTALL_KEYS = [
   'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
@@ -1426,6 +1465,7 @@ function knownFolders(): Record<string, string> {
 type Program = { source: string; target: string; args: string; cwd: string };
 type SteamGame = { steamAppId: string; name: string; icon: string };
 type EpicGame = { epicApp: string; name: string; icon: string };
+type StoreApp = { appId: string; name: string; icon: string };
 type EmulatorChoice = { emulator: EmulatorKind; exe: string };
 /**
  * What the latest scan found, by the ID the page got for each. Only the
@@ -1434,7 +1474,13 @@ type EmulatorChoice = { emulator: EmulatorKind; exe: string };
  */
 const found = new Map<
   string,
-  Program | SteamGame | EpicGame | EmulatorChoice | RememberedFolder
+  | Program
+  | SteamGame
+  | EpicGame
+  | StoreApp
+  | { gog: GogGame }
+  | EmulatorChoice
+  | RememberedFolder
 >();
 /** Scans started, so one that a newer scan overtook can take its IDs back. */
 let scans = 0;
@@ -1446,7 +1492,12 @@ async function scan(): Promise<{
 }> {
   const mine = ++scans;
   found.clear();
-  const result = await findOnPC();
+  const result = await findOnPC((phase, programs) => {
+    if (mine !== scans) return;
+    for (const win of BrowserWindow.getAllWindows())
+      if (!win.webContents.isDestroyed())
+        win.webContents.send('discover:progress', phase, programs);
+  });
   if (mine !== scans) {
     for (const { id } of result.programs) found.delete(id);
     for (const emulator of result.emulators) {
@@ -1486,24 +1537,59 @@ async function ownFolders(kind: unknown): Promise<FoundFolder[]> {
   return folders;
 }
 
+/** The Store apps on the Start menu; none if PowerShell can't say. */
+function storeApps(): Promise<{ name: string; appId: string }[]> {
+  const powershell = path.join(
+    windowsFolder(),
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  // Fixed text: nothing from the library or the page goes into it. UTF-8,
+  // or names outside the code page come through garbled.
+  const command =
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress';
+  return new Promise((resolve) =>
+    execFile(
+      powershell,
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      { windowsHide: true, timeout: 20_000, maxBuffer: 16 * 1024 * 1024 },
+      (_error, stdout) => resolve(startApps(stdout ?? '')),
+    ),
+  );
+}
+
 /**
- * What's on this PC and not in the library: the programs Windows saw used,
- * most used first, then the rest of the Start menu and desktop shortcuts by
- * name; the installed Steam games by name; and emulators, found among those
- * programs by file name, with the games folders they list. Nothing leaves
- * the PC or is kept beyond this run.
+ * What's on this PC and not in the library: the programs and Store apps
+ * Windows saw used, most used first, then the rest of the Start menu and
+ * desktop shortcuts and Store apps by name; the installed Steam, Epic and
+ * GOG games by name; and emulators, found among those programs by file
+ * name, with the games folders they list. Nothing leaves the PC or is kept
+ * beyond this run.
  */
-async function findOnPC(): Promise<{
+async function findOnPC(
+  progress: (phase: string, programs: FoundProgram[]) => void,
+): Promise<{
   programs: FoundProgram[];
   emulators: FoundEmulator[];
 }> {
   const steam = await steamPath;
   const libraries = steam ? await steamLibraries(steam) : [];
-  // A Steam game's .exe is offered as the Steam game instead.
+  const [gog, packaged] = await Promise.all([
+    regExport(GOG_GAMES).then(gogGames),
+    storeApps(),
+  ]);
+  // A Steam or GOG game's .exe is offered as that game instead.
   const skipped = [
     windowsFolder(),
     ...libraries.map((folder) => path.join(folder, 'steamapps')),
+    ...gog.map((game) => path.win32.dirname(game.exe)),
   ];
+  // GOG Galaxy's own shortcut to a game found there.
+  const gogIds = new Set(gog.map((game) => game.id));
+  const isGalaxyShortcut = (args: string) =>
+    gogIds.has(/\/gameId=(\d{1,20})/i.exec(args)?.[1] ?? '');
   const folders = knownFolders();
   const exports = await Promise.all(
     USER_ASSIST_LISTS.map((list) =>
@@ -1583,6 +1669,7 @@ async function findOnPC(): Promise<{
   for (const program of programs.values()) {
     const file = path.win32.parse(program.source).name;
     if (!isOffered(program.target, file, skipped, program.args)) continue;
+    if (isGalaxyShortcut(program.args)) continue;
     if (program.target.toLowerCase() === process.execPath.toLowerCase()) {
       continue;
     }
@@ -1608,7 +1695,19 @@ async function findOnPC(): Promise<{
         : await programName(program.target, name),
     });
   }
-  offered.sort((a, b) =>
+  const appUses = new Map(
+    uses.filter((use) => isAppId(use.path)).map((use) => [use.path, use]),
+  );
+  const apps = packaged
+    .filter(
+      ({ appId }) => !isInLibrary(library, { target: '', args: '', appId }),
+    )
+    .map(({ name, appId }) => ({
+      appId,
+      name: cleanName(name) ?? name,
+      use: appUses.get(appId) ?? null,
+    }));
+  const offers = [...offered, ...apps].sort((a, b) =>
     a.use && b.use
       ? byUse(a.use, b.use)
       : a.use
@@ -1618,8 +1717,19 @@ async function findOnPC(): Promise<{
           : a.name.localeCompare(b.name),
   );
   const programChoices = await Promise.all(
-    offered.map(async ({ name, use, ...program }) => {
+    offers.map(async ({ name, use, ...program }) => {
       const id = randomUUID();
+      // Windows has no file icon for a Store app; it shows its initial.
+      if ('appId' in program) {
+        found.set(id, { appId: program.appId, name, icon: '' });
+        return {
+          id,
+          kind: 'program' as const,
+          name,
+          icon: '',
+          used: use !== null,
+        };
+      }
       found.set(id, program);
       const icon = await app
         .getFileIcon(program.target, { size: 'large' })
@@ -1633,6 +1743,7 @@ async function findOnPC(): Promise<{
       };
     }),
   );
+  progress('Checking Steam, Epic and GOG installations…', programChoices);
   const games = steam ? await installedSteamGames(steam) : [];
   const gameChoices = games
     .filter(
@@ -1694,6 +1805,38 @@ async function findOnPC(): Promise<{
       }),
   );
   epicChoices.sort((a, b) => a.name.localeCompare(b.name));
+  const gogChoices: FoundProgram[] = [];
+  for (const game of gog) {
+    if (
+      isInLibrary(library, {
+        target: game.exe,
+        args: game.args,
+        cwd: game.cwd,
+      }) ||
+      !(await isFile(game.exe))
+    ) {
+      continue;
+    }
+    const id = randomUUID();
+    found.set(id, { gog: game });
+    const icon = await app
+      .getFileIcon(game.exe, { size: 'large' })
+      .catch(() => null);
+    gogChoices.push({
+      id,
+      kind: 'gog',
+      name: cleanName(game.name) ?? game.name,
+      icon: icon && !icon.isEmpty() ? icon.toDataURL() : '',
+      used: false,
+    });
+  }
+  gogChoices.sort((a, b) => a.name.localeCompare(b.name));
+  progress('Checking emulators and their games folders…', [
+    ...programChoices,
+    ...gameChoices,
+    ...epicChoices,
+    ...gogChoices,
+  ]);
   // Installed ones never started from Explorer and without a shortcut, from
   // Windows' list of installed programs: the .exe their icon comes from.
   for (const key of UNINSTALL_KEYS) {
@@ -1731,7 +1874,12 @@ async function findOnPC(): Promise<{
     });
   }
   return {
-    programs: [...programChoices, ...gameChoices, ...epicChoices],
+    programs: [
+      ...programChoices,
+      ...gameChoices,
+      ...epicChoices,
+      ...gogChoices,
+    ],
     emulators,
   };
 }
@@ -1784,7 +1932,9 @@ async function addFound(choices: unknown): Promise<AddResult> {
   const gamesPage = parsePages(settings?.['addedami.pages'] ?? null).games;
   const apps: string[] = [];
   const games: string[] = [];
-  const storeGames: ((SteamGame | EpicGame) & { page?: string })[] = [];
+  const storeGames: ((SteamGame | EpicGame | StoreApp) & { page?: string })[] =
+    [];
+  const gogs: GogGame[] = [];
   const setUps: EmulatorChoice[] = [];
   const folders: RememberedFolder[] = [];
   const seen = new Set<string>();
@@ -1792,7 +1942,10 @@ async function addFound(choices: unknown): Promise<AddResult> {
     const item = found.get(id);
     if (!item || seen.has(id)) continue;
     seen.add(id);
-    if ('steamAppId' in item || 'epicApp' in item) storeGames.push(item);
+    if ('gog' in item) gogs.push(item.gog);
+    else if ('appId' in item) {
+      storeGames.push(game ? { ...item, page: gamesPage } : item);
+    } else if ('steamAppId' in item || 'epicApp' in item) storeGames.push(item);
     else if ('exe' in item) setUps.push(item);
     else if ('recursive' in item) folders.push(item);
     else (game ? games : apps).push(item.source);
@@ -1828,6 +1981,28 @@ async function addFound(choices: unknown): Promise<AddResult> {
       cwd: '',
       ...game,
     });
+  }
+  for (const game of gogs) {
+    if (stopped()) break;
+    const name = cleanName(game.name) ?? game.name;
+    if (!(await isFile(game.exe))) {
+      failed.push("Couldn't add " + name + ': its game file is missing.');
+      continue;
+    }
+    const icon = await app
+      .getFileIcon(game.exe, { size: 'large' })
+      .catch(() => null);
+    const entry: Entry = {
+      id: randomUUID(),
+      name,
+      gogId: game.id,
+      target: game.exe,
+      args: game.args,
+      cwd: game.cwd,
+      icon: icon && !icon.isEmpty() ? icon.toDataURL() : '',
+      page: gamesPage,
+    };
+    candidates.push({ ...entry, iconColor: await iconColorOf(entry) });
   }
   await changeLibrary((now) => {
     const fresh: Entry[] = [];
@@ -1871,7 +2046,7 @@ async function serveCover(request: Request): Promise<Response> {
         ? await saveIconPng(entry).catch(() => null)
         : entry?.emulator
           ? await gameIconPng(entry).catch(() => null)
-          : entry && !entry.steamAppId && !entry.epicApp
+          : entry && !entry.steamAppId && !entry.epicApp && !entry.appId
             ? await largeIcon(entry.target)
             : null;
     return png
@@ -2344,7 +2519,9 @@ async function coverFrom(id: unknown, system: unknown): Promise<Entry[]> {
  * page, so an app is never matched to a game by its name.
  */
 async function portChoices(entry: Entry): Promise<PortChoice[]> {
-  if (entry.emulator || entry.steamAppId || entry.epicApp) return [];
+  if (entry.emulator || entry.steamAppId || entry.epicApp || entry.appId) {
+    return [];
+  }
   const lookup = portLookup(entry);
   const pages = parsePages(settings?.['addedami.pages'] ?? null);
   const onGamesPage =
@@ -2435,6 +2612,7 @@ async function coverFile(entry: Entry): Promise<string | null> {
     return steam ? findSteamCover(steam, entry.steamAppId) : null;
   }
   if (entry.epicApp) return epicCover(entry);
+  if (entry.appId) return null;
   if (!entry.emulator) {
     return (
       (await riotCover(entry)) ??
@@ -3205,6 +3383,11 @@ function registerIpc() {
         }
         const error = await shell.openPath(game.folder);
         return error ? { message: error } : null;
+      }
+      if (entry.appId) {
+        return {
+          message: `${entry.name} is a Microsoft Store app: Windows keeps its files out of sight.`,
+        };
       }
       if (!(await isFile(entry.target))) {
         return entry.emulator

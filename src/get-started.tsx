@@ -203,7 +203,9 @@ export function GetStarted(props: {
   const one = chosen.length === 1;
   const noun =
     kinds.size > 0 &&
-    [...kinds].every((kind) => kind === 'steam' || kind === 'epic')
+    [...kinds].every(
+      (kind) => kind === 'steam' || kind === 'epic' || kind === 'gog',
+    )
       ? one
         ? 'game'
         : 'games'
@@ -260,6 +262,7 @@ export function GetStarted(props: {
   const programs = found.programs.filter((item) => item.kind === 'program');
   const steam = found.programs.filter((item) => item.kind === 'steam');
   const epic = found.programs.filter((item) => item.kind === 'epic');
+  const gog = found.programs.filter((item) => item.kind === 'gog');
   const top = programs.filter((item) => item.used).slice(0, FIRST);
   const rest = programs.filter((item) => !top.includes(item));
 
@@ -363,18 +366,43 @@ export function GetStarted(props: {
       {steam.length > 0 && (
         <section className="found">
           <h2>Steam games</h2>
+          {groupToggle(
+            steam.map((item) => item.id),
+            'Steam games',
+          )}
           {list(steam)}
         </section>
       )}
       {epic.length > 0 && (
         <section className="found">
           <h2>Epic games</h2>
+          {groupToggle(
+            epic.map((item) => item.id),
+            'Epic games',
+          )}
           {list(epic)}
+        </section>
+      )}
+      {gog.length > 0 && (
+        <section className="found">
+          <h2>GOG games</h2>
+          {groupToggle(
+            gog.map((item) => item.id),
+            'GOG games',
+          )}
+          {list(gog)}
         </section>
       )}
       {found.emulators.length > 0 && (
         <section className="found">
           <h2>Emulators</h2>
+          {groupToggle(
+            found.emulators.flatMap((item) => [
+              ...(item.id ? [item.id] : []),
+              ...item.folders.map((f) => f.id),
+            ]),
+            'Emulators',
+          )}
           <ul className="emulators">
             {found.emulators.map((emulator) => {
               const on = isOn(emulator);
@@ -445,6 +473,10 @@ export function GetStarted(props: {
         (more || top.length === 0 ? (
           <section className="found">
             <h2>{top.length > 0 ? 'More programs' : 'Programs'}</h2>
+            {groupToggle(
+              rest.map((item) => item.id),
+              'Programs',
+            )}
             {list(rest)}
           </section>
         ) : (
