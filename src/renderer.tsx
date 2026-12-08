@@ -119,9 +119,11 @@ function App() {
     kind: EmulatorKind;
     system?: SystemId;
   } | null>(null);
-  const [getStarted, setGetStarted] = useState<'first' | 'settings' | null>(
-    null,
-  );
+  // Get started, or a later scan from the tab or Settings `from`.
+  const [getStarted, setGetStarted] = useState<{
+    from: string;
+    first?: true;
+  } | null>(null);
   // Entries being started; a second launch of one of them is ignored.
   const starting = useRef(new Set<string>());
 
@@ -186,7 +188,7 @@ function App() {
       void rescanAtStart(list);
       if (getSetting(GET_STARTED_KEY)) return;
       if (list.length === 0) {
-        setGetStarted('first');
+        setGetStarted({ from: 'settings', first: true });
         return;
       }
       // Updated from before Get started: offered once, on the page that opens.
@@ -199,10 +201,10 @@ function App() {
         ],
         actions: [
           {
-            label: 'Find programs and emulators',
+            label: 'Scan this PC',
             run: () => {
               setNotice(null);
-              setGetStarted('settings');
+              setGetStarted({ from: latest.current.activeId });
             },
           },
         ],
@@ -257,15 +259,19 @@ function App() {
 
   /**
    * Shows what an add did, on the page it was added from, with any
-   * emulators it set up. `folderFor` is the console of a page folders were
-   * added on: its other consoles' games get their own pages. Resolves to
-   * false if nothing happened (the picker was canceled).
+   * emulators it `setUp`. `folderFor` is the console of a page folders were
+   * added on: its other consoles' games get their own pages. `placed` adds
+   * already went where they were meant to, so they aren't kept on the page.
+   * Resolves to false if nothing happened (the picker was canceled).
    */
   async function showAdded(
     result: AddResult,
     from: string,
-    setUp: string[] = [],
-    folderFor?: SystemId,
+    {
+      setUp = [],
+      folderFor,
+      placed = false,
+    }: { setUp?: string[]; folderFor?: SystemId; placed?: boolean } = {},
   ) {
     const { library: before, pages: current } = latest.current;
     let pages = current;
@@ -284,7 +290,7 @@ function App() {
       ? pages.list.find((p) => `page-${p.id}` === from)
       : undefined;
     let next = result.library;
-    if (page && !page.system && !page.steam && !page.epic) {
+    if (!placed && page && !page.system && !page.steam && !page.epic) {
       // Added while a page is open: it stays on that page, unless its
       // console or store has a page of its own. A console or store page
       // keeps only its own, so anything else goes where Settings sends it.
@@ -350,7 +356,7 @@ function App() {
     folderFor?: SystemId,
   ) {
     setNotice(null);
-    return showAdded(await pick(), from, [], folderFor);
+    return showAdded(await pick(), from, { folderFor });
   }
 
   // Dropped files are added by the preload; this only shows the overlay and
@@ -555,6 +561,7 @@ function App() {
   }
 
   function endGetStarted(result: AddResult | null) {
+    const from = getStarted?.from ?? 'settings';
     setSetting(GET_STARTED_KEY, 'done');
     setGetStarted(null);
     // It may have set up emulators.
@@ -566,11 +573,11 @@ function App() {
           emulator.path &&
           !emulators.some((was) => was.kind === emulator.kind && was.path),
       );
-      showAdded(
-        result,
-        'settings',
-        setUp.map((emulator) => emulator.name),
-      );
+      // Get started sent each program to games or apps itself.
+      showAdded(result, from, {
+        setUp: setUp.map((emulator) => emulator.name),
+        placed: true,
+      });
     });
   }
 
@@ -595,7 +602,7 @@ function App() {
           onClearEmulator={async (kind) =>
             setEmulators(await api.clearEmulator(kind))
           }
-          onGetStarted={() => setGetStarted('settings')}
+          onGetStarted={() => setGetStarted({ from: 'settings' })}
         />
       );
     }
@@ -626,6 +633,10 @@ function App() {
         onShowInFolder={showInFolder}
         onCover={cover}
         onAdd={(source) => add(() => api.addPrograms(source), id)}
+        onScan={() => {
+          setNotice(null);
+          setGetStarted({ from: id });
+        }}
         emulators={emulators}
         onSetUpEmulator={setUpEmulator}
         onAddEmulated={(how, kind) => addEmulated(how, kind, id, page?.system)}
@@ -737,10 +748,13 @@ function App() {
               </section>
             ))}
             {getStarted && (
-              <section className="panel open" aria-label="Get started">
+              <section
+                className="panel open"
+                aria-label={getStarted.first ? 'Get started' : 'Scan this PC'}
+              >
                 <GetStarted
                   split={pages.split}
-                  first={getStarted === 'first'}
+                  first={getStarted.first === true}
                   emulators={emulators}
                   onDone={endGetStarted}
                 />

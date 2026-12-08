@@ -258,6 +258,8 @@ export function LibrarySection(props: {
   onCover: (entry: Entry, how: CoverChoice) => void;
   onMove: (id: string, to: number) => void;
   onAdd: (source: Exclude<Source, 'emulated'>) => void;
+  /** Opens the screen that finds programs, games and emulators. */
+  onScan: () => void;
   emulators: EmulatorInfo[];
   onSetUpEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
   onAddEmulated: (
@@ -391,6 +393,15 @@ export function LibrarySection(props: {
             source === 'emulated' ? setAddingGame(true) : props.onAdd(source)
           }
         />
+        {/* Beside Add: what someone looking to add something can be found
+            for them. */}
+        <button
+          className="button plain"
+          title="Find programs, games and emulators on this PC"
+          onClick={props.onScan}
+        >
+          Scan this PC
+        </button>
         <div className="view-toggle" role="group" aria-label="View">
           {VIEWS.map((option) => (
             <button
