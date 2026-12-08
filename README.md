@@ -229,6 +229,9 @@ games show their emulator's icon.
   keep its games; nothing is deleted from your PC.
 - A folder is looked through three folders down. Addedami says when it sees
   games further down; add the folder they're in as well.
+- **Disconnect** on an emulator's row asks first and says how many games use
+  it. They stay in the library, and its folders stay listed with **Set up
+  again**, but they won't start or be looked through until it's set up.
 - Drag programs, shortcuts or games onto the window to add them.
 - A shortcut's arguments and start folder carry over. A program added from
   its `.exe` takes the name Task Manager shows for it.

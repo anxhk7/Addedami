@@ -1140,11 +1140,13 @@ async function rescanFolders(): Promise<AddResult & { looked: number }> {
   return { ...total, errors: [...total.errors, ...notes], looked };
 }
 
-/** The folders of the emulators that are set up, with their games counted. */
+/**
+ * The remembered folders, with their games counted. A disconnected
+ * emulator's are listed too, to set it up again; they aren't rescanned.
+ */
 async function folderList(): Promise<FolderInfo[]> {
-  const shown = gameFolders.filter(({ emulator }) => emulatorPaths[emulator]);
   return Promise.all(
-    folderCounts(library, shown).map(async (folder) => ({
+    folderCounts(library, gameFolders).map(async (folder) => ({
       ...folder,
       status: await folderStatus(folder.path),
     })),

@@ -151,7 +151,7 @@ const api = {
   /** Asks main to pick game files and add them, played by this emulator. */
   addGameFiles: (kind: EmulatorKind, system?: SystemId): Promise<AddResult> =>
     ipcRenderer.invoke('emulators:add-files', kind, system),
-  /** The remembered games folders of the emulators that are set up. */
+  /** The remembered games folders, a disconnected emulator's too. */
   folders: (...none: []): Promise<FolderInfo[]> =>
     ipcRenderer.invoke('folders:list', ...none),
   /**
