@@ -7,6 +7,8 @@ export type Folders = {
   /** Null until main has answered once. */
   list: FolderInfo[] | null;
   remove: (folder: FolderInfo, takeGames: boolean) => Promise<void>;
+  /** Resolves to why the folder wasn't moved, or null. */
+  locate: (folder: FolderInfo) => Promise<string | null>;
   /** Resolves to false if there was nothing to report. */
   rescan: () => Promise<boolean>;
   /** Brings a folder's removed games back. */
@@ -18,6 +20,7 @@ export type Folders = {
 export const FoldersContext = createContext<Folders>({
   list: null,
   remove: async () => {},
+  locate: async () => null,
   rescan: async () => false,
   restore: async () => {},
   refresh: () => {},
@@ -54,9 +57,10 @@ function FolderRow(props: {
   onRemove: (folder: FolderInfo, takeGames: boolean) => Promise<void>;
 }) {
   const { folder } = props;
-  const { restore } = useContext(FoldersContext);
+  const { restore, locate } = useContext(FoldersContext);
   const [confirming, setConfirming] = useState(false);
   const removed = folder.removed?.length ?? 0;
+  const [problem, setProblem] = useState<string | null>(null);
   // The last part of the path stays; what's before it gives way.
   const cut = folder.path.replace(/\\$/, '').lastIndexOf('\\');
   const games = removalCount(folder, Boolean(props.system));
@@ -142,6 +146,11 @@ function FolderRow(props: {
                 .filter(Boolean)
                 .join(' · ')}
             </span>
+            {problem && (
+              <span className="hint" role="status">
+                {problem}
+              </span>
+            )}
           </div>
           {removed > 0 && (
             <button
@@ -150,6 +159,15 @@ function FolderRow(props: {
               onClick={() => restore(folder)}
             >
               Bring back
+            </button>
+          )}
+          {folder.status === 'missing' && (
+            <button
+              className="button plain"
+              aria-label={`Locate folder ${folder.path}`}
+              onClick={async () => setProblem(await locate(folder))}
+            >
+              Locate
             </button>
           )}
           <button

@@ -226,11 +226,10 @@ games show their emulator's icon.
   as does adding its file yourself.
 - In Settings, open an emulator's row to see its folders with how many games
   each holds; a console page's Add shows that console's. **Rescan all
-  folders** looks again now and says what it found, and which folders it
-  couldn't look through. **Remove** stops using a folder and asks whether to
-  keep its games; nothing is deleted from your PC.
-- A folder is looked through three folders down. Addedami says when it sees
-  games further down; add the folder they're in as well.
+  folders** looks again now. **Remove** stops using a folder and asks
+  whether to keep its games; nothing is deleted from your PC. A folder that
+  moved, say to another drive, shows **Locate**: pick where it is now and
+  its games follow, keeping their names, covers and pages.
 - **Disconnect** on an emulator's row asks first and says how many games use
   it. They stay in the library, and its folders stay listed with **Set up
   again**, but they won't start or be looked through until it's set up.
@@ -257,7 +256,8 @@ games show their emulator's icon.
 - Emulator games start straight into the game, and Dolphin closes when the
   game stops.
 - If a program, game file or emulator has moved, the error offers to locate
-  it, then starts it again.
+  it, then starts it again. A program located takes its new file's icon, and
+  a file another entry already starts is offered as a merge.
 - Each ⋯ menu renames the entry, shows it in File Explorer (for a Steam or
   Epic game, the folder its launcher installed it in), changes its cover,
   moves it to another page, or removes it from the library after asking. The

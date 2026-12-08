@@ -351,6 +351,12 @@ function App() {
         setFolderList(result.folders);
         return result.library;
       }),
+    locate: async (folder) => {
+      const result = await api.locateFolder(folder.path, folder.emulator);
+      setLibrary(result.library);
+      setFolderList(result.folders);
+      return result.problem;
+    },
     rescan: async () => showRescan(await api.rescanFolders()),
     restore: async (folder) => {
       const result = await api.restoreFolder(folder.path, folder.emulator);

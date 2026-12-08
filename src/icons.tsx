@@ -17,7 +17,13 @@ export function EntryIcon({ entry }: { entry: Entry }) {
   );
   return (
     <img
-      src={served ? `cover://${entry.id}/icon` : entry.icon}
+      // Keyed by the file too, so a program located elsewhere isn't shown
+      // with the icon the page cached for its old file.
+      src={
+        served
+          ? `cover://${entry.id}/icon?${encodeURIComponent(entry.target)}`
+          : entry.icon
+      }
       className={served && !entry.emulator ? 'large' : undefined}
       alt=""
       draggable={false}
