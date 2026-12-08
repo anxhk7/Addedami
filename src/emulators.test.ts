@@ -258,6 +258,28 @@ test('a scan counts a cue sheet, not the tracks beside it', async () => {
   }
 });
 
+test('a scan leaves out BIOS files kept beside the games', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'games-'));
+  const files: [string, number][] = [
+    ['scph1001.bin', 512 * 1024],
+    ['SCPH-39001.BIN', 4 * 1024 * 1024],
+    ['Spyro (USA).bin', 2352 * 300],
+  ];
+  for (const [file, size] of files) {
+    await fs.writeFile(path.join(root, file), Buffer.alloc(size));
+  }
+  try {
+    assert.deepEqual(
+      (await findGames(root, 'duckstation')).map((file) =>
+        path.relative(root, file),
+      ),
+      ['Spyro (USA).bin'],
+    );
+  } finally {
+    await fs.rm(root, { recursive: true });
+  }
+});
+
 test('emulatorOfExe knows emulators by their file names only', () => {
   const of = (file: string) => emulatorOfExe(`D:\\Emulators\\${file}`);
   assert.equal(of('Dolphin.exe'), 'dolphin');
