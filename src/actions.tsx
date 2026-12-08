@@ -8,6 +8,8 @@ import {
 import { SYSTEMS, type SystemId } from './emulators.ts';
 import { MAX_NAME, type Entry } from './library.ts';
 import { LOGOS } from './logos.ts';
+import { folderOf } from './folders.ts';
+import { FoldersContext } from './folders-ui.tsx';
 import {
   FolderIcon,
   ImageIcon,
@@ -54,6 +56,7 @@ export function EntryActions(props: {
   }>({ systems: [], current: null });
   const consoles = ports.systems.length > 1 ? ports.systems : [];
   const move = useContext(PageMoveContext);
+  const folders = useContext(FoldersContext);
   const others = move
     ? move.pages.filter((page) => page.id !== move.pageOf(entry))
     : [];
@@ -164,7 +167,12 @@ export function EntryActions(props: {
           </Fragment>
         ) : mode === 'confirm' ? (
           <Fragment key="confirm">
-            <p>Remove from library?</p>
+            <p>
+              Remove from library?
+              {/* Its folder would otherwise be expected to bring it back. */}
+              {folderOf(entry, folders.list ?? []) &&
+                ' Rescans of its folder leave it out.'}
+            </p>
             <button
               className="button plain"
               autoFocus

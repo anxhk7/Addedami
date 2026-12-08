@@ -6,9 +6,12 @@ import {
   folderCounts,
   folderCountText,
   folderOf,
+  isRemoved,
   parseGameFolders,
+  reaches,
   removalCount,
   withFolder,
+  withRemoved,
   type RememberedFolder,
 } from './folders.ts';
 
@@ -157,4 +160,52 @@ test('a share that is off is waited on once, however often it is asked', async (
   const again = answers('\\\\nas\\games\\GC');
   finish();
   assert.equal(await again, true);
+});
+
+test('a removed game is remembered by its folder until added back', () => {
+  const games = dolphin('D:\\Games');
+  const [kept] = withRemoved([games], [game('D:\\Games\\Wii\\a.iso')]);
+  assert.deepEqual(kept.removed, ['Wii\\a.iso']);
+  assert.equal(isRemoved([kept], 'dolphin', 'd:\\games\\wii\\A.ISO'), true);
+  assert.equal(isRemoved([kept], 'pcsx2', 'D:\\Games\\Wii\\a.iso'), false);
+  assert.equal(isRemoved([kept], 'dolphin', 'D:\\Games\\b.iso'), false);
+  // A game outside every folder changes nothing.
+  assert.equal(withRemoved([games], [game('E:\\c.iso')])[0], games);
+  const [back] = withRemoved([kept], [], ['D:\\Games\\Wii\\a.iso']);
+  assert.equal(back.removed, undefined);
+  // Saved and read back, and never a path that leaves the folder.
+  const read = parseGameFolders(
+    JSON.stringify([
+      { ...kept, removed: ['Wii\\a.iso', '..\\x.iso', 'C:\\y'] },
+    ]),
+  );
+  assert.deepEqual(read[0].removed, ['Wii\\a.iso']);
+});
+
+test('a folder reaches games only as deep as its scan goes', () => {
+  const games = dolphin('D:\\Games');
+  assert.equal(reaches(games, 'D:\\Games\\1\\2\\3\\a.iso'), true);
+  assert.equal(reaches(games, 'D:\\Games\\1\\2\\3\\4\\a.iso'), false);
+  assert.equal(
+    reaches(dolphin('D:\\Games', false), 'D:\\Games\\1\\a.iso'),
+    false,
+  );
+  assert.equal(reaches(games, 'E:\\a.iso'), false);
+});
+
+test('a folder inside another is kept when it reaches deeper games', () => {
+  const games = dolphin('D:\\Games');
+  const inner = dolphin('D:\\Games\\1');
+  const kept = withFolder([games], inner, () => true);
+  assert.equal(kept.coveredBy, undefined);
+  assert.deepEqual(kept.folders, [games, inner]);
+  // And reading them back keeps both.
+  assert.equal(parseGameFolders(JSON.stringify(kept.folders)).length, 2);
+});
+
+test('a recursive parent adopts the exclusions of the folder it replaces', () => {
+  const inner = { ...dolphin('D:\\Games\\Wii'), removed: ['one.iso'] };
+  const result = withFolder([inner], dolphin('D:\\Games'));
+  assert.equal(result.folders.length, 1);
+  assert.deepEqual(result.folders[0].removed, ['Wii\\one.iso']);
 });

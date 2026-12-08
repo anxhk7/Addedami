@@ -313,6 +313,31 @@ function App() {
     }
   }
 
+  /** Says what a rescan pressed for found, even when it was nothing. */
+  function showRescan(result: AddResult & { looked?: number }) {
+    const known = new Set(latest.current.library.map((entry) => entry.id));
+    setLibrary(result.library);
+    const summary = newGamesSummary(
+      result.library.filter((entry) => !known.has(entry.id)),
+    );
+    const looked = result.looked ?? 0;
+    const none =
+      looked === 1
+        ? 'No new games in its folder.'
+        : `No new games in ${looked} folders.`;
+    const messages = [
+      summary ?? (looked > 0 ? none : null),
+      ...result.errors,
+    ].filter((message) => message !== null);
+    if (messages.length === 0) return false;
+    setNotice({
+      at: latest.current.activeId,
+      tone: result.errors.length > 0 ? 'error' : 'info',
+      messages,
+    });
+    return true;
+  }
+
   const folders: Folders = {
     list: folderList,
     refresh: refreshFolders,
@@ -326,23 +351,11 @@ function App() {
         setFolderList(result.folders);
         return result.library;
       }),
-    rescan: async () => {
-      const from = latest.current.activeId;
-      setNotice(null);
-      const result = await api.rescanFolders();
-      const known = new Set(latest.current.library.map((entry) => entry.id));
-      setLibrary(result.library);
-      const summary = newGamesSummary(
-        result.library.filter((entry) => !known.has(entry.id)),
-      );
-      const messages = [...(summary ? [summary] : []), ...result.errors];
-      if (messages.length === 0) return false;
-      setNotice({
-        at: from,
-        tone: result.errors.length > 0 ? 'error' : 'info',
-        messages,
-      });
-      return true;
+    rescan: async () => showRescan(await api.rescanFolders()),
+    restore: async (folder) => {
+      const result = await api.restoreFolder(folder.path, folder.emulator);
+      setFolderList(result.folders);
+      await showRescan(result);
     },
   };
 

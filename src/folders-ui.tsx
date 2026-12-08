@@ -1,4 +1,4 @@
-import { createContext, useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { SystemId } from './emulators.ts';
 import { folderCountText, removalCount, type FolderInfo } from './folders.ts';
 
@@ -9,6 +9,8 @@ export type Folders = {
   remove: (folder: FolderInfo, takeGames: boolean) => Promise<void>;
   /** Resolves to false if there was nothing to report. */
   rescan: () => Promise<boolean>;
+  /** Brings a folder's removed games back. */
+  restore: (folder: FolderInfo) => Promise<void>;
   /** Looks again at which folders can be reached. */
   refresh: () => void;
 };
@@ -17,6 +19,7 @@ export const FoldersContext = createContext<Folders>({
   list: null,
   remove: async () => {},
   rescan: async () => false,
+  restore: async () => {},
   refresh: () => {},
 });
 
@@ -51,7 +54,9 @@ function FolderRow(props: {
   onRemove: (folder: FolderInfo, takeGames: boolean) => Promise<void>;
 }) {
   const { folder } = props;
+  const { restore } = useContext(FoldersContext);
   const [confirming, setConfirming] = useState(false);
+  const removed = folder.removed?.length ?? 0;
   // The last part of the path stays; what's before it gives way.
   const cut = folder.path.replace(/\\$/, '').lastIndexOf('\\');
   const games = removalCount(folder, Boolean(props.system));
@@ -132,11 +137,21 @@ function FolderRow(props: {
               {[
                 folder.status === 'ok' ? null : STATUS[folder.status],
                 folderCountText(folder, props.system),
+                removed > 0 && `${removed} removed`,
               ]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
           </div>
+          {removed > 0 && (
+            <button
+              className="button plain"
+              aria-label={`Bring back the ${removed} removed from ${folder.path}`}
+              onClick={() => restore(folder)}
+            >
+              Bring back
+            </button>
+          )}
           <button
             className="button plain folder-remove"
             aria-label={`Remove folder ${folder.path}`}

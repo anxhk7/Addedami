@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { cueFiles, gdiFiles } from './sheets.ts';
 
 type System = {
   name: string;
@@ -347,8 +348,8 @@ export const SCAN_DEPTH = 3;
 /** Files and folders looked at before giving up on a huge folder. */
 const SCAN_LIMIT = 20_000;
 
-/** Track files that a .cue or .gdi beside them already stands for. */
-const TRACKS = new Set(['.bin', '.img', '.raw']);
+/** Why a scan missed games: too many items, too deep, or unreadable. */
+export type ScanStop = 'limit' | 'depth' | 'unreadable';
 
 /**
  * The sizes DuckStation takes a BIOS image at (PS1 and PS2). Neither is a
@@ -366,47 +367,59 @@ async function isBios(file: string) {
 /**
  * Every game file under a folder that the emulator plays, sorted; only the
  * folder's own files unless `recursive`. Extracted game data (Dolphin's
- * `files` and `sys` folders) runs deep and wide, so the walk stops at
- * SCAN_DEPTH folders down and after SCAN_LIMIT items, then calling
- * `onStop`. In a folder with a .cue or .gdi, its track files aren't games of
- * their own; nor is a BIOS.
+ * `files` and `sys` folders) runs deep and wide, so the walk takes games
+ * only SCAN_DEPTH folders down and stops after SCAN_LIMIT items. Games it
+ * misses are reported through `onStop`, with where: past the depth (the
+ * first folder below it holding one), past the limit, or in a folder that
+ * can't be read. Track files a .cue or .gdi beside them lists aren't games
+ * of their own; nor is a BIOS.
  */
 export async function findGames(
   folder: string,
   kind: EmulatorKind,
   recursive = true,
-  onStop?: () => void,
+  onStop?: (why: ScanStop, where: string) => void,
 ): Promise<string[]> {
   const found: string[] = [];
   let seen = 0;
+  let deeper = false;
   async function walk(dir: string, depth: number) {
-    const items = await fs
-      .readdir(dir, { withFileTypes: true })
-      .catch(() => []);
+    const items = await fs.readdir(dir, { withFileTypes: true }).catch(() => {
+      onStop?.('unreadable', dir);
+      return [];
+    });
     for (const item of items) {
-      if (++seen > SCAN_LIMIT) return onStop?.();
+      if (++seen > SCAN_LIMIT) return onStop?.('limit', folder);
       const full = path.join(dir, item.name);
       if (item.isDirectory()) {
         if (recursive && depth < SCAN_DEPTH) await walk(full, depth + 1);
+        else if (recursive && !deeper) await peek(full);
       } else if (item.isFile() && plays(kind, item.name)) {
         found.push(full);
       }
     }
   }
+  // Below the depth only looks for whether there's a game at all, within
+  // the same limit, to say where.
+  async function peek(dir: string): Promise<void> {
+    const items = await fs.readdir(dir, { withFileTypes: true }).catch(() => {
+      onStop?.('unreadable', dir);
+      return [];
+    });
+    for (const item of items) {
+      if (deeper) return;
+      if (++seen > SCAN_LIMIT) return onStop?.('limit', folder);
+      if (item.isFile() && plays(kind, item.name)) {
+        deeper = true;
+        onStop?.('depth', dir);
+      } else if (item.isDirectory()) {
+        await peek(path.join(dir, item.name));
+      }
+    }
+  }
   await walk(folder, 0);
-  const sheets = new Set(
-    found
-      .filter((file) => /\.(cue|gdi)$/i.test(file))
-      .map((file) => path.dirname(file)),
-  );
-  const games = found.filter(
-    (file) =>
-      !(
-        TRACKS.has(path.extname(file).toLowerCase()) &&
-        sheets.has(path.dirname(file)) &&
-        !/^eboot\.bin$/i.test(path.basename(file))
-      ),
-  );
+  const tracks = await sheetTracks(found);
+  const games = found.filter((file) => !tracks.has(file.toLowerCase()));
   const bios = await Promise.all(games.map(isBios));
   return games
     .filter((_, index) => !bios[index])
@@ -417,6 +430,27 @@ export async function findGames(
  * What's said about games left out for being another console's: "2 Wii games
  * left out: this page is for GameCube games."
  */
+/**
+ * The track files the .cue and .gdi sheets among `files` list, in lower
+ * case: those are the sheets' discs, not games. A sheet's tracks sit beside
+ * it. Its names use the same decoder as the import and launch checks.
+ */
+async function sheetTracks(files: string[]): Promise<Set<string>> {
+  const tracks = new Set<string>();
+  for (const sheet of files.filter((file) => /\.(cue|gdi)$/i.test(file))) {
+    const stat = await fs.stat(sheet).catch(() => null);
+    // A sheet is text a few lines long; a big file renamed lists nothing.
+    if (!stat || stat.size > 64 * 1024) continue;
+    const bytes = await fs.readFile(sheet).catch(() => Buffer.alloc(0));
+    const list = /\.cue$/i.test(sheet) ? cueFiles : gdiFiles;
+    for (const name of list(bytes.toString('utf8'))) {
+      if (/^eboot\.bin$/i.test(name)) continue;
+      tracks.add(path.join(path.dirname(sheet), name).toLowerCase());
+    }
+  }
+  return tracks;
+}
+
 export function otherConsoleNotes(found: SystemId[], why: string) {
   const counts = new Map<SystemId, number>();
   for (const id of found) counts.set(id, (counts.get(id) ?? 0) + 1);

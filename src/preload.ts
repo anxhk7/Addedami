@@ -170,9 +170,27 @@ const api = {
     games: boolean,
   ): Promise<{ library: Entry[]; folders: FolderInfo[] }> =>
     ipcRenderer.invoke('folders:remove', folder, kind, games),
-  /** Looks through the remembered folders for new games. */
-  rescanFolders: (...none: []): Promise<AddResult> =>
+  /**
+   * Asks main to find where a folder moved to and take its games along.
+   * `problem` says why nothing changed, if there's a reason to say.
+   */
+  locateFolder: (
+    folder: string,
+    kind: EmulatorKind,
+  ): Promise<{
+    problem: string | null;
+    library: Entry[];
+    folders: FolderInfo[];
+  }> => ipcRenderer.invoke('folders:locate', folder, kind),
+  /** Looks through the remembered folders for new games; `looked` counts them. */
+  rescanFolders: (...none: []): Promise<AddResult & { looked: number }> =>
     ipcRenderer.invoke('folders:rescan', ...none),
+  /** Lets a folder's removed games back into the library. */
+  restoreFolder: (
+    folder: string,
+    kind: EmulatorKind,
+  ): Promise<AddResult & { folders: FolderInfo[] }> =>
+    ipcRenderer.invoke('folders:restore', folder, kind),
   clearEmulator: (kind: EmulatorKind): Promise<EmulatorInfo[]> =>
     ipcRenderer.invoke('emulators:clear', kind),
   updates: (...none: []): Promise<{ version: string; state: UpdateState }> =>
