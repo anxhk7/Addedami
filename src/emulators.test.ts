@@ -158,6 +158,14 @@ test('game names drop the dump tags', () => {
   );
   assert.equal(gameName('D:\\Games\\Pikmin.iso'), 'Pikmin');
   assert.equal(gameName('D:\\Games\\(USA).iso'), '(USA)');
+  assert.equal(
+    gameName('D:\\PS1\\Final Fantasy VII (USA) (Disc 2).cue'),
+    'Final Fantasy VII (Disc 2)',
+  );
+  assert.equal(
+    gameName('D:\\PS2\\Xenosaga III (USA) (Disk 1 of 2) [!].iso'),
+    'Xenosaga III (Disk 1 of 2)',
+  );
   // PS3 and Wii U games are named by their folder.
   assert.equal(
     gameName("D:\\PS3\\Demon's Souls (USA)\\PS3_GAME\\USRDIR\\EBOOT.BIN"),
