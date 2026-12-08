@@ -19,7 +19,12 @@ import {
   type Sort,
 } from './library.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
-import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
+import {
+  EntryActions,
+  RenameField,
+  type CoverChoice,
+  type EntryMenu,
+} from './actions.tsx';
 import { FolderList, FoldersContext, NO_FOLDERS } from './folders-ui.tsx';
 import { folderOf } from './folders.ts';
 import { DEFAULT_ACCENT } from './color.ts';
@@ -650,6 +655,7 @@ function Tile(props: {
 }) {
   const { entry, ticked } = props;
   const launch = useRef<HTMLButtonElement>(null);
+  const menu = useRef<EntryMenu>(null);
   const [renaming, setRenaming] = useState(false);
   const selecting = ticked !== null;
 
@@ -671,6 +677,11 @@ function Tile(props: {
         aria-pressed={selecting ? ticked : undefined}
         aria-busy={props.launching}
         onClick={props.onClick}
+        // Right-click, Shift+F10 and the menu key all open its menu.
+        onContextMenu={(event) => {
+          event.preventDefault();
+          if (!selecting && !renaming) menu.current?.open();
+        }}
         onKeyDown={(event) => {
           const grid = event.currentTarget.closest('.grid');
           // The grid fits as many columns as the window allows.
@@ -720,8 +731,10 @@ function Tile(props: {
       )}
       {!selecting && (
         <EntryActions
+          ref={menu}
           entry={entry}
           placement="tile"
+          returnFocus={() => launch.current?.focus()}
           onRename={() => setRenaming(true)}
           onShowInFolder={props.onShowInFolder}
           onCover={props.onCover}

@@ -921,15 +921,35 @@ button.add-orb:active {
   padding: 6px 12px;
 }
 
+/* The actions, one labeled row each, as in any Windows menu. */
+.entry-actions.listing {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* Over a tile, at least the tile's width, and wider for its labels. */
+.tile-actions.listing {
+  right: auto;
+  width: max-content;
+  min-width: calc(anchor-size(width) - 14px);
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+}
+
 .entry-action {
-  display: grid;
-  place-items: center;
-  width: 36px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
   height: 36px;
-  padding: 0;
+  padding: 0 14px 0 10px;
   border: 0;
   border-radius: var(--radius-inner);
   background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
 }
 
 .entry-action svg {

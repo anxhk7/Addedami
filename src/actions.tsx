@@ -2,10 +2,13 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type KeyboardEvent,
+  type Ref,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { SYSTEMS, type SystemId } from './emulators.ts';
 import { MAX_NAME, type Entry } from './library.ts';
 import { LOGOS } from './logos.ts';
@@ -29,16 +32,24 @@ import {
 /** Pick an image, go back to the entry's own cover, or a port's console. */
 export type CoverChoice = 'choose' | 'reset' | SystemId;
 
+/** Opens an entry's menu from elsewhere: a right-click, or the menu key. */
+export type EntryMenu = { open: () => void };
+
 /**
- * A program's ⋯ button and the icon bar it opens: rename, show in folder,
- * change cover, move to another page, remove. Nothing destructive is one stray click away;
- * removing asks first.
- * The bar is a popover, so Esc or an outside click closes it. `placement`
- * picks where it sits: over a grid tile, or above the cover flow caption.
+ * A program's ⋯ button and the menu it opens: rename, show in folder,
+ * change cover, move to another page, remove. Nothing destructive is one
+ * stray click away; removing asks first.
+ * The menu is a popover, so Esc or an outside click closes it. `placement`
+ * picks where it sits: over a grid tile, or beside the cover flow caption.
+ * Its buttons are made only while it's open: a page of hundreds of tiles
+ * would otherwise hold hundreds of menus. `returnFocus` is where focus goes
+ * when a menu opened by `ref` closes.
  */
 export function EntryActions(props: {
   entry: Entry;
   placement: 'tile' | 'cover';
+  ref?: Ref<EntryMenu>;
+  returnFocus?: () => void;
   onRename: () => void;
   onShowInFolder: () => void;
   onCover: (how: CoverChoice) => void;
@@ -46,6 +57,10 @@ export function EntryActions(props: {
 }) {
   const { entry, placement } = props;
   const bar = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useImperativeHandle(props.ref, () => ({
+    open: () => bar.current?.showPopover(),
+  }));
   // The bar's view: its icons, the pages to move to, or confirming removal.
   const [mode, setMode] = useState<'actions' | 'move' | 'cover' | 'confirm'>(
     'actions',
@@ -119,159 +134,177 @@ export function EntryActions(props: {
         id={id}
         ref={bar}
         popover="auto"
-        className={`entry-actions ${placement}-actions${mode === 'actions' ? '' : ' confirming'}${mode === 'move' || (mode === 'cover' && consoles.length) ? ' moving' : ''}`}
+        className={`entry-actions ${placement}-actions${mode === 'actions' ? ' listing' : ' confirming'}${mode === 'move' || (mode === 'cover' && consoles.length) ? ' moving' : ''}`}
         role="group"
         aria-label={`More actions for ${entry.name}`}
         onKeyDown={onBarKey}
         onToggle={(event) => {
           if (event.newState === 'open') {
+            flushSync(() => setOpen(true));
             event.currentTarget.querySelector('button')?.focus();
-          } else {
-            setMode('actions');
+            return;
           }
+          // Unless an action took focus somewhere, such as into Rename.
+          const at = document.activeElement;
+          if (!at || at === document.body || bar.current?.contains(at)) {
+            props.returnFocus?.();
+          }
+          setMode('actions');
+          setOpen(false);
         }}
       >
         {/* Keyed views, so React mounts fresh buttons: reusing the trash
             button for Remove would carry its focus and make a second press
             remove without reading the question. */}
-        {mode === 'move' && move ? (
-          <Fragment key="move">
-            <p>Move to</p>
-            {others.map((page, i) => (
-              <button
-                key={page.id}
-                className="page-choice"
-                autoFocus={i === 0}
-                onClick={() => closeBar(() => move.onMove([entry.id], page.id))}
-              >
-                <PageMark page={page} />
-                <span
-                  className={logoOnly(page) ? 'visually-hidden' : undefined}
+        {open &&
+          (mode === 'move' && move ? (
+            <Fragment key="move">
+              <p>Move to</p>
+              {others.map((page, i) => (
+                <button
+                  key={page.id}
+                  className="page-choice"
+                  autoFocus={i === 0}
+                  onClick={() =>
+                    closeBar(() => move.onMove([entry.id], page.id))
+                  }
                 >
-                  {page.name}
-                </span>
-              </button>
-            ))}
-            <button className="button plain" onClick={() => setMode('actions')}>
-              Cancel
-            </button>
-          </Fragment>
-        ) : mode === 'cover' ? (
-          <Fragment key="cover">
-            <p>Cover</p>
-            <button
-              className="button plain"
-              autoFocus
-              onClick={() => closeBar(() => props.onCover('choose'))}
-            >
-              Choose another image
-            </button>
-            {entry.cover && (
+                  <PageMark page={page} />
+                  <span
+                    className={logoOnly(page) ? 'visually-hidden' : undefined}
+                  >
+                    {page.name}
+                  </span>
+                </button>
+              ))}
               <button
                 className="button plain"
-                onClick={() => closeBar(() => props.onCover('reset'))}
+                onClick={() => setMode('actions')}
               >
-                Use the original
+                Cancel
               </button>
-            )}
-            {consoles.map((system) => (
+            </Fragment>
+          ) : mode === 'cover' ? (
+            <Fragment key="cover">
+              <p>Cover</p>
               <button
-                key={system}
-                className="page-choice"
-                aria-pressed={system === ports.current}
-                onClick={() => closeBar(() => props.onCover(system))}
+                className="button plain"
+                autoFocus
+                onClick={() => closeBar(() => props.onCover('choose'))}
               >
-                <ConsoleMark system={system} />
-                <span className={LOGOS[system] ? 'visually-hidden' : undefined}>
-                  {SYSTEMS[system].name}
-                </span>
+                Choose another image
               </button>
-            ))}
-            {looking === 'yes' && (
-              <p role="status">Looking for other covers…</p>
-            )}
-            {looking === 'failed' && (
-              <>
-                <p role="status">Couldn't reach the cover catalog.</p>
-                <button className="button plain" onClick={findCovers}>
-                  Try again
+              {entry.cover && (
+                <button
+                  className="button plain"
+                  onClick={() => closeBar(() => props.onCover('reset'))}
+                >
+                  Use the original
                 </button>
-              </>
-            )}
-            <button className="button plain" onClick={() => setMode('actions')}>
-              Cancel
-            </button>
-          </Fragment>
-        ) : mode === 'confirm' ? (
-          <Fragment key="confirm">
-            <p>
-              Remove from library?
-              {/* Its folder would otherwise be expected to bring it back. */}
-              {folderOf(entry, folders.list ?? []) &&
-                ' Rescans of its folder leave it out.'}
-            </p>
-            <button
-              className="button plain"
-              autoFocus
-              onClick={() => setMode('actions')}
-            >
-              Cancel
-            </button>
-            <button
-              className="button danger"
-              onClick={() => closeBar(props.onRemove)}
-            >
-              Remove
-            </button>
-          </Fragment>
-        ) : (
-          <Fragment key="actions">
-            <button
-              className="entry-action"
-              title="Rename"
-              autoFocus
-              onClick={() => closeBar(props.onRename)}
-            >
-              <RenameIcon />
-            </button>
-            <button
-              className="entry-action"
-              title="Show in folder"
-              onClick={() => closeBar(props.onShowInFolder)}
-            >
-              <FolderIcon />
-            </button>
-            {/* With a chosen cover, it also offers to go back to the
-                original; a port, to show its game's box from another
-                console. */}
-            <button
-              className="entry-action"
-              title="Change cover"
-              onClick={() => {
-                setMode('cover');
-                void findCovers();
-              }}
-            >
-              <ImageIcon />
-            </button>
-            {others.length > 0 && (
+              )}
+              {consoles.map((system) => (
+                <button
+                  key={system}
+                  className="page-choice"
+                  aria-pressed={system === ports.current}
+                  onClick={() => closeBar(() => props.onCover(system))}
+                >
+                  <ConsoleMark system={system} />
+                  <span
+                    className={LOGOS[system] ? 'visually-hidden' : undefined}
+                  >
+                    {SYSTEMS[system].name}
+                  </span>
+                </button>
+              ))}
+              {looking === 'yes' && (
+                <p role="status">Looking for other covers…</p>
+              )}
+              {looking === 'failed' && (
+                <>
+                  <p role="status">Couldn't reach the cover catalog.</p>
+                  <button className="button plain" onClick={findCovers}>
+                    Try again
+                  </button>
+                </>
+              )}
+              <button
+                className="button plain"
+                onClick={() => setMode('actions')}
+              >
+                Cancel
+              </button>
+            </Fragment>
+          ) : mode === 'confirm' ? (
+            <Fragment key="confirm">
+              <p>
+                Remove from library?
+                {folderOf(entry, folders.list ?? []) &&
+                  ' Rescans of its folder leave it out.'}
+              </p>
+              <button
+                className="button plain"
+                autoFocus
+                onClick={() => setMode('actions')}
+              >
+                Cancel
+              </button>
+              <button
+                className="button danger"
+                onClick={() => closeBar(props.onRemove)}
+              >
+                Remove
+              </button>
+            </Fragment>
+          ) : (
+            <Fragment key="actions">
               <button
                 className="entry-action"
-                title="Move to another page"
-                onClick={() => setMode('move')}
+                autoFocus
+                onClick={() => closeBar(props.onRename)}
               >
-                <MoveIcon />
+                <RenameIcon />
+                Rename
               </button>
-            )}
-            <button
-              className="entry-action danger"
-              title="Remove from library"
-              onClick={() => setMode('confirm')}
-            >
-              <RemoveIcon />
-            </button>
-          </Fragment>
-        )}
+              <button
+                className="entry-action"
+                onClick={() => closeBar(props.onShowInFolder)}
+              >
+                <FolderIcon />
+                Show in folder
+              </button>
+              {/* With a chosen cover, it also offers to go back to the
+                original; a port, to show its game's box from another
+                console. */}
+              <button
+                className="entry-action"
+                onClick={() => {
+                  setMode('cover');
+                  void findCovers();
+                }}
+              >
+                <ImageIcon />
+                Change cover
+              </button>
+
+              {others.length > 0 && (
+                <button
+                  className="entry-action"
+                  onClick={() => setMode('move')}
+                >
+                  <MoveIcon />
+                  Move to…
+                </button>
+              )}
+              <button
+                className="entry-action danger"
+                onClick={() => setMode('confirm')}
+              >
+                <RemoveIcon />
+                Remove…
+              </button>
+            </Fragment>
+          ))}
       </div>
     </>
   );
