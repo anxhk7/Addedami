@@ -1,4 +1,3 @@
-import { isAppId, startApps, gogGames, type GogGame } from './winapps.ts';
 import {
   app,
   autoUpdater,
@@ -9,6 +8,7 @@ import {
   nativeImage,
   net,
   protocol,
+  screen,
   session,
   shell,
   type IpcMainInvokeEvent,
@@ -18,6 +18,7 @@ import {
 } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -111,7 +112,9 @@ import {
   type FoundProgram,
   type Use,
 } from './discover.ts';
+import { gogGames, isAppId, startApps, type GogGame } from './winapps.ts';
 import { bodyUpTo, limiter } from './limit.ts';
+import { parsePlacement, placeWindow, type Placement } from './placement.ts';
 import { pageKind, pageOf, parsePages } from './pages.ts';
 import { datSerials, portCoverKeys, portLookup } from './ports.ts';
 import {
@@ -3820,12 +3823,25 @@ function setUpUpdates() {
   if (!process.argv.includes('--squirrel-firstrun')) checkForUpdates();
 }
 
-const createWindow = () => {
+const MIN_SIZE = { width: 760, height: 520 };
+const windowFile = () => path.join(app.getPath('userData'), 'window.json');
+
+/** Where the window was last closed, or null for the first start. */
+const readPlacement = () =>
+  fs.readFile(windowFile(), 'utf8').then(parsePlacement, () => null);
+
+const createWindow = (saved: Placement | null) => {
+  const placed =
+    saved &&
+    placeWindow(
+      saved,
+      screen.getAllDisplays().map((display) => display.workArea),
+      MIN_SIZE,
+    );
   const mainWindow = new BrowserWindow({
-    width: 1100,
-    height: 720,
-    minWidth: 760,
-    minHeight: 520,
+    ...(placed ?? { width: 1100, height: 720 }),
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
     backgroundColor: '#d4e1f2',
     // Packaged builds take the icon from the .exe; in dev it would be Electron's.
     icon: app.isPackaged
@@ -3837,6 +3853,18 @@ const createWindow = () => {
     },
   });
   if (app.isPackaged) mainWindow.setMenuBarVisibility(false);
+  if (placed && saved.maximized) mainWindow.maximize();
+  // Written as it closes, so it's on disk before the app quits; a lost
+  // write only means the next start opens at the default place.
+  mainWindow.on('close', () => {
+    const placement: Placement = {
+      ...mainWindow.getNormalBounds(),
+      maximized: mainWindow.isMaximized(),
+    };
+    try {
+      writeFileSync(windowFile(), JSON.stringify(placement));
+    } catch {}
+  });
 
   // The app is one page. Never open other windows or navigate away from it.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -3889,7 +3917,7 @@ app
     }
     registerIpc();
     protocol.handle('cover', serveCover);
-    const window = createWindow();
+    const window = createWindow(await readPlacement());
     setUpUpdates();
     if (loadProblems.length > 0) {
       void dialog.showMessageBox(window, {
