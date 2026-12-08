@@ -24,8 +24,38 @@ export async function loadSettings() {
 export const getSetting = (key: string): string | null =>
   Object.hasOwn(values, key) ? values[key] : null;
 
+const pending = new Map<string, { value: string; failed: boolean }>();
+let report: (() => void) | undefined;
+
+export function onSettingsFailure(listener: () => void) {
+  report = listener;
+  if ([...pending.values()].some((item) => item.failed)) listener();
+  return () => {
+    if (report === listener) report = undefined;
+  };
+}
+
+export function retrySettings() {
+  for (const [key, item] of pending) if (item.failed) save(key, item.value);
+}
+
+function save(key: string, value: string) {
+  const attempt = { value, failed: false };
+  pending.set(key, attempt);
+  window.addedami.setSetting(key, value).then(
+    () => {
+      if (pending.get(key) === attempt) pending.delete(key);
+    },
+    () => {
+      if (pending.get(key) !== attempt) return;
+      attempt.failed = true;
+      report?.();
+    },
+  );
+}
+
 export function setSetting(key: string, value: string) {
-  if (getSetting(key) === value) return;
+  if (getSetting(key) === value && !pending.get(key)?.failed) return;
   values = { ...values, [key]: value };
-  void window.addedami.setSetting(key, value);
+  save(key, value);
 }

@@ -133,7 +133,7 @@ test('refuses .url shortcuts that are not Steam games', () => {
   }
 });
 
-test('parseLibrary accepts valid entries and rejects anything else', () => {
+test('parseLibrary keeps valid entries and sets the rest aside', () => {
   const entry = {
     id: '1',
     name: 'A',
@@ -142,56 +142,79 @@ test('parseLibrary accepts valid entries and rejects anything else', () => {
     cwd: 'C:\\',
     icon: '',
   };
-  assert.deepEqual(parseLibrary(JSON.stringify([entry])), [entry]);
-  assert.deepEqual(parseLibrary('[]'), []);
+  assert.deepEqual(parseLibrary(JSON.stringify([entry])).entries, [entry]);
+  assert.deepEqual(parseLibrary('[]').entries, []);
   assert.throws(() => parseLibrary('{}'));
-  assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, args: 1 }])));
+  assert.deepEqual(
+    parseLibrary(JSON.stringify([{ ...entry, args: 1 }])).entries,
+    [],
+  );
   assert.throws(() => parseLibrary('not json'));
+  const bad = { ...entry, id: '2', args: 1 };
+  assert.deepEqual(parseLibrary(JSON.stringify([entry, bad])), {
+    entries: [entry],
+    invalid: [bad],
+  });
   const steam = { ...entry, target: '', cwd: '', steamAppId: '213610' };
-  assert.deepEqual(parseLibrary(JSON.stringify([steam])), [steam]);
+  assert.deepEqual(parseLibrary(JSON.stringify([steam])).entries, [steam]);
   for (const epicApp of ['fn:4fe75bbc:Fortnite', 'Fortnite']) {
     const epic = { ...entry, target: '', cwd: '', epicApp };
-    assert.deepEqual(parseLibrary(JSON.stringify([epic])), [epic]);
+    assert.deepEqual(parseLibrary(JSON.stringify([epic])).entries, [epic]);
   }
   for (const epicApp of ['', 'a:b', 'Fortnite?action=x', 'a:b:c:d', 1]) {
-    assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, epicApp }])));
+    assert.deepEqual(
+      parseLibrary(JSON.stringify([{ ...entry, epicApp }])).entries,
+      [],
+    );
   }
   const game = {
     ...entry,
     target: 'D:\\Games\\Pikmin.iso',
     emulator: 'dolphin',
   };
-  assert.deepEqual(parseLibrary(JSON.stringify([game])), [game]);
+  assert.deepEqual(parseLibrary(JSON.stringify([game])).entries, [game]);
   for (const emulator of ['', 'cmd', '__proto__', 1]) {
-    assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, emulator }])));
+    assert.deepEqual(
+      parseLibrary(JSON.stringify([{ ...entry, emulator }])).entries,
+      [],
+    );
   }
   const covered = { ...entry, cover: '1786000000000' };
-  assert.deepEqual(parseLibrary(JSON.stringify([covered])), [covered]);
+  assert.deepEqual(parseLibrary(JSON.stringify([covered])).entries, [covered]);
   for (const cover of ['', '../x', 'abc', 1]) {
-    assert.throws(() => parseLibrary(JSON.stringify([{ ...entry, cover }])));
+    assert.deepEqual(
+      parseLibrary(JSON.stringify([{ ...entry, cover }])).entries,
+      [],
+    );
   }
   const port = { ...entry, coverSystem: 'gamecube' };
-  assert.deepEqual(parseLibrary(JSON.stringify([port])), [port]);
+  assert.deepEqual(parseLibrary(JSON.stringify([port])).entries, [port]);
   for (const coverSystem of ['', 'dolphin', 'constructor', 7]) {
-    assert.throws(() =>
-      parseLibrary(JSON.stringify([{ ...entry, coverSystem }])),
+    assert.deepEqual(
+      parseLibrary(JSON.stringify([{ ...entry, coverSystem }])).entries,
+      [],
     );
   }
   const colored = { ...entry, iconColor: '#1a73e8' };
-  assert.deepEqual(parseLibrary(JSON.stringify([colored])), [colored]);
+  assert.deepEqual(parseLibrary(JSON.stringify([colored])).entries, [colored]);
   for (const iconColor of ['', 'red', '#fff', '#1a73e8;x:y', 1]) {
-    assert.throws(() =>
-      parseLibrary(JSON.stringify([{ ...entry, iconColor }])),
+    assert.deepEqual(
+      parseLibrary(JSON.stringify([{ ...entry, iconColor }])).entries,
+      [],
     );
   }
   const wii = { ...game, system: 'wii' };
-  assert.deepEqual(parseLibrary(JSON.stringify([wii])), [wii]);
+  assert.deepEqual(parseLibrary(JSON.stringify([wii])).entries, [wii]);
   for (const system of ['', 'dolphin', 'constructor', 7]) {
-    assert.throws(() => parseLibrary(JSON.stringify([{ ...game, system }])));
+    assert.deepEqual(
+      parseLibrary(JSON.stringify([{ ...game, system }])).entries,
+      [],
+    );
   }
   for (const steamAppId of ['', '1 & calc', 213610, null]) {
-    assert.throws(() =>
-      parseLibrary(JSON.stringify([{ ...entry, steamAppId }])),
+    assert.deepEqual(
+      parseLibrary(JSON.stringify([{ ...entry, steamAppId }])).entries,
+      [],
     );
   }
 });

@@ -286,6 +286,13 @@ your emulators in `emulators.json`, your games folders in
 `gamefolders.json`, and the rest (accent, pages, views and the
 open page) in `settings.json`.
 
+Only one Addedami runs at a time: opening it again brings the open window
+forward. A change shows once it's saved; one that can't be saved says so
+and can be tried again. Each start keeps a copy of every file it read
+(`library.last-good.json` and so on). A file that won't read is kept aside
+as `.bad.json` and its copy used; in the library, only the entries that
+won't read are left out, and Addedami says where the file was kept.
+
 ## Development
 
 Requires Node.js 22 on Windows.
