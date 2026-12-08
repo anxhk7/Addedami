@@ -7,8 +7,16 @@ import {
   GAP,
   MAX_STAGE,
   REFLECTION,
+  slotAt,
   wheelSteps,
 } from './coverflow-layout.ts';
+
+test('a point on the stage is the slot drawn there', () => {
+  assert.equal(slotAt(0), 0);
+  assert.equal(slotAt(FIRST_GAP), 1);
+  assert.equal(Math.round(slotAt(-FIRST_GAP - GAP) * 1000), -2000);
+  assert.equal(slotAt(FIRST_GAP / 2), 0.5);
+});
 
 test('cases are sized by height, within limits', () => {
   const { caseWidth } = coverLayout(1000, 400);

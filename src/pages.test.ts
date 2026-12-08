@@ -188,6 +188,24 @@ test('an add reports what was added, what was there, and where it went', () => {
   assert.equal(addedSummary(0, 0, 'games'), null);
 });
 
+test('the Epic page takes Epic games', () => {
+  const pages: Pages = {
+    ...three,
+    list: [...three.list, { id: 'e', name: 'Epic', icon: 'games', epic: true }],
+  };
+  const fall = entry('f', { epicApp: 'a:b:c' });
+  assert.equal(pageOf(fall, pages), 'e');
+  assert.equal(pageOf(fall, three), 'games');
+  // One put on another page by hand stays there.
+  assert.equal(pageOf({ ...fall, page: 'work' }, pages), 'work');
+  assert.equal(pageOf(entry('s', { steamAppId: '220' }), pages), 'games');
+  assert.equal(pageKind(pages, 'e'), 'games');
+  assert.equal(parsePages(JSON.stringify(pages)).list.at(-1)?.epic, true);
+  const bad = { ...pages, list: [{ ...pages.list[3], epic: 'yes' }] };
+  assert.deepEqual(parsePages(JSON.stringify(bad)), DEFAULT_PAGES);
+  assert.equal(pageOf(fall, removePage(pages, 'e')), 'games');
+});
+
 test('missing console pages are made, once each', () => {
   let made = 0;
   const id = () => `new-${++made}`;

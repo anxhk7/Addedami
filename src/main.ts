@@ -131,6 +131,7 @@ import {
   type SystemId,
 } from './emulators.ts';
 import {
+  answering,
   folderCounts,
   folderOf,
   parseGameFolders,
@@ -783,7 +784,7 @@ async function rescanFolders(): Promise<AddResult> {
   const results: AddResult[] = [];
   for (const folder of gameFolders) {
     const { emulator, recursive } = folder;
-    if (!emulatorPaths[emulator]) continue;
+    if (!emulatorPaths[emulator] || !(await answers(folder.path))) continue;
     const files = (await findGames(folder.path, emulator, recursive)).filter(
       (file) => !isInLibrary(library, { target: file, args: '' }),
     );
@@ -801,14 +802,19 @@ async function folderList(): Promise<FolderInfo[]> {
   return Promise.all(
     folderCounts(library, shown).map(async (folder) => ({
       ...folder,
-      status: await fs.readdir(folder.path).then(
-        () => 'ok' as const,
-        (error: NodeJS.ErrnoException) =>
-          error.code === 'ENOENT'
-            ? ('missing' as const)
-            : ('unreadable' as const),
-      ),
+      status: await folderStatus(folder.path),
     })),
+  );
+}
+
+const answers = answering((root) => fs.stat(root), 3000);
+
+async function folderStatus(folder: string): Promise<FolderInfo['status']> {
+  if (!(await answers(folder))) return 'missing';
+  return fs.readdir(folder).then(
+    () => 'ok' as const,
+    (error: NodeJS.ErrnoException) =>
+      error.code === 'ENOENT' ? ('missing' as const) : ('unreadable' as const),
   );
 }
 
@@ -1092,13 +1098,26 @@ async function foundFolder(
   kind: EmulatorKind,
   { path: folder, recursive }: GameFolder,
 ): Promise<FoundFolder | null> {
-  const games = (await findGames(folder, kind, recursive)).filter(
+  const files = (await findGames(folder, kind, recursive)).filter(
     (game) => !isInLibrary(library, { target: game, args: '' }),
   );
+  // Counted as adding will count them: another console's discs aren't its.
+  const { games } = await gamesOfEmulator(files, kind);
   if (games.length === 0) return null;
   const id = randomUUID();
   found.set(id, { emulator: kind, path: folder, recursive });
   return { id, path: folder, games: games.length };
+}
+
+/** The games folders a set-up emulator already lists, to offer after setup. */
+async function ownFolders(kind: unknown): Promise<FoundFolder[]> {
+  if (!isEmulatorKind(kind) || !emulatorPaths[kind]) return [];
+  const folders: FoundFolder[] = [];
+  for (const folder of await emulatorGameFolders(kind, emulatorPaths[kind])) {
+    const offer = await foundFolder(kind, folder);
+    if (offer) folders.push(offer);
+  }
+  return folders;
 }
 
 /**
@@ -2424,22 +2443,27 @@ function registerIpc() {
   );
   ipcMain.handle('discover:find', noArgs(scan));
   ipcMain.handle('discover:pick-folder', pickFoundFolder);
+  ipcMain.handle('discover:own-folders', (_event, kind: unknown) =>
+    ownFolders(kind),
+  );
   ipcMain.handle('discover:add', (_event, choices: unknown) =>
     addFound(choices),
   );
-  // Steam games come as the .url shortcuts Steam puts on the desktop.
+  // Steam and Epic games come as the .url shortcuts they put on the desktop.
   ipcMain.handle('library:add-programs', (event, source: unknown) => {
-    if (source !== 'programs' && source !== 'pc-game' && source !== 'steam') {
+    const store =
+      source === 'steam' ? 'Steam' : source === 'epic' ? 'Epic' : null;
+    if (!store && source !== 'programs' && source !== 'pc-game') {
       return nothingAdded();
     }
     return pickAndAdd(
       event,
-      source === 'steam'
+      store
         ? {
-            title: 'Add a Steam game',
+            title: `Add ${store === 'Epic' ? 'an Epic' : 'a Steam'} game`,
             defaultPath: app.getPath('desktop'),
             properties: ['openFile', 'multiSelections'],
-            filters: [{ name: 'Steam game shortcuts', extensions: ['url'] }],
+            filters: [{ name: `${store} game shortcuts`, extensions: ['url'] }],
           }
         : {
             title: source === 'pc-game' ? 'Add a PC game' : 'Add a program',

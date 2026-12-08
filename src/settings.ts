@@ -8,7 +8,7 @@ export type Settings = Record<string, string>;
 
 /** A page's view and sort are under its ID, as PAGE_ID in library.ts. */
 const KEY =
-  /^addedami\.(accent|pages|open|libraryView|librarySort|getStarted|(view|sort)\.[\w-]{1,64})$/;
+  /^addedami\.(accent|pages|open|libraryView|librarySort|folderView|getStarted|(view|sort)\.[\w-]{1,64})$/;
 /** Room for every page at the longest name, many times over. */
 export const MAX_VALUE = 64 * 1024;
 

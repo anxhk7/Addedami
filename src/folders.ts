@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
+  gamesOf,
   isEmulatorKind,
   SCAN_DEPTH,
+  SYSTEMS,
   type EmulatorKind,
   type SystemId,
 } from './emulators.ts';
@@ -21,6 +23,78 @@ export type FolderInfo = RememberedFolder & {
   /** Its games by console; one whose console isn't known is only counted. */
   consoles: Partial<Record<SystemId, number>>;
 };
+
+type Counts = Pick<FolderInfo, 'games' | 'consoles'>;
+
+const splitOf = (consoles: FolderInfo['consoles']) =>
+  Object.entries(consoles).map(
+    ([system, count]) => `${count} ${SYSTEMS[system as SystemId].name}`,
+  );
+
+/**
+ * A folder row's count: "11 GameCube · 9 Wii games", or on a console's page
+ * only its own.
+ */
+export function folderCountText(folder: Counts, system?: SystemId): string {
+  if (system) {
+    const count = folder.consoles[system];
+    return count ? gamesOf(count, system) : `No ${SYSTEMS[system].name} games`;
+  }
+  if (folder.games === 0) return 'No games';
+  const consoles = Object.entries(folder.consoles) as [SystemId, number][];
+  const unknown =
+    folder.games - consoles.reduce((sum, [, count]) => sum + count, 0);
+  if (consoles.length === 1 && unknown === 0) {
+    return gamesOf(folder.games, consoles[0][0]);
+  }
+  const games = folder.games === 1 ? 'game' : 'games';
+  if (consoles.length === 0) return `${folder.games} ${games}`;
+  const parts = splitOf(folder.consoles);
+  if (unknown > 0) parts.push(`${unknown} other`);
+  return `${parts.join(' · ')} ${games}`;
+}
+
+/**
+ * What removing a folder is about: "game", "20 games", or with `split` and
+ * more than one console, "20 games (11 GameCube, 9 Wii)".
+ */
+export function removalCount(folder: Counts, split: boolean): string {
+  const games = folder.games === 1 ? 'game' : `${folder.games} games`;
+  const parts = splitOf(folder.consoles);
+  return split && parts.length > 1 ? `${games} (${parts.join(', ')})` : games;
+}
+
+/**
+ * Whether a folder's drive or share answers within `limit` ms. One that's off
+ * takes Windows far longer to give up on, and each wait holds one of Node's few
+ * file threads, so a share is only looked at once until Windows is done: asking
+ * again meanwhile gets the same answer, at once if it was "no".
+ */
+export function answering(
+  look: (root: string) => Promise<unknown>,
+  limit: number,
+) {
+  const waiting = new Map<string, Promise<boolean>>();
+  return (folder: string): Promise<boolean> => {
+    const root = path.win32.parse(folder).root.toLowerCase();
+    let answer = waiting.get(root);
+    if (!answer) {
+      let timer: ReturnType<typeof setTimeout>;
+      const late = new Promise<boolean>((resolve) => {
+        timer = setTimeout(resolve, limit, false);
+      });
+      // An error is an answer too: reading the folder will say which.
+      const done = () => {
+        clearTimeout(timer);
+        waiting.delete(root);
+        return true;
+      };
+      answer = Promise.race([look(root).then(done, done), late]);
+      waiting.set(root, answer);
+    }
+    return answer;
+  };
+}
 
 /** How many folders `inner` is below `outer`: 0 for itself, null if outside. */
 function depthBelow(outer: string, inner: string): number | null {

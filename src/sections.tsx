@@ -19,6 +19,7 @@ import {
 } from './library.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
+import { FolderList, FoldersContext, NO_FOLDERS } from './folders-ui.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
 import {
@@ -120,9 +121,9 @@ function NoticeView(props: { notice: Notice | null; onDismiss: () => void }) {
 
 /**
  * Where something is added from. A PC game is added like any program; the
- * source only titles the picker. Steam is only the Steam page's.
+ * source only titles the picker. Steam and Epic are only their pages'.
  */
-type Source = 'emulated' | 'steam' | 'programs' | 'pc-game';
+type Source = 'emulated' | 'steam' | 'epic' | 'programs' | 'pc-game';
 
 const SOURCES: Record<
   Exclude<PageKind, 'apps'>,
@@ -156,7 +157,7 @@ const SOURCES: Record<
 
 /**
  * The page's Add button. A page that holds one kind of thing (Apps, a
- * console page, the Steam page) adds it at once; the others drop down the
+ * console page, a store's page) adds it at once; the others drop down the
  * kinds of thing that can be added.
  */
 function AddButton(props: {
@@ -244,6 +245,8 @@ export function LibrarySection(props: {
   system?: SystemId;
   /** Set on the Steam page. */
   steam?: true;
+  /** Set on the Epic page. */
+  epic?: true;
   library: Entry[];
   notice: Notice | null;
   onDismissNotice: () => void;
@@ -256,7 +259,7 @@ export function LibrarySection(props: {
   onMove: (id: string, to: number) => void;
   onAdd: (source: Exclude<Source, 'emulated'>) => void;
   emulators: EmulatorInfo[];
-  onChooseEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
+  onSetUpEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
   onAddEmulated: (
     how: 'file' | 'folder',
     kind: EmulatorKind,
@@ -267,9 +270,11 @@ export function LibrarySection(props: {
     props.viewKey,
     VIEWS.map((option) => option.id),
   );
-  // A console page's games, or the Steam page's, all have one source.
+  // A console page's games, or a store page's, all have one source.
   const sorts =
-    props.system || props.steam ? SORTS.filter((id) => id !== 'source') : SORTS;
+    props.system || props.steam || props.epic
+      ? SORTS.filter((id) => id !== 'source')
+      : SORTS;
   const [sort, setSort] = useChoice(
     pageId ? `addedami.sort.${pageId}` : 'addedami.librarySort',
     sorts,
@@ -372,7 +377,15 @@ export function LibrarySection(props: {
         )}
         <AddButton
           kind={kind}
-          only={props.system ? 'emulated' : props.steam ? 'steam' : null}
+          only={
+            props.system
+              ? 'emulated'
+              : props.steam
+                ? 'steam'
+                : props.epic
+                  ? 'epic'
+                  : null
+          }
           ref={addButton}
           onPick={(source) =>
             source === 'emulated' ? setAddingGame(true) : props.onAdd(source)
@@ -399,7 +412,7 @@ export function LibrarySection(props: {
         <AddEmulatedGame
           emulators={props.emulators}
           system={props.system}
-          onChooseEmulator={props.onChooseEmulator}
+          onSetUp={props.onSetUpEmulator}
           onAdd={props.onAddEmulated}
           onClose={() => {
             setAddingGame(false);
@@ -696,6 +709,9 @@ export function SettingsSection(props: {
   pages: Pages;
   onPages: (pages: Pages) => void;
   emulators: EmulatorInfo[];
+  /** Sets up one not set up yet, then offers its games. */
+  onSetUpEmulator: (kind: EmulatorKind) => void;
+  /** Changes a set-up emulator's .exe. */
   onChooseEmulator: (kind: EmulatorKind) => void;
   onAddGamesFolder: (kind: EmulatorKind) => void;
   onClearEmulator: (kind: EmulatorKind) => void;
@@ -766,14 +782,114 @@ export function SettingsSection(props: {
           <StartupSetting />
         </div>
         <div className="settings-column">
-          <fieldset className="setting">
-            <legend>Emulators</legend>
-            <p className="hint">
-              Choose an emulator, then add its games from a folder or drag game
-              files onto the window.
-            </p>
-            <ul className="emulators">
-              {added.map((emulator) => (
+          <EmulatorsSetting
+            added={added}
+            emulators={props.emulators}
+            onSetUp={props.onSetUpEmulator}
+            onChoose={props.onChooseEmulator}
+            onAddGamesFolder={props.onAddGamesFolder}
+            onClear={props.onClearEmulator}
+          />
+          <UpdatesSetting />
+        </div>
+      </div>
+    </>
+  );
+}
+
+const GROUPINGS = ['emulator', 'console'] as const;
+
+/**
+ * The set-up emulators with their games folders, listed by emulator or by
+ * console: a Dolphin folder is under both GameCube and Wii.
+ */
+function EmulatorsSetting(props: {
+  added: EmulatorInfo[];
+  emulators: EmulatorInfo[];
+  onSetUp: (kind: EmulatorKind) => void;
+  onChoose: (kind: EmulatorKind) => void;
+  onAddGamesFolder: (kind: EmulatorKind) => void;
+  onClear: (kind: EmulatorKind) => void;
+}) {
+  const folders = useContext(FoldersContext);
+  const [choice, setChoice] = useChoice('addedami.folderView', GROUPINGS);
+  const [scanning, setScanning] = useState<EmulatorKind | null>(null);
+  const list = folders.list ?? [];
+  const grouping = list.length > 0 ? choice : 'emulator';
+  const consoles = [
+    ...new Map(
+      props.added.flatMap((e) => e.systems).map((s) => [s.id, s]),
+    ).values(),
+  ];
+
+  async function rescan(kind: EmulatorKind) {
+    if (scanning) return;
+    setScanning(kind);
+    await folders.rescan();
+    setScanning(null);
+  }
+
+  return (
+    <fieldset className="setting">
+      <legend>Emulators</legend>
+      <p className="hint">
+        Choose an emulator, then add its games from a folder or drag game files
+        onto the window. Addedami looks through its folders each time it starts.
+      </p>
+      {list.length > 0 && (
+        <div
+          className="view-toggle words folder-view"
+          role="group"
+          aria-label="List folders"
+        >
+          {GROUPINGS.map((id) => (
+            <button
+              key={id}
+              aria-pressed={grouping === id}
+              data-folder-fallback={grouping === id ? '' : undefined}
+              onClick={() => setChoice(id)}
+            >
+              By {id}
+            </button>
+          ))}
+        </div>
+      )}
+      <ul className="emulators">
+        {grouping === 'console'
+          ? consoles.map((system) => {
+              const mine = list.filter((folder) =>
+                props.added.some(
+                  (e) =>
+                    e.kind === folder.emulator &&
+                    e.systems.some((s) => s.id === system.id),
+                ),
+              );
+              return (
+                <li key={system.id} className="emulator">
+                  <div className="emulator-title">
+                    <strong>{system.name}</strong>
+                    <SystemLogos systems={[system]} />
+                  </div>
+                  {mine.length > 0 ? (
+                    <FolderList
+                      folders={mine}
+                      system={system.id}
+                      emulatorName={(kind) =>
+                        props.added.find((e) => e.kind === kind)!.name
+                      }
+                      onRemove={folders.remove}
+                    />
+                  ) : (
+                    <p className="hint">No games folders yet.</p>
+                  )}
+                </li>
+              );
+            })
+          : props.added.map((emulator) => {
+              const mine = list.filter(
+                (folder) => folder.emulator === emulator.kind,
+              );
+              return (
                 <li key={emulator.kind} className="emulator">
                   <div className="emulator-title">
                     <strong>{emulator.name}</strong>
@@ -786,39 +902,49 @@ export function SettingsSection(props: {
                   >
                     {emulator.path}
                   </p>
+                  {mine.length > 0 ? (
+                    <FolderList folders={mine} onRemove={folders.remove} />
+                  ) : (
+                    folders.list && <p className="hint">{NO_FOLDERS}</p>
+                  )}
                   <div className="emulator-actions">
                     <button
                       className="button glossy-text"
+                      data-folder-fallback
                       onClick={() => props.onAddGamesFolder(emulator.kind)}
                     >
                       Add games folder
                     </button>
+                    {mine.length > 0 && (
+                      <button
+                        className="button plain"
+                        onClick={() => rescan(emulator.kind)}
+                      >
+                        {scanning === emulator.kind ? 'Rescanning…' : 'Rescan'}
+                      </button>
+                    )}
                     <button
                       className="button plain"
-                      onClick={() => props.onChooseEmulator(emulator.kind)}
+                      onClick={() => props.onChoose(emulator.kind)}
                     >
                       Change .exe
                     </button>
                     <button
                       className="button plain"
                       aria-label={`Remove ${emulator.name}`}
-                      onClick={() => props.onClearEmulator(emulator.kind)}
+                      onClick={() => props.onClear(emulator.kind)}
                     >
                       Remove
                     </button>
                   </div>
                 </li>
-              ))}
-              <AddEmulator
-                emulators={props.emulators}
-                onPick={props.onChooseEmulator}
-              />
-            </ul>
-          </fieldset>
-          <UpdatesSetting />
-        </div>
-      </div>
-    </>
+              );
+            })}
+        {grouping === 'emulator' && (
+          <AddEmulator emulators={props.emulators} onPick={props.onSetUp} />
+        )}
+      </ul>
+    </fieldset>
   );
 }
 

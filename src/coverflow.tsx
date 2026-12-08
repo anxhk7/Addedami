@@ -16,6 +16,7 @@ import {
   GAP,
   MAX_STAGE,
   REFLECTION,
+  slotAt,
   wheelSteps,
 } from './coverflow-layout.ts';
 import { CheckIcon, EntryIcon, PlayIcon } from './icons.tsx';
@@ -31,6 +32,11 @@ const HOLD = 350;
 const EDGE = 36;
 /** How fast the strip scrolls under a carried icon, in slots a second. */
 const EDGE_SPEED = 12;
+/** The same for a carried case, in the wider and slower row of cases. */
+const STAGE_EDGE = 90;
+const STAGE_SPEED = 5;
+/** Movement past this picks a case up, or starts a swipe. */
+const SLACK = 8;
 
 /**
  * Eases a continuous position toward the target index. Every cover is placed
@@ -92,18 +98,31 @@ export function CoverFlow(props: {
     from: number;
     index: number;
     hold: number;
-    // While carrying: where the strip has scrolled to, the way it's
+    // While carrying: where the row has scrolled to, the way it's
     // scrolling at an end (-1, 0, 1), and the frame doing it.
     at: number;
     edge: number;
     frame: number;
   } | null>(null);
   const strip = useRef<HTMLDivElement>(null);
-  // A game picked up in the strip to move, and the slot it would land in.
+  // A case pressed on, to pick up and move along the row.
+  const grab = useRef<{
+    pointer: number;
+    x: number;
+    y: number;
+    // From the pointer to the case's middle, so it doesn't jump to it.
+    offset: number;
+    hold: number;
+    lifted: boolean;
+    moved: boolean;
+  } | null>(null);
+  // A game picked up to move, in the strip or by its case, and the slot it
+  // would land in. `x` is set for a case: its middle, from the stage's.
   const [carry, setCarry] = useState<{
     id: string;
     from: number;
     to: number;
+    x?: number;
   } | null>(null);
   const target = Math.min(selected, library.length - 1);
   const position = useGlide(scrub ?? target);
@@ -162,6 +181,7 @@ export function CoverFlow(props: {
   }
 
   function onWheel(event: WheelEvent) {
+    if (grab.current?.lifted) return;
     const { steps, left } = wheelSteps(
       wheel.current,
       event.deltaX || event.deltaY,
@@ -174,6 +194,8 @@ export function CoverFlow(props: {
   // gap between cases, and lets go on the nearest. A tap still picks the case
   // tapped, or starts the one in the middle.
   function onStageDown(event: PointerEvent<HTMLDivElement>) {
+    swipe.current = null;
+    pressCase(event);
     if (event.pointerType === 'mouse') return;
     swipe.current = {
       x: event.clientX,
@@ -183,7 +205,8 @@ export function CoverFlow(props: {
     };
   }
 
-  function onStageUp() {
+  function onStageUp(event: PointerEvent<HTMLDivElement>) {
+    if (releaseCase(event.type === 'pointerup')) return;
     if (!swipe.current) return;
     // Kept until the click that follows, which a swipe swallows.
     swipe.current.down = false;
@@ -192,10 +215,11 @@ export function CoverFlow(props: {
 
   // The mouse picks a case by clicking it; only a finger or pen drags the row.
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (carryCase(event)) return;
     const pressed = swipe.current;
     if (!pressed?.down) return;
     const dx = event.clientX - pressed.x;
-    if (!pressed.moved && Math.abs(dx) < 8) return;
+    if (!pressed.moved && Math.abs(dx) < SLACK) return;
     if (!pressed.moved) {
       pressed.moved = true;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -211,6 +235,119 @@ export function CoverFlow(props: {
     setSelected(Math.round(at));
   }
 
+  /** Where the stage's middle is on screen. */
+  const middle = () => {
+    const box = stage.current!.getBoundingClientRect();
+    return box.left + box.width / 2;
+  };
+
+  function pressCase(event: PointerEvent<HTMLDivElement>) {
+    const pressed = (event.target as Element).closest<HTMLElement>('.cover');
+    if (!pressed || !props.onMove || library.length < 2 || event.button !== 0) {
+      return;
+    }
+    const index = Number(pressed.dataset.index);
+    const box = pressed.getBoundingClientRect();
+    grab.current = {
+      pointer: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      offset: box.left + box.width / 2 - event.clientX,
+      lifted: false,
+      moved: false,
+      hold: window.setTimeout(() => liftCase(), HOLD),
+    };
+    drag.current = {
+      x: event.clientX,
+      from: position,
+      index,
+      hold: 0,
+      at: position,
+      edge: 0,
+      frame: 0,
+    };
+  }
+
+  function liftCase() {
+    const held = grab.current;
+    const pressed = drag.current;
+    if (!held || !pressed) return;
+    held.lifted = true;
+    // A held finger carries the case instead of swiping the row.
+    swipe.current = null;
+    const { index } = pressed;
+    setCarry({
+      id: library[index].id,
+      from: index,
+      to: index,
+      x: pressed.x + held.offset - middle(),
+    });
+  }
+
+  /** True while the press is a case's: the row isn't swiped then. */
+  function carryCase(event: PointerEvent<HTMLDivElement>) {
+    const held = grab.current;
+    if (!held || event.pointerId !== held.pointer) return false;
+    const far =
+      Math.hypot(event.clientX - held.x, event.clientY - held.y) >= SLACK;
+    if (!held.lifted) {
+      if (!far) return true;
+      clearTimeout(held.hold);
+      // A finger that moves at once is swiping the row.
+      if (event.pointerType !== 'mouse') {
+        grab.current = null;
+        drag.current = null;
+        return false;
+      }
+    }
+    if (far && !held.moved) {
+      held.moved = true;
+      // Only now: capturing on a plain press would take the case's click.
+      stage.current!.setPointerCapture(event.pointerId);
+    }
+    const pressed = drag.current!;
+    pressed.x = event.clientX;
+    if (!held.lifted) liftCase();
+    const box = stage.current!.getBoundingClientRect();
+    pressed.edge =
+      event.clientX < box.left + STAGE_EDGE
+        ? -1
+        : event.clientX > box.right - STAGE_EDGE
+          ? 1
+          : 0;
+    if (pressed.edge && !pressed.frame) {
+      pressed.frame = requestAnimationFrame((time) => scrollEdge(time));
+    }
+    const x = event.clientX + held.offset - middle();
+    setCarry((now) => now && { ...now, x });
+    aim();
+    return true;
+  }
+
+  /** True if a case was being carried; it's dropped, or put back. */
+  function releaseCase(drop: boolean) {
+    const held = grab.current;
+    if (!held) return false;
+    grab.current = null;
+    clearTimeout(held.hold);
+    const pressed = drag.current;
+    drag.current = null;
+    cancelAnimationFrame(pressed?.frame ?? 0);
+    if (!held.lifted) return false;
+    setCarry(null);
+    setScrub(null);
+    if (held.moved) {
+      // Swallows the click a drag ends with; a press held still is a click.
+      swipe.current = { x: 0, from: 0, down: false, moved: true };
+      // The row stays where it was left, with the case where it was put.
+      setSelected(Math.round(pressed!.at));
+      if (drop && carry && carry.to !== carry.from) {
+        props.onMove?.(carry.id, carry.to);
+      }
+    }
+    return true;
+  }
+
   // Covers that failed offline load again when the network is back; the
   // page stays mounted on other tabs, so nothing else would ask again.
   const [online, setOnline] = useState(0);
@@ -223,6 +360,7 @@ export function CoverFlow(props: {
   // The strip is a filmstrip: dragging pulls the icons under the frame, and a
   // click without a drag jumps to the icon clicked.
   function onStripDown(event: PointerEvent<HTMLDivElement>) {
+    if (grab.current?.lifted) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const icon = (event.target as Element).closest<HTMLElement>('.strip-icon');
     const index = icon ? Number(icon.dataset.index) : -1;
@@ -250,7 +388,11 @@ export function CoverFlow(props: {
     const pressed = drag.current;
     const box = strip.current?.getBoundingClientRect();
     if (!pressed || !box) return;
-    const under = (pressed.x - (box.left + box.width / 2)) / SLOT + pressed.at;
+    const held = grab.current;
+    const under = held
+      ? pressed.at +
+        slotAt((pressed.x + held.offset - middle()) / layout.caseWidth)
+      : (pressed.x - (box.left + box.width / 2)) / SLOT + pressed.at;
     const to = Math.max(0, Math.min(library.length - 1, Math.round(under)));
     setCarry((held) => (held && held.to !== to ? { ...held, to } : held));
   }
@@ -267,7 +409,11 @@ export function CoverFlow(props: {
       0,
       Math.min(
         library.length - 1,
-        pressed.at + (pressed.edge * EDGE_SPEED * (time - last)) / 1000,
+        pressed.at +
+          (pressed.edge *
+            (grab.current ? STAGE_SPEED : EDGE_SPEED) *
+            (time - last)) /
+            1000,
       ),
     );
     setScrub(pressed.at);
@@ -330,9 +476,19 @@ export function CoverFlow(props: {
     }
   }
 
+  // The cases make room for a carried one; the strip does the same.
+  const moved = carry ? moveEntry(library, carry.id, carry.to) : library;
+  const row = carry?.x === undefined ? library : moved;
+
   return (
     <div
-      className={renaming ? 'coverflow renaming' : 'coverflow'}
+      className={[
+        'coverflow',
+        renaming && 'renaming',
+        carry?.x !== undefined && 'carrying',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       style={{ '--stage-max': `${MAX_STAGE}px` } as CSSProperties}
     >
       <div
@@ -348,6 +504,8 @@ export function CoverFlow(props: {
         onPointerMove={onPointerMove}
         onPointerUp={onStageUp}
         onPointerCancel={onStageUp}
+        // A long press is picking a case up, not asking for a menu.
+        onContextMenu={(event) => event.preventDefault()}
         onClickCapture={(event) => {
           if (swipe.current?.moved) event.stopPropagation();
           swipe.current = null;
@@ -362,16 +520,21 @@ export function CoverFlow(props: {
           } as CSSProperties
         }
       >
+        {/* Kept in library order, so a case's node never moves and its
+            slide to a new slot isn't cut short. */}
         {library.map((entry, index) => {
-          const offset = index - position;
-          if (Math.abs(offset) > layout.reach) return null;
+          const slot = row.indexOf(entry);
+          const carried = carry?.x !== undefined && entry.id === carry.id;
+          const offset = carried ? 0 : slot - position;
+          if (!carried && Math.abs(offset) > layout.reach) return null;
           return (
             <button
               key={entry.id}
               data-index={index}
               className={[
                 'cover',
-                index === target && 'current',
+                slot === target && 'current',
+                carried && 'carried',
                 entry.iconColor && 'colored',
               ]
                 .filter(Boolean)
@@ -384,9 +547,12 @@ export function CoverFlow(props: {
                   '--d': offset,
                   '--a': Math.abs(offset),
                   '--s': Math.sign(offset),
+                  '--x': carried ? `${carry.x}px` : undefined,
                   aspectRatio: shapes[entry.id],
                   '--size': caseScale(shapes[entry.id]),
-                  zIndex: 100 - Math.round(Math.abs(offset) * 10),
+                  zIndex: carried
+                    ? 200
+                    : 100 - Math.round(Math.abs(offset) * 10),
                 } as CSSProperties
               }
               onClick={() =>
@@ -488,24 +654,22 @@ export function CoverFlow(props: {
             className="strip-icons"
             style={{ transform: `translateX(${-(position + 0.5) * SLOT}px)` }}
           >
-            {(carry ? moveEntry(library, carry.id, carry.to) : library).map(
-              (entry, index) => (
-                <span
-                  key={entry.id}
-                  data-index={index}
-                  className={
-                    entry.id === carry?.id ? 'strip-icon carried' : 'strip-icon'
-                  }
-                  title={entry.name}
-                >
-                  {entry.icon ? (
-                    <EntryIcon entry={entry} />
-                  ) : (
-                    entry.name.charAt(0)
-                  )}
-                </span>
-              ),
-            )}
+            {moved.map((entry, index) => (
+              <span
+                key={entry.id}
+                data-index={index}
+                className={
+                  entry.id === carry?.id ? 'strip-icon carried' : 'strip-icon'
+                }
+                title={entry.name}
+              >
+                {entry.icon ? (
+                  <EntryIcon entry={entry} />
+                ) : (
+                  entry.name.charAt(0)
+                )}
+              </span>
+            ))}
           </div>
         </div>
         <span className="cover-position">

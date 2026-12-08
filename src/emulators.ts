@@ -57,6 +57,10 @@ export const SYSTEMS = {
 
 export type SystemId = keyof typeof SYSTEMS;
 
+/** "1 Wii game", "11 GameCube games". */
+export const gamesOf = (count: number, system: SystemId) =>
+  `${count} ${SYSTEMS[system].name} ${count === 1 ? 'game' : 'games'}`;
+
 export const isSystemId = (value: unknown): value is SystemId =>
   typeof value === 'string' && Object.hasOwn(SYSTEMS, value);
 

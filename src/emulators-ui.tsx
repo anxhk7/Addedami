@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
+import type { FoundFolder } from './discover.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import { CloseIcon } from './icons.tsx';
 import { LOGOS } from './logos.ts';
+import { FolderList, FoldersContext, NO_FOLDERS } from './folders-ui.tsx';
 
 type System = EmulatorInfo['systems'][number];
 
@@ -133,32 +135,47 @@ function ConsoleTile(props: {
 
 /**
  * Adds an emulated game, starting from the decision left to make. With an
- * emulator set up it offers game files or games folders at once, with a
- * chooser when several are set up. Without one, it first asks for the
- * console and the emulator's .exe, then offers the same two. On a console
- * page it's only about that console: no emulator to switch, no others.
+ * emulator set up it shows its games folders and offers more folders or game
+ * files, with a chooser when several are set up. Without one, it first asks
+ * for the console and the emulator's .exe. On a console page it's only about
+ * that console: no emulator to switch, no others.
  */
 export function AddEmulatedGame(props: {
   emulators: EmulatorInfo[];
   /** Opened on a console page: start with an emulator for that console. */
   system?: SystemId;
-  onChooseEmulator: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
+  /** Just set up: offers the folders it already lists in its own settings. */
+  justSetUp?: EmulatorKind;
+  /** Asks for an emulator's .exe; the app carries on from there. */
+  onSetUp: (kind: EmulatorKind) => Promise<EmulatorInfo[]>;
   /** Resolves to false if the picker was canceled. */
   onAdd: (how: 'file' | 'folder', kind: EmulatorKind) => Promise<boolean>;
+  /** Adds the offered folders ticked, by the IDs main gave them. */
+  onAddOwn?: (ids: string[]) => Promise<boolean>;
   onClose: () => void;
 }) {
   const ready = props.emulators.filter((emulator) => emulator.path);
   const forPage = props.system
     ? ready.find((e) => e.systems.some((s) => s.id === props.system))
     : ready[0];
-  const [chosen, setChosen] = useState(forPage?.kind);
+  const [chosen, setChosen] = useState(props.justSetUp ?? forPage?.kind);
   // On a console page with no emulator for it set up, start by setting one up.
-  const [settingUp, setSettingUp] = useState(!forPage);
-  const [busy, setBusy] = useState<'file' | 'folder' | null>(null);
+  const [settingUp, setSettingUp] = useState(!forPage && !props.justSetUp);
+  const [busy, setBusy] = useState<'file' | 'folder' | 'own' | 'scan' | null>(
+    null,
+  );
+  // Null while main looks; none outside the step after setting up.
+  const [own, setOwn] = useState<FoundFolder[] | null>(
+    props.justSetUp ? null : [],
+  );
+  const [unticked, setUnticked] = useState(new Set<string>());
+  const folders = useContext(FoldersContext);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const emulator =
     ready.find((e) => e.kind === chosen) ?? (props.system ? null : ready[0]);
+  const mine = folders.list?.filter((f) => f.emulator === emulator?.kind);
+  const picked = own?.filter((folder) => !unticked.has(folder.id)) ?? [];
   const page = props.emulators
     .flatMap((e) => e.systems)
     .find((s) => s.id === props.system);
@@ -176,22 +193,31 @@ export function AddEmulatedGame(props: {
     dialog.current
       ?.querySelector<HTMLElement>('.add-game-actions button, .console-tile')
       ?.focus();
+    folders.refresh();
+    if (props.justSetUp) {
+      window.addedami.ownFolders(props.justSetUp).then(setOwn);
+    }
   }, []);
 
-  async function add(how: 'file' | 'folder') {
-    if (busy || !emulator) return;
-    setBusy(how);
-    const done = await props.onAdd(how, emulator.kind);
+  /** Runs one thing at a time; closes once it has something to show. */
+  async function run(what: NonNullable<typeof busy>, job: () => unknown) {
+    if (busy) return;
+    setBusy(what);
+    const done = await job();
     setBusy(null);
     if (done) dialog.current?.close();
   }
 
+  const add = (how: 'file' | 'folder') =>
+    emulator && run(how, () => props.onAdd(how, emulator.kind));
+
   async function pick(kind: EmulatorKind) {
-    const setUp = props.emulators.some((e) => e.kind === kind && e.path);
-    if (!setUp) {
-      const list = await props.onChooseEmulator(kind);
-      // The .exe picker was canceled: the consoles stay up.
-      if (!list.some((e) => e.kind === kind && e.path)) return;
+    if (!props.emulators.some((e) => e.kind === kind && e.path)) {
+      const list = await props.onSetUp(kind);
+      // Set up, the app shows the next step itself; with the .exe picker
+      // canceled, the consoles stay up.
+      if (list.some((e) => e.kind === kind && e.path)) dialog.current?.close();
+      return;
     }
     setChosen(kind);
     setSettingUp(false);
@@ -206,7 +232,11 @@ export function AddEmulatedGame(props: {
     >
       <div className="console-picker-head">
         <h2 id={titleId}>
-          {page ? `Add ${page.name} games` : 'Add emulated game'}
+          {page
+            ? `Add ${page.name} games`
+            : props.justSetUp
+              ? `Add ${emulator?.name} games`
+              : 'Add emulated game'}
         </h2>
         <button
           className="picker-icon"
@@ -237,7 +267,10 @@ export function AddEmulatedGame(props: {
         </>
       ) : (
         <>
-          {!page && (
+          {props.justSetUp && (
+            <p className="hint add-game-step">{emulator.name} is set up.</p>
+          )}
+          {!page && !props.justSetUp && (
             <>
               <div className="played-with">
                 <span className="hint">Emulator</span>
@@ -265,19 +298,84 @@ export function AddEmulatedGame(props: {
               </p>
             </>
           )}
+          {own === null && (
+            <p className="hint add-game-step" role="status">
+              Looking for {emulator.name}'s games folders…
+            </p>
+          )}
+          {own && own.length > 0 && (
+            <fieldset className="own-folders">
+              <legend>Folders {emulator.name} already lists</legend>
+              {own.map((folder) => (
+                <label key={folder.id} className="found-check">
+                  <input
+                    type="checkbox"
+                    checked={!unticked.has(folder.id)}
+                    onChange={() =>
+                      setUnticked((set) => {
+                        const next = new Set(set);
+                        if (!next.delete(folder.id)) next.add(folder.id);
+                        return next;
+                      })
+                    }
+                  />
+                  <span className="found-folder" title={folder.path}>
+                    {folder.path}
+                  </span>
+                  <span className="hint">
+                    {folder.games} {folder.games === 1 ? 'game' : 'games'}
+                  </span>
+                </label>
+              ))}
+              <button
+                className="button glossy-text"
+                autoFocus
+                disabled={picked.length === 0}
+                onClick={() =>
+                  run('own', () =>
+                    props.onAddOwn?.(picked.map((folder) => folder.id)),
+                  )
+                }
+              >
+                {busy === 'own'
+                  ? 'Adding…'
+                  : `Add games from ${picked.length === 1 ? 'this folder' : `${picked.length} folders`}`}
+              </button>
+            </fieldset>
+          )}
+          {mine && mine.length > 0 ? (
+            <FolderList
+              folders={mine}
+              system={page?.id}
+              onRemove={folders.remove}
+            />
+          ) : (
+            mine &&
+            own?.length === 0 && (
+              <p className="hint add-game-step">{NO_FOLDERS}</p>
+            )
+          )}
           <div className="add-game-actions" aria-busy={busy !== null}>
             <button
-              className="button glossy-text"
-              autoFocus
-              onClick={() => add('file')}
+              className={own?.length ? 'button plain' : 'button glossy-text'}
+              data-folder-fallback
+              onClick={() => add('folder')}
             >
-              {busy === 'file' ? 'Adding…' : 'Choose game files'}
-            </button>
-            <button className="button plain" onClick={() => add('folder')}>
               {busy === 'folder' ? 'Adding…' : 'Choose games folders'}
             </button>
+            <button className="button plain" onClick={() => add('file')}>
+              {busy === 'file' ? 'Adding…' : 'Choose game files'}
+            </button>
+            {mine && mine.length > 0 && (
+              <button
+                className="button plain"
+                onClick={() => run('scan', folders.rescan)}
+              >
+                {busy === 'scan' ? 'Rescanning…' : 'Rescan'}
+              </button>
+            )}
           </div>
-          {!page && (
+          {!page && !props.justSetUp && (
             <button className="link-button" onClick={() => setSettingUp(true)}>
               A game for another console? Set up its emulator
             </button>

@@ -19,7 +19,7 @@ import {
 import {
   ConsoleMark,
   logoOnly,
-  PageIconView,
+  PageMark,
   PageMoveContext,
 } from './pages-ui.tsx';
 
@@ -115,11 +115,7 @@ export function EntryActions(props: {
                 autoFocus={i === 0}
                 onClick={() => closeBar(() => move.onMove([entry.id], page.id))}
               >
-                {page.system ? (
-                  <ConsoleMark system={page.system} />
-                ) : (
-                  <PageIconView icon={page.icon} />
-                )}
+                <PageMark page={page} />
                 <span
                   className={logoOnly(page) ? 'visually-hidden' : undefined}
                 >

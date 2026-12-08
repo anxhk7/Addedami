@@ -1,4 +1,4 @@
-import { isSystemId, SYSTEMS, type SystemId } from './emulators.ts';
+import { gamesOf, isSystemId, SYSTEMS, type SystemId } from './emulators.ts';
 import { MAX_NAME, moveEntry, PAGE_ID, type Entry } from './library.ts';
 
 export const PAGE_ICONS = [
@@ -15,7 +15,7 @@ export type PageIcon = (typeof PAGE_ICONS)[number];
 
 /**
  * A console page (`system` set) holds that console's emulator games; the
- * Steam page (`steam` set) holds Steam games.
+ * Steam page (`steam` set) holds Steam games, the Epic page (`epic`) Epic's.
  */
 export type Page = {
   id: string;
@@ -23,6 +23,7 @@ export type Page = {
   icon: PageIcon;
   system?: SystemId;
   steam?: true;
+  epic?: true;
 };
 
 /**
@@ -76,6 +77,7 @@ function isPage(value: unknown): value is Page {
   return (
     (!('system' in value) || isSystemId(value.system)) &&
     (!('steam' in value) || value.steam === true) &&
+    (!('epic' in value) || value.epic === true) &&
     typeof id === 'string' &&
     PAGE_ID.test(id) &&
     typeof name === 'string' &&
@@ -88,12 +90,13 @@ function isPage(value: unknown): value is Page {
 export const isGame = (entry: Entry) =>
   Boolean(entry.emulator || entry.steamAppId || entry.epicApp);
 
-/** The page of its own an entry has: its console's, or the Steam page. */
+/** The page of its own an entry has: its console's, or its store's. */
 export const ownPage = (entry: Entry, pages: Pages): string | undefined =>
   pages.list.find(
     (page) =>
       (entry.system && page.system === entry.system) ||
-      (entry.steamAppId && page.steam),
+      (entry.steamAppId && page.steam) ||
+      (entry.epicApp && page.epic),
   )?.id;
 
 /**
@@ -109,7 +112,7 @@ export function pageOf(entry: Entry, pages: Pages): string {
 
 /**
  * What a page holds, from where Settings sends games and programs: a console
- * page, the Steam page and the page games go to hold games, the one programs
+ * page, a store's page and the page games go to hold games, the one programs
  * go to holds apps, and any other page, or the whole library (`null`), holds
  * both.
  */
@@ -117,7 +120,9 @@ export type PageKind = 'games' | 'apps' | 'items';
 
 export function pageKind(pages: Pages, id: string | null): PageKind {
   if (
-    pages.list.some((page) => page.id === id && (page.system || page.steam))
+    pages.list.some(
+      (page) => page.id === id && (page.system || page.steam || page.epic),
+    )
   ) {
     return 'games';
   }
@@ -196,10 +201,6 @@ export function withConsolePages(
   }));
   return { ...pages, list: [...pages.list, ...added] };
 }
-
-/** "1 Wii game", "11 GameCube games". */
-const gamesOf = (count: number, system: SystemId) =>
-  `${count} ${SYSTEMS[system].name} ${count === 1 ? 'game' : 'games'}`;
 
 function bySystem(entries: Entry[], unknown?: SystemId) {
   const counts = new Map<SystemId | undefined, Entry[]>();

@@ -9,8 +9,15 @@ import {
   type PageIcon,
   type Pages,
 } from './pages.ts';
-import { LeftIcon, PAGE_ICON_VIEWS, PlusIcon, RightIcon } from './icons.tsx';
-import { LOGOS } from './logos.ts';
+import {
+  GripIcon,
+  LeftIcon,
+  PAGE_ICON_VIEWS,
+  PlusIcon,
+  RightIcon,
+} from './icons.tsx';
+import { LOGOS, pageLogo } from './logos.ts';
+import { dragToReorder } from './drag-reorder.ts';
 
 /** What an entry's ⋯ menu needs to move it to another page. */
 export type PageMove = {
@@ -74,12 +81,17 @@ export function PagesSettings(props: {
     setAdded(id);
   }
 
-  function addSteamPage() {
+  function addStorePage(store: 'steam' | 'epic') {
     onChange({
       ...pages,
       list: [
         ...pages.list,
-        { id: crypto.randomUUID(), name: 'Steam', icon: 'games', steam: true },
+        {
+          id: crypto.randomUUID(),
+          name: STORE_NAMES[store],
+          icon: 'games',
+          [store]: true,
+        },
       ],
     });
   }
@@ -122,6 +134,12 @@ export function PagesSettings(props: {
                 onChange={(change) => update(page.id, change)}
                 onRemove={() => onChange(removePage(pages, page.id))}
                 onNamed={() => setAdded(null)}
+                onDrop={(to) =>
+                  onChange({
+                    ...pages,
+                    list: moveEntry(pages.list, page.id, to),
+                  })
+                }
               />
             ))}
           </ul>
@@ -130,12 +148,18 @@ export function PagesSettings(props: {
               <PlusIcon />
               Add page
             </button>
-            {!pages.list.some((page) => page.steam) && (
-              <button className="button plain add-page" onClick={addSteamPage}>
-                <PlusIcon />
-                Add Steam page
-              </button>
-            )}
+            {(['steam', 'epic'] as const)
+              .filter((store) => !pages.list.some((page) => page[store]))
+              .map((store) => (
+                <button
+                  key={store}
+                  className="button plain add-page"
+                  onClick={() => addStorePage(store)}
+                >
+                  <PlusIcon />
+                  Add {STORE_NAMES[store]} page
+                </button>
+              ))}
             <ConsolePageButton
               consoles={consoles}
               anySetUp={props.emulators.some((emulator) => emulator.path)}
@@ -166,9 +190,9 @@ export function PagesSettings(props: {
             ))}
           </div>
           <p className="hint">
-            Console games go to their console page, and Steam games to the Steam
-            page, when there is one. To move items, use More actions or Select
-            in grid view.
+            Console games go to their console page, and Steam and Epic games to
+            their store's page, when there is one. Drag a page by its dots to
+            reorder. To move items, use More actions or Select in grid view.
           </p>
         </>
       )}
@@ -244,24 +268,46 @@ function ConsolePageButton(props: {
   );
 }
 
+const STORE_NAMES = { steam: 'Steam', epic: 'Epic' };
+
+/** What a console or store page is named when it's made. */
+const madeName = (page: Page) =>
+  page.system
+    ? SYSTEMS[page.system].name
+    : page.steam
+      ? STORE_NAMES.steam
+      : page.epic
+        ? STORE_NAMES.epic
+        : undefined;
+
 /**
- * A console page still named for its console shows only the logo, in its
- * tab and in the Move list; renamed, its name goes beside the logo.
+ * A console or store page still named as it was made shows only the logo, in
+ * its tab and in the Move list; renamed, its name goes beside the logo.
  */
 export const logoOnly = (page: Page) =>
-  Boolean(page.system && LOGOS[page.system]) &&
-  page.name === SYSTEMS[page.system!].name;
+  Boolean(pageLogo(page)) && page.name === madeName(page);
 
-/** The console's logo, or its name where there's no logo. Decoration: the
- * name is always written out beside it for screen readers. */
-export function ConsoleMark({ system }: { system: SystemId }) {
-  const logo = LOGOS[system];
+/** The logo, or the name where there's no logo. Decoration: the name is
+ * always written out beside it for screen readers. */
+function LogoMark({ logo, name }: { logo?: string; name: string }) {
   return (
     <span className="console-mark" aria-hidden="true">
-      {logo ? <img src={logo} alt="" /> : SYSTEMS[system].name}
+      {logo ? <img src={logo} alt="" /> : name}
     </span>
   );
 }
+
+export const ConsoleMark = ({ system }: { system: SystemId }) => (
+  <LogoMark logo={LOGOS[system]} name={SYSTEMS[system].name} />
+);
+
+/** What stands for a page: its logo if it has one, else its icon. */
+export const PageMark = ({ page }: { page: Page }) =>
+  madeName(page) ? (
+    <LogoMark logo={pageLogo(page)} name={madeName(page)!} />
+  ) : (
+    <PageIconView icon={page.icon} />
+  );
 
 function PageRow(props: {
   page: Page;
@@ -273,14 +319,36 @@ function PageRow(props: {
   onChange: (change: Partial<Page>) => void;
   onRemove: () => void;
   onNamed: () => void;
+  /** Dropped after being dragged to a new place in the list. */
+  onDrop: (to: number) => void;
 }) {
   const { page } = props;
   const choices = useRef<HTMLDivElement>(null);
   const id = `page-icons-${page.id}`;
+  const fixed = madeName(page);
   return (
     <li className="page-row" id={`page-row-${page.id}`}>
-      {/* A console page shows its logo wherever a page icon would go. */}
-      {!page.system && (
+      {/* Only the dots drag, so the name stays selectable. Mouse and touch:
+          the arrows do the same for keyboard and controller. */}
+      <span
+        className="page-grip"
+        aria-hidden="true"
+        title="Drag to move"
+        onPointerDown={(event) => {
+          const row = event.currentTarget.closest('li')!;
+          dragToReorder(
+            event.nativeEvent,
+            row,
+            [...row.parentElement!.querySelectorAll('li')],
+            row.closest<HTMLElement>('.panel')!,
+            props.onDrop,
+          );
+        }}
+      >
+        <GripIcon />
+      </span>
+      {/* A console or store page shows its logo where a page icon goes. */}
+      {!fixed && (
         <>
           <button
             className="page-icon"
@@ -315,15 +383,10 @@ function PageRow(props: {
           </div>
         </>
       )}
-      {page.system && (
-        <span
-          className="page-console"
-          title={`Holds ${SYSTEMS[page.system].name} games`}
-        >
-          <ConsoleMark system={page.system} />
-          <span className="visually-hidden">
-            {SYSTEMS[page.system].name} games
-          </span>
+      {fixed && (
+        <span className="page-console" title={`Holds ${fixed} games`}>
+          <PageMark page={page} />
+          <span className="visually-hidden">{fixed} games</span>
         </span>
       )}
       <input

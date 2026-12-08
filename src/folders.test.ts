@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Entry } from './library.ts';
 import {
+  answering,
   folderCounts,
+  folderCountText,
   folderOf,
   parseGameFolders,
+  removalCount,
   withFolder,
   type RememberedFolder,
 } from './folders.ts';
@@ -95,6 +98,23 @@ test('a game belongs to the innermost folder of its emulator', () => {
   );
 });
 
+test('a folder row words its count for where it is shown', () => {
+  const mixed = { games: 21, consoles: { gamecube: 11, wii: 9 } };
+  assert.equal(folderCountText(mixed), '11 GameCube · 9 Wii · 1 other games');
+  assert.equal(folderCountText(mixed, 'gamecube'), '11 GameCube games');
+  assert.equal(folderCountText(mixed, 'wiiu'), 'No Wii U games');
+  assert.equal(
+    folderCountText({ games: 1, consoles: { wii: 1 } }),
+    '1 Wii game',
+  );
+  assert.equal(folderCountText({ games: 2, consoles: {} }), '2 games');
+  assert.equal(folderCountText({ games: 0, consoles: {} }), 'No games');
+  const both = { games: 20, consoles: { gamecube: 11, wii: 9 } };
+  assert.equal(removalCount(both, false), '20 games');
+  assert.equal(removalCount(both, true), '20 games (11 GameCube, 9 Wii)');
+  assert.equal(removalCount({ games: 1, consoles: {} }, true), 'game');
+});
+
 test('games are counted once, by console', () => {
   const folders = [dolphin('D:\\Games'), dolphin('D:\\Games\\a\\b\\c\\d')];
   const library = [
@@ -113,4 +133,28 @@ test('games are counted once, by console', () => {
       [1, { gamecube: 1 }],
     ],
   );
+});
+
+test('a share that is off is waited on once, however often it is asked', async () => {
+  const looked: string[] = [];
+  let finish = () => {};
+  const answers = answering((root) => {
+    looked.push(root);
+    return root.startsWith('\\\\')
+      ? new Promise<void>((resolve) => (finish = resolve))
+      : Promise.resolve();
+  }, 10);
+  assert.deepEqual(
+    await Promise.all(
+      ['\\\\nas\\games\\GC', '\\\\NAS\\games\\Wii', 'D:\\Games'].map(answers),
+    ),
+    [false, false, true],
+  );
+  assert.equal(await answers('\\\\nas\\games\\GC'), false);
+  assert.deepEqual(looked, ['\\\\nas\\games\\', 'd:\\']);
+  finish();
+  await answers('D:\\Games');
+  const again = answers('\\\\nas\\games\\GC');
+  finish();
+  assert.equal(await again, true);
 });

@@ -62,15 +62,22 @@ const api = {
     ...none: []
   ): Promise<{ programs: FoundProgram[]; emulators: FoundEmulator[] }> =>
     ipcRenderer.invoke('discover:find', ...none),
+  /**
+   * The games folders a set-up emulator lists in its own settings, as far as
+   * they hold new games; add them with `addFound`.
+   */
+  ownFolders: (kind: EmulatorKind): Promise<FoundFolder[]> =>
+    ipcRenderer.invoke('discover:own-folders', kind),
   /** Asks main to pick another games folder for an emulator Get started shows. */
   pickFoundFolder: (kind: EmulatorKind): Promise<FoundFolder | string | null> =>
     ipcRenderer.invoke('discover:pick-folder', kind),
   /** Adds what `find` found, by ID; `game` sends a program to Games. */
   addFound: (choices: { id: string; game: boolean }[]): Promise<AddResult> =>
     ipcRenderer.invoke('discover:add', choices),
-  /** Asks main to pick programs and shortcuts, or Steam game shortcuts. */
-  addPrograms: (source: 'programs' | 'pc-game' | 'steam'): Promise<AddResult> =>
-    ipcRenderer.invoke('library:add-programs', source),
+  /** Asks main to pick programs and shortcuts, or a store's game shortcuts. */
+  addPrograms: (
+    source: 'programs' | 'pc-game' | 'steam' | 'epic',
+  ): Promise<AddResult> => ipcRenderer.invoke('library:add-programs', source),
   /** Calls back with the result of each drop. Returns an unsubscribe. */
   onDrop: (listener: DropListener) => {
     dropListeners.add(listener);
