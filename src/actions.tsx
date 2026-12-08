@@ -1,6 +1,7 @@
 import {
   Fragment,
   useContext,
+  useEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -54,6 +55,9 @@ export function EntryActions(props: {
     systems: SystemId[];
     current: SystemId | null;
   }>({ systems: [], current: null });
+  // Other consoles' covers come from an online catalog, so they're looked
+  // up behind the menu rather than before it.
+  const [looking, setLooking] = useState<'no' | 'yes' | 'failed'>('no');
   const consoles = ports.systems.length > 1 ? ports.systems : [];
   const move = useContext(PageMoveContext);
   const folders = useContext(FoldersContext);
@@ -61,6 +65,28 @@ export function EntryActions(props: {
     ? move.pages.filter((page) => page.id !== move.pageOf(entry))
     : [];
   const id = `actions-${placement}-${entry.id}`;
+
+  const lookup = useRef(0);
+  useEffect(() => {
+    if (mode !== 'cover' || !open) return;
+    return () => {
+      lookup.current++;
+      void window.addedami.cancelCoverChoices(entry.id).catch(() => {});
+    };
+  }, [entry.id, open, mode]);
+
+  async function findCovers() {
+    const attempt = ++lookup.current;
+    setLooking('yes');
+    try {
+      const found = await window.addedami.coverChoices(entry.id);
+      if (attempt !== lookup.current) return;
+      setPorts(found);
+      setLooking(found.failed ? 'failed' : 'no');
+    } catch {
+      if (attempt === lookup.current) setLooking('failed');
+    }
+  }
 
   function closeBar(then: () => void) {
     bar.current?.hidePopover();
@@ -161,6 +187,17 @@ export function EntryActions(props: {
                 </span>
               </button>
             ))}
+            {looking === 'yes' && (
+              <p role="status">Looking for other covers…</p>
+            )}
+            {looking === 'failed' && (
+              <>
+                <p role="status">Couldn't reach the cover catalog.</p>
+                <button className="button plain" onClick={findCovers}>
+                  Try again
+                </button>
+              </>
+            )}
             <button className="button plain" onClick={() => setMode('actions')}>
               Cancel
             </button>
@@ -210,14 +247,9 @@ export function EntryActions(props: {
             <button
               className="entry-action"
               title="Change cover"
-              onClick={async () => {
-                const found = await window.addedami.coverChoices(entry.id);
-                setPorts(found);
-                if (entry.cover || found.systems.length > 1) {
-                  setMode('cover');
-                } else {
-                  closeBar(() => props.onCover('choose'));
-                }
+              onClick={() => {
+                setMode('cover');
+                void findCovers();
               }}
             >
               <ImageIcon />
