@@ -2345,6 +2345,53 @@ button.add-orb:active {
   outline-offset: 2px;
 }
 
+/* A contrast theme drops the fills and shadows the switch and swatches show
+   themselves with, so they're drawn in its colors instead. The swatches
+   keep their own color: it's what they're for. */
+@media (forced-colors: active) {
+  .switch-track,
+  .switch-track::after,
+  .orb,
+  .swatch input[type='color'] {
+    forced-color-adjust: none;
+  }
+
+  .switch-track {
+    border: 2px solid CanvasText;
+    background: Canvas;
+  }
+
+  .switch-track::after {
+    top: 1px;
+    left: 1px;
+    background: CanvasText;
+  }
+
+  .switch input:checked + .switch-track {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .switch input:checked + .switch-track::after {
+    background: HighlightText;
+  }
+
+  .switch input:focus-visible + .switch-track,
+  .swatch input:focus-visible + .orb {
+    outline-color: CanvasText;
+  }
+
+  .orb,
+  .swatch input[type='color'] {
+    border: 2px solid CanvasText;
+  }
+
+  .swatch input:checked + .orb,
+  .swatch.selected input[type='color'] {
+    outline-color: Highlight;
+  }
+}
+
 /* Beside the open tab: its page's menu, also on right-click. */
 .tab-more {
   display: grid;
