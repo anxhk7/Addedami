@@ -348,12 +348,25 @@ const SCAN_LIMIT = 20_000;
 const TRACKS = new Set(['.bin', '.img', '.raw']);
 
 /**
+ * The sizes DuckStation takes a BIOS image at (PS1 and PS2). Neither is a
+ * whole number of a disc image's 2352-byte sectors, so a .bin this size is a
+ * BIOS, often kept beside the games, and not a game.
+ */
+const BIOS_SIZES = new Set([512 * 1024, 4 * 1024 * 1024]);
+
+async function isBios(file: string) {
+  if (path.extname(file).toLowerCase() !== '.bin') return false;
+  const stat = await fs.stat(file).catch(() => null);
+  return stat !== null && BIOS_SIZES.has(stat.size);
+}
+
+/**
  * Every game file under a folder that the emulator plays, sorted; only the
  * folder's own files unless `recursive`. Extracted game data (Dolphin's
  * `files` and `sys` folders) runs deep and wide, so the walk stops at
  * SCAN_DEPTH folders down and after SCAN_LIMIT items, then calling
  * `onStop`. In a folder with a .cue or .gdi, its track files aren't games of
- * their own.
+ * their own; nor is a BIOS.
  */
 export async function findGames(
   folder: string,
@@ -383,15 +396,17 @@ export async function findGames(
       .filter((file) => /\.(cue|gdi)$/i.test(file))
       .map((file) => path.dirname(file)),
   );
-  return found
-    .filter(
-      (file) =>
-        !(
-          TRACKS.has(path.extname(file).toLowerCase()) &&
-          sheets.has(path.dirname(file)) &&
-          !/^eboot\.bin$/i.test(path.basename(file))
-        ),
-    )
+  const games = found.filter(
+    (file) =>
+      !(
+        TRACKS.has(path.extname(file).toLowerCase()) &&
+        sheets.has(path.dirname(file)) &&
+        !/^eboot\.bin$/i.test(path.basename(file))
+      ),
+  );
+  const bios = await Promise.all(games.map(isBios));
+  return games
+    .filter((_, index) => !bios[index])
     .sort((a, b) => a.localeCompare(b));
 }
 
