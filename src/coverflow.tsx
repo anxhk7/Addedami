@@ -7,8 +7,14 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { initial, moveEntry, type Entry } from './library.ts';
-import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
+import {
+  EntryActions,
+  RenameField,
+  type CoverChoice,
+  type EntryMenu,
+} from './actions.tsx';
 import {
   caseScale,
   coverLayout,
@@ -136,6 +142,7 @@ export function CoverFlow(props: {
         : 'starting'
       : null;
   const stage = useRef<HTMLDivElement>(null);
+  const menu = useRef<EntryMenu>(null);
   const [layout, setLayout] = useState(() => coverLayout(0, 0));
   const wheel = useRef(0);
 
@@ -506,8 +513,22 @@ export function CoverFlow(props: {
         onPointerMove={onPointerMove}
         onPointerUp={onStageUp}
         onPointerCancel={onStageUp}
-        // A long press is picking a case up, not asking for a menu.
-        onContextMenu={(event) => event.preventDefault()}
+        // A right-click, Shift+F10 or the menu key opens the menu of the
+        // case it's on, brought to the middle first. A long press is picking
+        // a case up, not asking for a menu.
+        onContextMenu={(event) => {
+          event.preventDefault();
+          if (
+            (event.nativeEvent as globalThis.PointerEvent).pointerType ===
+            'touch'
+          ) {
+            return;
+          }
+          const on = (event.target as Element).closest<HTMLElement>('.cover');
+          const index = Number(on?.dataset.index ?? target);
+          if (index !== target) flushSync(() => setSelected(index));
+          menu.current?.open();
+        }}
         onClickCapture={(event) => {
           if (swipe.current?.moved) event.stopPropagation();
           swipe.current = null;
@@ -637,8 +658,10 @@ export function CoverFlow(props: {
           </button>
           <EntryActions
             key={`actions-${current.id}`}
+            ref={menu}
             entry={current}
             placement="cover"
+            returnFocus={() => stage.current?.focus()}
             onRename={() => setRenaming(true)}
             onShowInFolder={() => props.onShowInFolder(current)}
             onCover={(how) => props.onCover(current, how)}

@@ -263,7 +263,8 @@ games show their emulator's icon.
 - Each ⋯ menu renames the entry, shows it in File Explorer (for a Steam or
   Epic game, the folder its launcher installed it in), changes its cover,
   moves it to another page, or removes it from the library after asking. The
-  program itself stays installed.
+  program itself stays installed. Right-click an entry, or press Shift+F10
+  or the menu key, to open the same menu.
 
 ### Arranging and selecting
 
