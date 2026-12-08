@@ -884,7 +884,7 @@ async function storeGameFromPath(source: string): Promise<Entry> {
   // A real shortcut is a few hundred bytes; don't read a huge file renamed.
   const stat = await fs.stat(source);
   if (stat.size > 64 * 1024) throw new Error("it isn't a shortcut.");
-  const text = await fs.readFile(source, 'utf8');
+  const text = decodeText(await fs.readFile(source));
   const epicApp = epicShortcutApp(text);
   if (epicApp) {
     const game = epicInstallOf(epicApp, await epicInstalls);
@@ -919,6 +919,7 @@ function ask(event: IpcMainInvokeEvent, options: MessageBoxOptions) {
 }
 
 /** Files one drop adds, so a whole drive dropped by mistake isn't read. */
+const MAX_DROP = 200;
 
 const nothingAdded = (errors: string[] = []): AddResult => ({
   library,
@@ -3573,12 +3574,22 @@ function registerIpc() {
     return emulatorList();
   });
   // Paths here come only from the preload's drop handler (real OS drops).
-  ipcMain.handle('library:add-dropped', (_event, paths: unknown) => {
+  ipcMain.handle('library:add-dropped', async (_event, paths: unknown) => {
     const valid =
       Array.isArray(paths) &&
       paths.every((p) => typeof p === 'string' && path.win32.isAbsolute(p));
     if (!valid) return nothingAdded(["That drop couldn't be read."]);
-    return saved(addFromPaths(paths.slice(0, 200)));
+    const result = await saved(addFromPaths(paths.slice(0, MAX_DROP)));
+    const left = paths.length - MAX_DROP;
+    return left > 0
+      ? {
+          ...result,
+          errors: [
+            ...result.errors,
+            `${left} more ${left === 1 ? 'file was' : 'files were'} left out: drop up to ${MAX_DROP} at a time, then drop the rest.`,
+          ],
+        }
+      : result;
   });
   // Finds a program or game file that moved. Resolves to the library, or null
   // if the picker was canceled.

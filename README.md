@@ -233,7 +233,8 @@ games show their emulator's icon.
 - **Disconnect** on an emulator's row asks first and says how many games use
   it. They stay in the library, and its folders stay listed with **Set up
   again**, but they won't start or be looked through until it's set up.
-- Drag programs, shortcuts or games onto the window to add them.
+- Drag programs, shortcuts or games onto the window to add them, up to 200
+  at a time; a bigger drop says how many were left out.
 - A shortcut's arguments and start folder carry over. A program added from
   its `.exe` takes the name Task Manager shows for it. A Microsoft Store
   app's shortcut adds the app, and a GOG game starts from its `.exe` as GOG
