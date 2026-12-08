@@ -358,6 +358,7 @@ function App() {
    * emulators it `setUp`. `folderFor` is the console of a page folders were
    * added on: its other consoles' games get their own pages. `placed` adds
    * already went where they were meant to, so they aren't kept on the page.
+   * `note` is said with the result.
    * Resolves to false if nothing happened (the picker was canceled).
    */
   async function showAdded(
@@ -367,7 +368,13 @@ function App() {
       setUp = [],
       folderFor,
       placed = false,
-    }: { setUp?: string[]; folderFor?: SystemId; placed?: boolean } = {},
+      note,
+    }: {
+      setUp?: string[];
+      folderFor?: SystemId;
+      placed?: boolean;
+      note?: string;
+    } = {},
   ) {
     const { library: before, pages: current } = latest.current;
     let pages = current;
@@ -436,6 +443,7 @@ function App() {
     const messages = [
       ...(summary ? [summary] : []),
       ...(setUp.length > 0 ? [`${setUp.join(', ')} set up`] : []),
+      ...(note ? [note] : []),
       ...result.errors,
     ];
     if (messages.length === 0) return false;
@@ -681,7 +689,7 @@ function App() {
     );
   }
 
-  function endGetStarted(result: AddResult | null) {
+  function endGetStarted(result: AddResult | null, stopped = false) {
     const from = getStarted?.from ?? 'settings';
     setSetting(GET_STARTED_KEY, 'done');
     setGetStarted(null);
@@ -698,6 +706,7 @@ function App() {
       showAdded(result, from, {
         setUp: setUp.map((emulator) => emulator.name),
         placed: true,
+        note: stopped ? "Stopped: the rest weren't added." : undefined,
       });
     });
   }

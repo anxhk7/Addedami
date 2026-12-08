@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FoundEmulator, FoundFolder, FoundProgram } from './discover.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
 import type { AddResult } from './library.ts';
@@ -12,7 +12,8 @@ type Found = { programs: FoundProgram[]; emulators: FoundEmulator[] };
 
 /**
  * Offers what Addedami found on the PC, ticked where it's likely wanted.
- * `onDone` gets the add's result, or null when skipped or nothing was found.
+ * `onDone` gets the add's result, or null when skipped or nothing was found;
+ * `stopped` when the add was stopped partway, keeping what it had added.
  */
 export function GetStarted(props: {
   /** Pages are on, so a program can be sent to the games page. */
@@ -21,9 +22,17 @@ export function GetStarted(props: {
   first: boolean;
   /** Every emulator Addedami knows, for their consoles. */
   emulators: EmulatorInfo[];
-  onDone: (result: AddResult | null) => void;
+  onDone: (result: AddResult | null, stopped?: boolean) => void;
 }) {
   const [found, setFound] = useState<Found | null>(null);
+  const [phase, setPhase] = useState(
+    'Checking the Start menu, desktop and Windows apps…',
+  );
+  const [failed, setFailed] = useState(false);
+  // Bumped by Try again, to look again.
+  const [attempt, setAttempt] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  const stopped = useRef(false);
   const [ticked, setTicked] = useState(new Set<string>());
   const [games, setGames] = useState(new Set<string>());
   const [more, setMore] = useState(false);
@@ -36,48 +45,98 @@ export function GetStarted(props: {
 
   useEffect(() => {
     let live = true;
-    window.addedami.find().then((list) => {
+    setFailed(false);
+    const seen = new Set<string>();
+    setFound(null);
+    setPhase('Checking the Start menu, desktop and Windows apps…');
+    const accept = (list: Found) => {
       if (!live) return;
-      const { programs, emulators } = list;
-      if (programs.length + emulators.length === 0 && props.first) {
-        onDone(null);
-      }
       setFound(list);
-      // The most used programs, every Steam and Epic game, and every
-      // emulator with its folders: likely all wanted.
-      setTicked(
-        new Set([
-          ...programs
-            .filter((item) => item.used)
-            .slice(0, FIRST)
-            .map((item) => item.id),
-          ...programs
-            .filter((item) => item.kind !== 'program')
-            .map((item) => item.id),
-          ...emulators.flatMap((emulator) => [
-            ...(emulator.id ? [emulator.id] : []),
-            ...emulator.folders.map((folder) => folder.id),
-          ]),
+      const defaults = [
+        ...list.programs.filter((item) => item.used).slice(0, FIRST),
+        ...list.programs.filter((item) => item.kind !== 'program'),
+        ...list.emulators.flatMap((item) => [
+          ...(item.id ? [{ id: item.id }] : []),
+          ...item.folders,
         ]),
-      );
+      ]
+        .map((item) => item.id)
+        .filter((id) => !seen.has(id));
+      for (const item of list.programs) seen.add(item.id);
+      setTicked((current) => new Set([...current, ...defaults]));
+    };
+    const unsubscribe = window.addedami.onDiscovery((next, programs) => {
+      if (!live) return;
+      setPhase(next);
+      if (programs.length) accept({ programs, emulators: [] });
     });
+    window.addedami.find().then(
+      (list) => {
+        if (!live) return;
+        setPhase('');
+        if (list.programs.length + list.emulators.length === 0 && props.first)
+          onDone(null);
+        accept(list);
+      },
+      () => {
+        if (live) {
+          setPhase('');
+          setFound(null);
+          setFailed(true);
+        }
+      },
+    );
     return () => {
       live = false;
+      unsubscribe();
     };
-    // Scanned once per opening, whatever the parent passes later.
-  }, []);
+    // Scanned once per opening or Try again, whatever the parent passes.
+  }, [attempt]);
 
-  // Escape skips. Listened for on the window, since on opening nothing in
-  // the screen has focus, and controller B sends Escape to whatever does.
+  // Escape skips, or once adding has begun, stops it. Listened for on the
+  // window, since on opening nothing in the screen has focus, and
+  // controller B sends Escape to whatever does.
   useEffect(() => {
     const skip = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
-      onDone(null);
+      if (adding) stop();
+      else onDone(null);
     };
     window.addEventListener('keydown', skip);
     return () => window.removeEventListener('keydown', skip);
-  }, [onDone]);
+  }, [onDone, adding]);
+
+  /** Lets what's being added finish, then adds nothing more. */
+  function stop() {
+    stopped.current = true;
+    setStopping(true);
+    void window.addedami.stopAdding();
+  }
+
+  const header = (actions?: ReactNode) => (
+    <header className="toolbar">
+      {/* Opened again later, it's a scan, not the app's first steps. */}
+      <h1>{props.first ? 'Get started' : 'Scan this PC'}</h1>
+      {adding ? (
+        <button
+          className="button plain found-skip"
+          disabled={stopping}
+          onClick={stop}
+        >
+          {stopping ? 'Stopping…' : 'Stop'}
+        </button>
+      ) : (
+        <button
+          className="button plain found-skip"
+          onClick={() => onDone(null)}
+        >
+          {props.first ? 'Skip' : 'Cancel'}
+        </button>
+      )}
+      {actions}
+    </header>
+  );
 
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set);
@@ -87,14 +146,33 @@ export function GetStarted(props: {
 
   if (!found) {
     return (
-      <p className="hint" role="status">
-        Looking for programs, games and emulators on this PC…
-      </p>
+      <div className="get-started">
+        {header()}
+        {failed ? (
+          <>
+            <p className="hint" role="alert">
+              Couldn't look through this PC. You can try again, or skip this and
+              add programs yourself.
+            </p>
+            <button
+              className="button plain"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              Try again
+            </button>
+          </>
+        ) : (
+          <p className="hint" role="status">
+            {phase}
+          </p>
+        )}
+      </div>
     );
   }
   if (found.programs.length + found.emulators.length === 0) {
     return (
       <div className="get-started">
+        {header()}
         <p className="hint" role="status">
           Everything Addedami found is already in your library.
         </p>
@@ -139,11 +217,11 @@ export function GetStarted(props: {
 
   async function add() {
     setAdding(true);
-    onDone(
-      await window.addedami.addFound(
-        chosen.map(({ id }) => ({ id, game: games.has(id) })),
-      ),
+    const result = await window.addedami.addFound(
+      chosen.map(({ id }) => ({ id, game: games.has(id) })),
     );
+    // Read after the add: Stop may have been pressed while it ran.
+    onDone(result, stopped.current);
   }
 
   async function pickFolder(kind: EmulatorKind) {
@@ -185,6 +263,28 @@ export function GetStarted(props: {
   const top = programs.filter((item) => item.used).slice(0, FIRST);
   const rest = programs.filter((item) => !top.includes(item));
 
+  const groupToggle = (ids: string[], name: string) => {
+    const all = ids.every((id) => ticked.has(id));
+    return (
+      <button
+        className="button plain"
+        disabled={adding}
+        aria-label={(all ? 'Select none in ' : 'Select all in ') + name}
+        onClick={() =>
+          setTicked((current) => {
+            const next = new Set(current);
+            for (const id of ids) {
+              if (all) next.delete(id);
+              else next.add(id);
+            }
+            return next;
+          })
+        }
+      >
+        {all ? 'Select none' : 'Select all'}
+      </button>
+    );
+  };
   const list = (items: FoundProgram[]) => (
     <ul className="grid">
       {items.map((item) => {
@@ -232,23 +332,20 @@ export function GetStarted(props: {
 
   return (
     <div className="get-started">
-      <header className="toolbar">
-        {/* Opened again later, it's a scan, not the app's first steps. */}
-        <h1>{props.first ? 'Get started' : 'Scan this PC'}</h1>
-        <button
-          className="button plain found-skip"
-          onClick={() => onDone(null)}
-        >
-          {props.first ? 'Skip' : 'Cancel'}
-        </button>
+      {header(
         <button
           className="button glossy-text"
-          disabled={chosen.length === 0 || adding}
+          disabled={chosen.length === 0 || adding || !!phase}
           onClick={add}
         >
           {adding ? 'Adding…' : `Add ${chosen.length} ${noun}`}
-        </button>
-      </header>
+        </button>,
+      )}
+      {phase && (
+        <p className="hint" role="status">
+          {phase}
+        </p>
+      )}
       <p className="hint">
         Addedami found these on your PC. Untick anything you don't want; you can
         add more later.
@@ -256,6 +353,10 @@ export function GetStarted(props: {
       {top.length > 0 && (
         <section className="found">
           <h2>Programs you use most</h2>
+          {groupToggle(
+            top.map((item) => item.id),
+            'Programs you use most',
+          )}
           {list(top)}
         </section>
       )}

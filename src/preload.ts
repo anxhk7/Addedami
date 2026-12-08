@@ -96,6 +96,9 @@ const api = {
   /** Adds what `find` found, by ID; `game` sends a program to Games. */
   addFound: (choices: { id: string; game: boolean }[]): Promise<AddResult> =>
     ipcRenderer.invoke('discover:add', choices),
+  /** Stops `addFound` after the item it's on; it resolves with what it kept. */
+  stopAdding: (...none: []): Promise<void> =>
+    ipcRenderer.invoke('discover:stop', ...none),
   /** Asks main to pick programs and shortcuts, or a store's game shortcuts. */
   addPrograms: (
     source: 'programs' | 'pc-game' | 'steam' | 'epic',
