@@ -246,8 +246,14 @@ games show their emulator's icon.
 
 - Click a tile. In cover flow, press Enter, click Play or click the center
   case. A double-click or a held Enter starts it once.
-- Steam and Epic games start through their launcher, and Microsoft Store
-  apps through Windows.
+- Steam and Epic games start through their launcher, which only takes the
+  request: Play says Requested, not Started.
+- A program that closes with an error within a second shows the error
+  instead of Started. One Addedami started that's still open isn't started
+  twice by accident; the notice offers **Start another**.
+- A program Windows won't start without administrator rights offers **Run
+  as administrator**, which asks Windows for them; canceling that prompt
+  says so.
 - Emulator games start straight into the game, and Dolphin closes when the
   game stops.
 - If a program, game file or emulator has moved, the error offers to locate

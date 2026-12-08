@@ -48,6 +48,7 @@ import {
   type AddResult,
   type Entry,
   type LaunchProblem,
+  type LaunchResult,
 } from './library.ts';
 import {
   BLOCK,
@@ -1240,9 +1241,87 @@ const isFile = (file: string) =>
     () => false,
   );
 
-async function launch(id: unknown): Promise<LaunchProblem | null> {
+/**
+ * Points a remembered folder that moved at where it is now, after asking
+ * with what was found there. Its games keep their IDs, names, covers and
+ * pages; a copy added from the new place gives way to its original. Resolves
+ * to why nothing changed, or null.
+ */
+
+/** Programs and games Addedami started that are still open, by entry ID. */
+const running = new Map<string, Set<number>>();
+type ExitedLauncher = { pid: number; start: number; exit: number };
+const exited = new Map<string, ExitedLauncher[]>();
+const starting = new Set<string>();
+
+// Windows keeps the original parent ID on a surviving child. Its start time
+// must fall within the launcher's lifetime, since Windows recycles process IDs.
+function hasChild(roots: ExitedLauncher[]): Promise<boolean | null> {
+  const powershell = path.join(
+    windowsFolder(),
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  const command = [
+    "$ErrorActionPreference = 'Stop'",
+    '$roots = ConvertFrom-Json $env:ADDEDAMI_PARENTS',
+    'foreach ($r in $roots) {',
+    '  foreach ($p in (Get-CimInstance Win32_Process -Filter ("ParentProcessId = " + [int]$r.pid))) {',
+    '    $t = ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()',
+    "    if ($t -ge $r.start -and $t -le $r.exit) { Write-Output 'open'; exit }",
+    '  }',
+    '}',
+  ].join('\n');
+  return new Promise((resolve) =>
+    execFile(
+      powershell,
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      {
+        windowsHide: true,
+        timeout: 4500,
+        env: { ...process.env, ADDEDAMI_PARENTS: JSON.stringify(roots) },
+      },
+      (error, stdout) => resolve(error ? null : stdout.trim() === 'open'),
+    ),
+  );
+}
+
+/**
+ * Starts an entry. One already open is started again only when `again` is
+ * true: the user chose to, rather than clicked twice.
+ */
+async function launch(id: unknown, again: unknown): Promise<LaunchResult> {
   const entry = library.find((item) => item.id === id);
   if (!entry) return { message: 'That program is no longer in your library.' };
+  if (starting.has(entry.id))
+    return { message: 'This launch is already in progress.' };
+  starting.add(entry.id);
+  try {
+    if (again !== true) {
+      if (running.get(entry.id)?.size)
+        return { message: entry.name + ' is still open.', running: true };
+      const roots = exited.get(entry.id);
+      if (roots?.length) {
+        const open = await hasChild(roots);
+        if (open !== false)
+          return {
+            message: open
+              ? entry.name + ' still has a process open.'
+              : 'Windows could not confirm that the previous launch closed.',
+            running: true,
+          };
+        exited.delete(entry.id);
+      }
+    }
+    return await startEntry(entry);
+  } finally {
+    starting.delete(entry.id);
+  }
+}
+
+async function startEntry(entry: Entry): Promise<LaunchResult> {
   if (entry.steamAppId) {
     // The ID was checked to be digits when the library was read.
     return shell.openExternal(`steam://rungameid/${entry.steamAppId}`).then(
@@ -1297,7 +1376,7 @@ async function launch(id: unknown): Promise<LaunchProblem | null> {
     windowsVerbatimArguments: true,
   });
   // ENOENT here, with the program found above, means its start folder is gone.
-  return whenStarted(child, entry.name, {
+  return whenStarted(child, entry, {
     message: `its start folder ${entry.cwd} is missing.`,
     locate: 'program',
   });
@@ -1307,7 +1386,7 @@ async function launch(id: unknown): Promise<LaunchProblem | null> {
 async function launchGame(
   entry: Entry,
   kind: EmulatorKind,
-): Promise<LaunchProblem | null> {
+): Promise<LaunchResult> {
   const emulator = EMULATORS[kind];
   const exe = emulatorPaths[kind];
   if (!exe || !(await isFile(exe))) {
@@ -1332,25 +1411,55 @@ async function launchGame(
     detached: true,
     stdio: 'ignore',
   });
-  return whenStarted(child, entry.name, {
+  return whenStarted(child, entry, {
     message: `${emulator.name} isn't at ${exe} anymore.`,
     locate: 'emulator',
   });
 }
 
+/** How soon a program that closes with an error counts as not started. */
+const EARLY_EXIT_MS = 1000;
+
 /**
  * Resolves to null once the child is running, or to the problem that stopped
- * it. `missing` is what an ENOENT means for this launch.
+ * it: not starting, or closing with an error straight away. `missing` is
+ * what an ENOENT means for this launch.
  */
 function whenStarted(
   child: ReturnType<typeof spawn>,
-  name: string,
+  entry: Entry,
   missing: LaunchProblem,
-): Promise<LaunchProblem | null> {
+): Promise<LaunchResult> {
+  const { name } = entry;
+  const start = Date.now();
   return new Promise((resolve) => {
     child.once('spawn', () => {
-      child.unref();
-      resolve(null);
+      const pid = child.pid!;
+      const pids = running.get(entry.id) ?? new Set<number>();
+      running.set(entry.id, pids);
+      pids.add(pid);
+      const timer = setTimeout(() => {
+        child.unref();
+        resolve(null);
+      }, EARLY_EXIT_MS);
+      child.once('exit', (code) => {
+        pids.delete(pid);
+        if (!pids.size) running.delete(entry.id);
+        const roots = exited.get(entry.id) ?? [];
+        roots.push({ pid, start, exit: Date.now() });
+        exited.set(entry.id, roots);
+        clearTimeout(timer);
+        // Windows' own failures are NTSTATUS values, known by their hex.
+        const shown =
+          code && code > 0xffff ? `0x${code.toString(16).toUpperCase()}` : code;
+        resolve(
+          code
+            ? {
+                message: `Couldn't start ${name}: it closed straight away with error code ${shown}.`,
+              }
+            : { requested: true },
+        );
+      });
     });
     child.once('error', (error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') {
@@ -1358,15 +1467,92 @@ function whenStarted(
           ...missing,
           message: `Couldn't start ${name}: ${missing.message}`,
         });
+      } else if (error.code === 'EACCES' || error.code === 'EPERM') {
+        // Also what Windows says when a program needs elevation; a game's
+        // emulator isn't offered it, as the game file isn't what runs.
+        resolve(
+          entry.emulator
+            ? { message: `Couldn't start ${name}: Windows denied permission.` }
+            : {
+                message: `Couldn't start ${name}: Windows denied permission. It may need to run as administrator.`,
+                admin: true,
+              },
+        );
       } else {
-        const reason =
-          error.code === 'EACCES' || error.code === 'EPERM'
-            ? 'Windows denied permission.'
-            : error.message;
-        resolve({ message: `Couldn't start ${name}: ${reason}` });
+        resolve({ message: `Couldn't start ${name}: ${error.message}` });
       }
     });
   });
+}
+
+/**
+ * Windows' Run as administrator, through PowerShell so a canceled prompt
+ * (error 1223, exit 2) is told from a failure (exit 1). The script is fixed:
+ * the program, its arguments and start folder go in as environment
+ * variables, so nothing is built into a command.
+ */
+const RUN_AS = [
+  '$s = New-Object Diagnostics.ProcessStartInfo $env:ADDEDAMI_FILE',
+  '$s.Arguments = $env:ADDEDAMI_ARGS',
+  '$s.WorkingDirectory = $env:ADDEDAMI_CWD',
+  "$s.Verb = 'runas'",
+  '$s.UseShellExecute = $true',
+  'try { [void][Diagnostics.Process]::Start($s) } catch {',
+  '  $e = $_.Exception',
+  '  while ($e -and $e -isnot [ComponentModel.Win32Exception]) { $e = $e.InnerException }',
+  '  if ($e.NativeErrorCode -eq 1223) { exit 2 }',
+  '  exit 1',
+  '}',
+].join('\n');
+
+/** Starts a program as administrator, when the user chose to. */
+async function launchAsAdmin(id: unknown): Promise<LaunchResult> {
+  const entry = library.find((item) => item.id === id);
+  if (!entry) return { message: 'That program is no longer in your library.' };
+  if (entry.emulator || !entry.target) {
+    return { message: `${entry.name} can't be run as administrator.` };
+  }
+  if (!(await isFile(entry.target))) {
+    return {
+      message: `Couldn't start ${entry.name}: its program isn't at ${entry.target} anymore. It may have been moved or uninstalled.`,
+      locate: 'program',
+    };
+  }
+  const powershell = path.join(
+    windowsFolder(),
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  return new Promise((resolve) =>
+    execFile(
+      powershell,
+      ['-NoProfile', '-NonInteractive', '-Command', RUN_AS],
+      {
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ADDEDAMI_FILE: entry.target,
+          ADDEDAMI_ARGS: entry.args,
+          ADDEDAMI_CWD: entry.cwd,
+        },
+      },
+      (error) =>
+        resolve(
+          !error
+            ? null
+            : error.code === 2
+              ? {
+                  message: `${entry.name} wasn't started: the administrator prompt was canceled.`,
+                  admin: true,
+                }
+              : {
+                  message: `Couldn't start ${entry.name} as administrator.`,
+                },
+        ),
+    ),
+  );
 }
 
 const windowsFolder = () => process.env.SystemRoot ?? 'C:\\Windows';
@@ -3344,7 +3530,13 @@ function registerIpc() {
       );
     },
   );
-  ipcMain.handle('library:launch', (_event, id: unknown) => launch(id));
+  // Marks entries as favorites or hidden, or takes the mark off.
+  ipcMain.handle('library:launch', (_event, id: unknown, again: unknown) =>
+    launch(id, again),
+  );
+  ipcMain.handle('library:launch-admin', (_event, id: unknown) =>
+    launchAsAdmin(id),
+  );
   ipcMain.handle(
     'library:rename',
     async (_event, id: unknown, name: unknown) => {
