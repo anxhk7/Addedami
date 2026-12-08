@@ -529,11 +529,13 @@ button.add-orb:active {
 }
 
 /* The same toolbar on every page: the count at the left, then Sort, Select,
-   Add and the view switch at the right, so the switch never moves. */
+   Add and the view switch at the right, so the switch never moves. A window
+   too narrow for one row, small or zoomed in, takes two. */
 .toolbar {
   display: flex;
   flex: none;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   align-items: center;
   min-height: 44px;
   margin-bottom: 12px;
@@ -1110,18 +1112,22 @@ button.add-orb:active {
   color: var(--on-accent-surface);
 }
 
-/* Floats over the bottom of the grid, so it stays in reach while scrolling. */
+/* Floats over the bottom of the grid, so it stays in reach while scrolling.
+   Too narrow for one row, it takes two rather than hide Cancel. */
 .select-bar {
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 8px;
   width: fit-content;
+  max-width: 100%;
   margin: 20px auto 0;
   padding: 6px 6px 6px 20px;
   border: 1px solid var(--glass-edge);
-  border-radius: 999px;
+  border-radius: 26px;
   background:
     var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.96), var(--tint));
   box-shadow:
