@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   cleanName,
+  filtersFor,
   idsBetween,
   initial,
   isInLibrary,
+  isShown,
   MAX_NAME,
   moveEntry,
   newEntry,
@@ -224,17 +226,26 @@ test('parseLibrary keeps valid entries and sets the rest aside', () => {
     cwd: '',
     appId: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
   };
-  assert.deepEqual(parseLibrary(JSON.stringify([storeApp])), {
-    entries: [storeApp],
-    invalid: [],
-  });
-  for (const appId of ['', 'calc.exe', 'A_8wekyb3d8bbwe!App & calc', 1]) {
-    const bad = { ...entry, appId };
-    assert.deepEqual(parseLibrary(JSON.stringify([bad])), {
-      entries: [],
-      invalid: [bad],
+  for (const valid of [storeApp, { ...entry, favorite: true, hidden: true }]) {
+    assert.deepEqual(parseLibrary(JSON.stringify([valid])), {
+      entries: [valid],
+      invalid: [],
     });
   }
+  const malformed = [
+    ...['', 'calc.exe', 'A_8wekyb3d8bbwe!App & calc', 1].map((appId) => ({
+      ...entry,
+      appId,
+    })),
+    ...[false, 'yes', 1].flatMap((flag) => [
+      { ...entry, favorite: flag },
+      { ...entry, hidden: flag },
+    ]),
+  ];
+  assert.deepEqual(parseLibrary(JSON.stringify([storeApp, ...malformed])), {
+    entries: [storeApp],
+    invalid: malformed,
+  });
 });
 
 test('a typed name is tidied, capped, and never empty', () => {
@@ -375,28 +386,49 @@ test('a program started from another folder is another entry', () => {
   );
 });
 
-test('a program started from another folder is another entry', () => {
-  const library = [
-    {
-      ...newEntry('a', 'C:\\Start\\Tool alpha.lnk', {
-        target: 'C:\\Tools\\tool.exe',
-        args: 'alpha',
-        cwd: 'C:\\A',
-      }),
-      icon: '',
-    },
-  ];
-  const has = (args: string, cwd?: string) =>
-    isInLibrary(library, { target: 'c:\\tools\\TOOL.exe', args, cwd });
-  assert.ok(has('alpha', 'c:\\a\\'));
-  assert.ok(!has('alpha', 'C:\\B'));
-  assert.ok(!has('beta', 'C:\\A'));
-  // Not compared when it isn't known.
-  assert.ok(has('alpha'));
-  // An empty start folder is the program's own.
-  const plain = [{ ...newEntry('p', 'C:\\Tools\\tool.exe'), icon: '' }];
-  assert.ok(
-    isInLibrary(plain, { target: 'C:\\Tools\\tool.exe', args: '', cwd: '' }),
+test('a search finds names without case or accents, punctuation as typed', () => {
+  const item = (name: string, more: Partial<Entry> = {}): Entry => ({
+    id: name,
+    name,
+    target: '',
+    args: '',
+    cwd: '',
+    icon: '',
+    ...more,
+  });
+  const shown = (entry: Entry, search: string) => isShown(entry, 'all', search);
+  assert.ok(shown(item('Pokémon Ruby'), 'pokemon'));
+  assert.ok(shown(item('Pokémon Ruby'), 'POKÉ'));
+  assert.ok(shown(item('Half-Life 2'), 'f-l'));
+  assert.ok(!shown(item('Half-Life 2'), 'f l'));
+  assert.ok(shown(item('C++ Tools'), 'c++'));
+  assert.ok(shown(item('Anything'), '   '));
+  assert.ok(!shown(item('Sonic', { hidden: true }), ''));
+  assert.ok(isShown(item('Sonic', { hidden: true }), 'hidden', ''));
+  assert.ok(!isShown(item('Sonic'), 'hidden', ''));
+  assert.ok(isShown(item('Sonic', { favorite: true }), 'favorites', ''));
+  assert.ok(isShown(item('Sonic', { steamAppId: '1' }), 'steam', ''));
+  assert.ok(!isShown(item('Sonic', { steamAppId: '1' }), 'programs', ''));
+});
+
+test('Show offers only what a page holds', () => {
+  const item = (id: string, more: Partial<Entry> = {}): Entry => ({
+    id,
+    name: id,
+    target: '',
+    args: '',
+    cwd: '',
+    icon: '',
+    ...more,
+  });
+  assert.deepEqual(filtersFor([item('a'), item('b')]), ['all']);
+  assert.deepEqual(
+    filtersFor([
+      item('a', { steamAppId: '1', favorite: true }),
+      item('b'),
+      item('c', { emulator: 'dolphin', hidden: true }),
+    ]),
+    ['all', 'favorites', 'steam', 'programs', 'hidden'],
   );
 });
 
@@ -443,4 +475,29 @@ test('a page sorts by name, or by source and then name', () => {
     'Wii Sports',
   ]);
   assert.equal(library[0].name, 'valorant');
+});
+
+test('discovered storefronts remain distinguishable from other PC programs', () => {
+  const base = {
+    id: 'one',
+    name: 'Game',
+    target: 'C:\\Games\\g.exe',
+    args: '',
+    cwd: 'C:\\Games',
+    icon: '',
+  };
+  const gog = { ...base, gogId: '123' };
+  const store = {
+    ...base,
+    appId: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
+    target: '',
+    cwd: '',
+  };
+  assert.deepEqual(parseLibrary(JSON.stringify([gog, store])).entries, [
+    gog,
+    store,
+  ]);
+  assert.ok(isShown(gog, 'gog', 'Game'));
+  assert.ok(isShown(store, 'store', ''));
+  assert.ok(!isShown(gog, 'programs', ''));
 });

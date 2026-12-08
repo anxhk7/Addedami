@@ -16,11 +16,13 @@ import { folderOf } from './folders.ts';
 import { FoldersContext } from './folders-ui.tsx';
 import {
   FolderIcon,
+  HideIcon,
   ImageIcon,
   MoreIcon,
   MoveIcon,
   RemoveIcon,
   RenameIcon,
+  StarIcon,
 } from './icons.tsx';
 import {
   ConsoleMark,
@@ -51,6 +53,7 @@ export function EntryActions(props: {
   ref?: Ref<EntryMenu>;
   returnFocus?: () => void;
   onRename: () => void;
+  onFlag: (flag: 'favorite' | 'hidden', on: boolean) => void;
   onShowInFolder: () => void;
   onCover: (how: CoverChoice) => void;
   onRemove: () => void;
@@ -286,7 +289,25 @@ export function EntryActions(props: {
                 <ImageIcon />
                 Change cover
               </button>
-
+              <button
+                className="entry-action"
+                aria-pressed={Boolean(entry.favorite)}
+                onClick={() =>
+                  closeBar(() => props.onFlag('favorite', !entry.favorite))
+                }
+              >
+                <StarIcon />
+                {entry.favorite ? 'Remove from favorites' : 'Add to favorites'}
+              </button>
+              <button
+                className="entry-action"
+                onClick={() =>
+                  closeBar(() => props.onFlag('hidden', !entry.hidden))
+                }
+              >
+                <HideIcon />
+                {entry.hidden ? 'Show again' : 'Hide'}
+              </button>
               {others.length > 0 && (
                 <button
                   className="entry-action"

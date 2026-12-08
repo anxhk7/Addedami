@@ -10,12 +10,15 @@ import {
   type Ref,
 } from 'react';
 import {
+  filtersFor,
   idsBetween,
   initial,
+  isShown,
   moveEntry,
   sortEntries,
   SORTS,
   type Entry,
+  type Filter,
   type Sort,
 } from './library.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
@@ -61,6 +64,17 @@ const SORT_NAMES: Record<Sort, string> = {
   own: 'Your order',
   name: 'A to Z',
   source: 'By source',
+};
+const FILTER_NAMES: Record<Filter, string> = {
+  all: 'Show all',
+  favorites: 'Favorites',
+  steam: 'Steam games',
+  epic: 'Epic games',
+  gog: 'GOG games',
+  store: 'Microsoft Store apps',
+  emulated: 'Emulated games',
+  programs: 'PC programs',
+  hidden: 'Hidden',
 };
 
 /** A saved choice; anything else in the setting means the first choice. */
@@ -262,6 +276,7 @@ export function LibrarySection(props: {
   onLaunch: (entry: Entry) => void;
   onRemove: (ids: string[]) => void;
   onRename: (entry: Entry, name: string) => void;
+  onFlag: (entry: Entry, flag: 'favorite' | 'hidden', on: boolean) => void;
   onShowInFolder: (entry: Entry) => void;
   onCover: (entry: Entry, how: CoverChoice) => void;
   onMove: (id: string, to: number) => void;
@@ -289,9 +304,20 @@ export function LibrarySection(props: {
     pageId ? `addedami.sort.${pageId}` : 'addedami.librarySort',
     sorts,
   );
-  // Moves are by index in the page's own order, so a sorted page can't move.
-  const sorted = sort !== 'own';
-  const library = sortEntries(props.library, sort);
+  // A search, and the Show menu, narrow what the page shows.
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const filters = filtersFor(props.library);
+  // One the page no longer offers, such as Hidden once nothing is, is All.
+  const showing = filters.includes(filter) ? filter : 'all';
+  const narrowed = showing !== 'all' || search.trim() !== '';
+  const everything = sortEntries(props.library, sort);
+  const library = everything.filter((entry) => isShown(entry, showing, search));
+  const unhidden = everything.filter((entry) => !entry.hidden).length;
+  // Moves are by index in the page's own order, so a sorted or narrowed
+  // page can't move.
+  const sorted =
+    sort !== 'own' || narrowed || library.length !== props.library.length;
   const shown = shownKind(kind, library, Boolean(props.system));
   const [addingGame, setAddingGame] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -356,8 +382,38 @@ export function LibrarySection(props: {
     <>
       <header className="toolbar">
         <h1 className="visually-hidden">{props.title}</h1>
-        <p className="count">{countOf(library.length, shown)}</p>
-        {library.length > 1 && (
+        <p className="count">
+          {narrowed
+            ? `${library.length} of ${countOf(unhidden, shown)}`
+            : countOf(library.length, shown)}
+        </p>
+        {everything.length > 0 && (
+          <input
+            type="search"
+            className="search"
+            aria-label={`Search ${props.title}`}
+            placeholder="Search"
+            title="Search this page (Ctrl+F)"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        )}
+        {filters.length > 1 && (
+          <select
+            className="sort-select"
+            aria-label="Show"
+            title="Show"
+            value={showing}
+            onChange={(event) => setFilter(event.target.value as Filter)}
+          >
+            {filters.map((id) => (
+              <option key={id} value={id}>
+                {FILTER_NAMES[id]}
+              </option>
+            ))}
+          </select>
+        )}
+        {everything.length > 1 && (
           <select
             className="sort-select"
             aria-label="Sort"
@@ -441,7 +497,33 @@ export function LibrarySection(props: {
           }}
         />
       )}
-      {library.length === 0 && props.libraryEmpty ? (
+      {!props.active ? null : library.length === 0 &&
+        props.library.length > 0 &&
+        !narrowed ? (
+        <div className="empty">
+          <p>Every item on this page is hidden.</p>
+          <button className="button plain" onClick={() => setFilter('hidden')}>
+            Show hidden items
+          </button>
+        </div>
+      ) : library.length === 0 && narrowed ? (
+        <div className="empty">
+          <p>
+            {search.trim()
+              ? `Nothing here matches “${search.trim()}”.`
+              : 'Nothing here to show.'}
+          </p>
+          <button
+            className="button plain"
+            onClick={() => {
+              setSearch('');
+              setFilter('all');
+            }}
+          >
+            Show everything
+          </button>
+        </div>
+      ) : library.length === 0 && props.libraryEmpty ? (
         <div className="empty">
           <p>
             Your library is empty. Scan this PC for your programs, games and
@@ -477,6 +559,7 @@ export function LibrarySection(props: {
           verb={verb}
           onLaunch={props.onLaunch}
           onRename={props.onRename}
+          onFlag={props.onFlag}
           onShowInFolder={props.onShowInFolder}
           onCover={props.onCover}
           onRemove={(entry) => props.onRemove([entry.id])}
@@ -537,6 +620,7 @@ export function LibrarySection(props: {
                 }}
                 onClick={(event) => onTileClick(entry, event)}
                 onRename={(name) => props.onRename(entry, name)}
+                onFlag={(flag, on) => props.onFlag(entry, flag, on)}
                 onShowInFolder={() => props.onShowInFolder(entry)}
                 onCover={(how) => props.onCover(entry, how)}
                 onRemove={() => props.onRemove([entry.id])}
@@ -649,6 +733,7 @@ function Tile(props: {
   onNudge: (step: number) => void;
   onClick: (event: MouseEvent) => void;
   onRename: (name: string) => void;
+  onFlag: (flag: 'favorite' | 'hidden', on: boolean) => void;
   onShowInFolder: () => void;
   onCover: (how: CoverChoice) => void;
   onRemove: () => void;
@@ -736,6 +821,7 @@ function Tile(props: {
           placement="tile"
           returnFocus={() => launch.current?.focus()}
           onRename={() => setRenaming(true)}
+          onFlag={props.onFlag}
           onShowInFolder={props.onShowInFolder}
           onCover={props.onCover}
           onRemove={props.onRemove}

@@ -2651,6 +2651,26 @@ button.add-orb:active {
 }
 
 .move-select,
+.search {
+  width: 11rem;
+  min-width: 0;
+  padding: 7px 14px;
+  border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.entry-action[aria-pressed='true'] {
+  color: var(--accent-surface);
+}
+
+/* With Favorite and Hide, a narrow tile's bar takes two rows. */
+.tile-actions {
+  flex-wrap: wrap;
+}
+
 .sort-select {
   padding: 8px 12px;
   border: 1px solid oklch(from var(--accent) 0.82 min(c, 0.06) h);

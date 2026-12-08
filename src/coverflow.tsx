@@ -84,6 +84,7 @@ export function CoverFlow(props: {
   verb: (entry: Entry) => string;
   onLaunch: (entry: Entry) => void;
   onRename: (entry: Entry, name: string) => void;
+  onFlag: (entry: Entry, flag: 'favorite' | 'hidden', on: boolean) => void;
   onShowInFolder: (entry: Entry) => void;
   onCover: (entry: Entry, how: CoverChoice) => void;
   onRemove: (entry: Entry) => void;
@@ -663,6 +664,7 @@ export function CoverFlow(props: {
             placement="cover"
             returnFocus={() => stage.current?.focus()}
             onRename={() => setRenaming(true)}
+            onFlag={(flag, on) => props.onFlag(current, flag, on)}
             onShowInFolder={() => props.onShowInFolder(current)}
             onCover={(how) => props.onCover(current, how)}
             onRemove={() => props.onRemove(current)}

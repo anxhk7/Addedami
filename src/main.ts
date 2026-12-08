@@ -3714,6 +3714,28 @@ function registerIpc() {
     },
   );
   // Marks entries as favorites or hidden, or takes the mark off.
+  ipcMain.handle(
+    'library:set-flag',
+    async (_event, ids: unknown, flag: unknown, on: unknown) => {
+      if (
+        !Array.isArray(ids) ||
+        (flag !== 'favorite' && flag !== 'hidden') ||
+        typeof on !== 'boolean'
+      ) {
+        return library;
+      }
+      const marking = new Set(ids);
+      return changeLibrary((now) =>
+        now.map((item) => {
+          if (!marking.has(item.id)) return item;
+          const next = { ...item };
+          if (on) next[flag] = true;
+          else delete next[flag];
+          return next;
+        }),
+      );
+    },
+  );
   ipcMain.handle('library:launch', (_event, id: unknown, again: unknown) =>
     launch(id, again),
   );
