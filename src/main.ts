@@ -11,6 +11,7 @@ import {
   session,
   shell,
   type IpcMainInvokeEvent,
+  type MessageBoxOptions,
   type NativeImage,
   type OpenDialogOptions,
 } from 'electron';
@@ -140,9 +141,9 @@ import {
   folderCounts,
   folderOf,
   isRemoved,
+  movedGames,
   parseGameFolders,
   reaches,
-  movedGames,
   sameFolder,
   withFolder,
   withRemoved,
@@ -908,6 +909,16 @@ function openDialog(event: IpcMainInvokeEvent, options: OpenDialogOptions) {
     : dialog.showOpenDialog(options);
 }
 
+/** A question over the window that asked for it. */
+function ask(event: IpcMainInvokeEvent, options: MessageBoxOptions) {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return window
+    ? dialog.showMessageBox(window, options)
+    : dialog.showMessageBox(options);
+}
+
+/** Files one drop adds, so a whole drive dropped by mistake isn't read. */
+
 const nothingAdded = (errors: string[] = []): AddResult => ({
   library,
   added: 0,
@@ -1249,6 +1260,87 @@ const isFile = (file: string) =>
  * pages; a copy added from the new place gives way to its original. Resolves
  * to why nothing changed, or null.
  */
+async function locateFolder(
+  event: IpcMainInvokeEvent,
+  file: unknown,
+  kind: unknown,
+): Promise<string | null> {
+  if (typeof file !== 'string' || !isEmulatorKind(kind)) return null;
+  // Only a folder already remembered: the path is looked up, never used.
+  const folder = gameFolders.find((item) =>
+    sameFolder(item, { emulator: kind, path: file }),
+  );
+  if (!folder) return null;
+  const result = await openDialog(event, {
+    title: `Find the folder that was ${folder.path}`,
+    properties: ['openDirectory'],
+  });
+  if (result.canceled || !path.win32.isAbsolute(result.filePaths[0] ?? '')) {
+    return null;
+  }
+  const to = await realPath(result.filePaths[0]);
+  const moved = movedGames(library, gameFolders, folder, to);
+  const found = new Map<string, string>();
+  for (const [id, target] of moved) {
+    if (await isFile(target)) found.set(id, target);
+  }
+  if (moved.size > 0 && found.size === 0) {
+    return `None of the folder's ${moved.size} games are in ${to}.`;
+  }
+  const targets = new Set([...found.values()].map((t) => t.toLowerCase()));
+  const copies = library.filter(
+    (entry) =>
+      !found.has(entry.id) &&
+      entry.emulator &&
+      targets.has(entry.target.toLowerCase()),
+  );
+  if (moved.size > 0) {
+    const { response } = await ask(event, {
+      type: 'question',
+      message: `Use ${to} for this folder's games?`,
+      detail: [
+        `${found.size} of its ${moved.size} games are there.`,
+        found.size < moved.size && 'The rest are left as they are.',
+        copies.length > 0 &&
+          `${copies.length} were added again from there: those copies leave the library, and the games keep their names, covers and pages.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+      buttons: ['Use this folder', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0) return null;
+  }
+  const duplicates = new Set(copies.map((entry) => entry.id));
+  const latest = await changeCatalog((now) => {
+    const current = now.folders.find((item) => sameFolder(item, folder));
+    if (!current) return now;
+    const entries = now.library
+      .filter((entry) => !duplicates.has(entry.id))
+      .map((entry) => {
+        const target = found.get(entry.id);
+        return target && folderOf(entry, now.folders) === current
+          ? { ...entry, target, cwd: path.dirname(target) }
+          : entry;
+      });
+    return {
+      library: entries,
+      folders: withFolder(
+        now.folders.filter((item) => item !== current),
+        { ...current, path: to },
+        () => true,
+      ).folders,
+    };
+  });
+  await discardCovers(
+    copies.filter(
+      (entry) => !latest.library.some((item) => item.id === entry.id),
+    ),
+  );
+  return null;
+}
 
 /** Programs and games Addedami started that are still open, by entry ID. */
 const running = new Map<string, Set<number>>();
@@ -3415,27 +3507,13 @@ function registerIpc() {
       return { ...(await rescanFolders()), folders: await folderList() };
     },
   );
-  // Lets a folder's removed games come back, and adds them.
   ipcMain.handle(
-    'folders:restore',
-    async (_event, file: unknown, kind: unknown) => {
-      const folder =
-        typeof file === 'string' && isEmulatorKind(kind)
-          ? gameFolders.find((item) =>
-              sameFolder(item, { emulator: kind, path: file }),
-            )
-          : undefined;
-      if (folder?.removed) {
-        await changeFolders((now) =>
-          now.map((item) => {
-            if (item !== folder) return item;
-            const { removed: _back, ...rest } = item;
-            return rest;
-          }),
-        );
-      }
-      return { ...(await rescanFolders()), folders: await folderList() };
-    },
+    'folders:locate',
+    async (event, file: unknown, kind: unknown) => ({
+      problem: await locateFolder(event, file, kind),
+      library,
+      folders: await folderList(),
+    }),
   );
   ipcMain.handle('emulators:clear', async (_event, kind: unknown) => {
     if (isEmulatorKind(kind)) {
@@ -3455,7 +3533,7 @@ function registerIpc() {
   // if the picker was canceled.
   ipcMain.handle('library:locate', async (event, id: unknown) => {
     const entry = library.find((item) => item.id === id);
-    if (!entry || entry.steamAppId || entry.epicApp) return null;
+    if (!entry || entry.steamAppId || entry.epicApp || entry.appId) return null;
     const kind = entry.emulator;
     const result = await openDialog(event, {
       title: kind
@@ -3467,14 +3545,18 @@ function registerIpc() {
         kind ? gameFilter(kind) : { name: 'Programs', extensions: ['exe'] },
       ],
     });
-    const file = result.filePaths[0];
+    const picked = result.filePaths[0];
     if (
       result.canceled ||
-      !path.win32.isAbsolute(file) ||
-      (kind ? !plays(kind, file) : path.extname(file).toLowerCase() !== '.exe')
+      !path.win32.isAbsolute(picked) ||
+      (kind
+        ? !plays(kind, picked)
+        : path.extname(picked).toLowerCase() !== '.exe')
     ) {
       return null;
     }
+    // Resolved as Add resolves it, so a copy added another way is seen.
+    const file = await realPath(picked);
     // A start folder that was the program's own folder moves with it, and
     // one that's gone is replaced, or launching would fail again.
     const movesCwd =
@@ -3484,20 +3566,51 @@ function registerIpc() {
         (stat) => stat.isDirectory(),
         () => false,
       ));
+    const copy = library.find(
+      (item) =>
+        item.id !== entry.id &&
+        isInLibrary([item], {
+          target: file,
+          args: entry.args,
+          cwd: movesCwd ? path.dirname(file) : entry.cwd,
+        }),
+    );
+    if (copy) {
+      const { response } = await ask(event, {
+        type: 'question',
+        message: `${copy.name} already starts that file. Merge them?`,
+        detail: `${entry.name} keeps its name, cover and page, and ${copy.name} leaves the library.`,
+        buttons: ['Merge', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response !== 0) return null;
+    }
     // The file found may be another dump of the game, even another console's.
     const system = kind && (await consoleOf(file, kind));
-    return changeLibrary((now) =>
-      now.map((item) => {
-        if (item.id !== entry.id) return item;
-        const { system: _old, ...rest } = item;
-        return {
-          ...rest,
-          ...(system && { system }),
-          target: file,
-          cwd: movesCwd ? path.dirname(file) : item.cwd,
-        };
-      }),
+    const moved = { ...entry, target: file };
+    // A program wears its own icon; a game, its emulator's, which hasn't moved.
+    const icon = kind ? null : await app.getFileIcon(file, { size: 'large' });
+    const iconColor = kind ? entry.iconColor : await iconColorOf(moved);
+    await changeLibrary((now) =>
+      now
+        .filter((item) => item.id !== copy?.id)
+        .map((item) => {
+          if (item.id !== entry.id) return item;
+          const { system: _system, iconColor: _color, ...rest } = item;
+          return {
+            ...rest,
+            ...(system && { system }),
+            ...(iconColor && { iconColor }),
+            ...(icon && { icon: icon.isEmpty() ? '' : icon.toDataURL() }),
+            target: file,
+            cwd: movesCwd ? path.dirname(file) : item.cwd,
+          };
+        }),
     );
+    if (copy) await discardCover(copy);
+    return library;
   });
   ipcMain.handle('library:remove', async (_event, ids: unknown) => {
     if (Array.isArray(ids)) await removeEntries(ids);

@@ -7,6 +7,7 @@ import {
   folderCountText,
   folderOf,
   isRemoved,
+  movedGames,
   parseGameFolders,
   reaches,
   removalCount,
@@ -98,6 +99,24 @@ test('a game belongs to the innermost folder of its emulator', () => {
   assert.equal(
     folderOf(game('D:\\Games\\a.iso', { emulator: 'pcsx2' }), folders),
     undefined,
+  );
+});
+
+test('a moved folder takes its games along, at the same place inside', () => {
+  const outer = dolphin('D:\\Games');
+  const inner = dolphin('D:\\Games\\Wii');
+  const library = [
+    game('D:\\Games\\a.iso'),
+    game('D:\\games\\GC\\b.iso'),
+    game('D:\\Games\\Wii\\c.wbfs'),
+    game('E:\\Other\\d.iso'),
+  ];
+  assert.deepEqual(
+    movedGames(library, [outer, inner], outer, 'F:\\Roms'),
+    new Map([
+      ['D:\\Games\\a.iso', 'F:\\Roms\\a.iso'],
+      ['D:\\games\\GC\\b.iso', 'F:\\Roms\\GC\\b.iso'],
+    ]),
   );
 });
 

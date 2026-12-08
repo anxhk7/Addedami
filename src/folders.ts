@@ -291,6 +291,25 @@ export function folderOf(
     .sort((a, b) => b.path.length - a.path.length)[0];
 }
 
+/**
+ * Where each of a folder's games would be if the folder were at `to`, by
+ * entry ID: at the same place inside it.
+ */
+export function movedGames(
+  library: Entry[],
+  folders: RememberedFolder[],
+  folder: RememberedFolder,
+  to: string,
+): Map<string, string> {
+  const moved = new Map<string, string>();
+  for (const entry of library) {
+    if (folderOf(entry, folders) !== folder) continue;
+    const inside = path.win32.relative(folder.path, entry.target);
+    moved.set(entry.id, path.win32.join(to, inside));
+  }
+  return moved;
+}
+
 /** Each folder with how many of the library's games are its, by console. */
 export function folderCounts(library: Entry[], folders: RememberedFolder[]) {
   const counted = folders.map((folder) => ({
@@ -308,18 +327,4 @@ export function folderCounts(library: Entry[], folders: RememberedFolder[]) {
     }
   }
   return counted;
-}
-export function movedGames(
-  library: Entry[],
-  folders: RememberedFolder[],
-  folder: RememberedFolder,
-  to: string,
-): Map<string, string> {
-  const moved = new Map<string, string>();
-  for (const entry of library) {
-    if (folderOf(entry, folders) !== folder) continue;
-    const inside = path.win32.relative(folder.path, entry.target);
-    moved.set(entry.id, path.win32.join(to, inside));
-  }
-  return moved;
 }
