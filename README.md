@@ -47,8 +47,8 @@ click away.
    run it. Addedami runs on Windows 10 and 11.
 2. Windows SmartScreen may warn you, because the installer isn't signed yet.
    Choose **More info**, then **Run anyway**.
-3. Add something: use **Add** in a page's toolbar, or drag programs, shortcuts
-   or game files onto the window.
+3. Add something: use **Add** or **Scan this PC** in a page's toolbar, or
+   drag programs, shortcuts or game files onto the window.
 
 ![The Apps page in the Leaf accent: a grid of tiles for Firefox, Visual Studio Code, Steam, OBS Studio and other programs](docs/readme/apps.webp)
 
@@ -191,9 +191,10 @@ games show their emulator's icon.
   For Dolphin, DuckStation, PCSX2 and Cemu it also brings the games folders
   you've already given them; any emulator's row can take another folder. The
   top 12 programs, every Steam and Epic game and every emulator come ticked;
-  with pages on, each program can go to Apps or Games. Settings → **Find
-  programs and emulators** opens it again, offering only what isn't in your
-  library. It all happens on your PC: nothing is sent anywhere.
+  with pages on, each program can go to Apps or Games. **Scan this PC**,
+  beside Add in each page's toolbar and in Settings, opens it again, offering
+  only what isn't in your library, and says on that page what was added. It
+  all happens on your PC: nothing is sent anywhere.
 - **Add** sits in each page's toolbar. On Games, choose an emulated game or a
   PC game (its `.exe` or shortcut, Steam and Epic shortcuts included). On
   Apps, pick programs and shortcuts, starting on your Desktop. A console

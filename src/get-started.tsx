@@ -233,12 +233,13 @@ export function GetStarted(props: {
   return (
     <div className="get-started">
       <header className="toolbar">
-        <h1>Get started</h1>
+        {/* Opened again later, it's a scan, not the app's first steps. */}
+        <h1>{props.first ? 'Get started' : 'Scan this PC'}</h1>
         <button
           className="button plain found-skip"
           onClick={() => onDone(null)}
         >
-          Skip
+          {props.first ? 'Skip' : 'Cancel'}
         </button>
         <button
           className="button glossy-text"
