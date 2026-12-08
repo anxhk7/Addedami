@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FoundFolder } from './discover.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
+import type { Entry } from './library.ts';
 import { CloseIcon } from './icons.tsx';
 import { LOGOS } from './logos.ts';
 import { FolderList, FoldersContext, NO_FOLDERS } from './folders-ui.tsx';
@@ -144,6 +145,8 @@ export function AddEmulatedGame(props: {
   emulators: EmulatorInfo[];
   /** Opened on a console page: start with an emulator for that console. */
   system?: SystemId;
+  /** The page's entries, so games added as files aren't called missing. */
+  library?: Entry[];
   /** Just set up: offers the folders it already lists in its own settings. */
   justSetUp?: EmulatorKind;
   /** Asks for an emulator's .exe; the app carries on from there. */
@@ -179,6 +182,9 @@ export function AddEmulatedGame(props: {
   const page = props.emulators
     .flatMap((e) => e.systems)
     .find((s) => s.id === props.system);
+  const played = (props.library ?? []).filter(
+    (entry) => entry.emulator && entry.emulator === emulator?.kind,
+  ).length;
   // A console page sets up only its own console's emulators.
   const choices = page
     ? props.emulators
@@ -352,7 +358,11 @@ export function AddEmulatedGame(props: {
           ) : (
             mine &&
             own?.length === 0 && (
-              <p className="hint add-game-step">{NO_FOLDERS}</p>
+              <p className="hint add-game-step">
+                {played > 0
+                  ? `Your ${played} ${page?.name ?? emulator.name} ${played === 1 ? 'game was' : 'games were'} added as files. Choose a games folder and Addedami also adds new games from it each time it starts.`
+                  : NO_FOLDERS}
+              </p>
             )
           )}
           <div className="add-game-actions" aria-busy={busy !== null}>

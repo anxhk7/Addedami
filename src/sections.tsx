@@ -418,6 +418,7 @@ export function LibrarySection(props: {
         <AddEmulatedGame
           emulators={props.emulators}
           system={props.system}
+          library={props.library}
           onSetUp={props.onSetUpEmulator}
           onAdd={props.onAddEmulated}
           onClose={() => {
