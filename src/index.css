@@ -1599,17 +1599,6 @@ button.add-orb:active {
   flex: none;
 }
 
-.view-toggle.words {
-  width: fit-content;
-  margin-top: 12px;
-}
-
-.view-toggle.words button {
-  width: auto;
-  padding: 0 14px;
-  font-weight: 600;
-}
-
 /* Picked up to move: lifted above its neighbors. */
 .strip-icon.carried {
   position: relative;
@@ -1882,6 +1871,91 @@ button.add-orb:active {
   flex-wrap: wrap;
   gap: 6px 12px;
   align-items: center;
+}
+
+/* Settings lists emulators as short rows that open, under one another. */
+.emulators.compact {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.compact .emulator {
+  gap: 0;
+  padding: 6px 8px 6px 6px;
+  border-radius: var(--radius);
+}
+
+.emulator-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.emulator-row .button {
+  padding: 6px 14px;
+}
+
+.emulator-toggle {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 10px 8px 30px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  position: relative;
+}
+
+/* A chevron that turns down when the row is open. */
+.emulator-toggle::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 4px);
+  left: 12px;
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid var(--ink-muted);
+  border-right: 2px solid var(--ink-muted);
+  rotate: 45deg;
+  transition: rotate 150ms var(--ease);
+}
+
+.emulator-toggle[aria-expanded='true']::before {
+  top: calc(50% - 6px);
+  rotate: 135deg;
+}
+
+.emulator-toggle:hover {
+  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
+}
+
+.emulator-details {
+  display: grid;
+  gap: 4px;
+  padding: 0 4px 6px 30px;
+}
+
+.compact .add-emulator {
+  flex-direction: row;
+  min-height: 0;
+  padding: 10px;
+  border-radius: var(--radius);
+}
+
+.compact .add-emulator-orb {
+  width: 30px;
+  height: 30px;
+}
+
+.compact .add-emulator-orb svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* Logos differ wildly in shape; one height, and a cap on the widest. */

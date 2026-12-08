@@ -22,12 +22,7 @@ import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
 import { FolderList, FoldersContext, NO_FOLDERS } from './folders-ui.tsx';
 import { DEFAULT_ACCENT } from './color.ts';
 import { CoverFlow } from './coverflow.tsx';
-import {
-  AddEmulatedGame,
-  ConsoleGrid,
-  SystemLogos,
-  systemNames,
-} from './emulators-ui.tsx';
+import { AddEmulatedGame, ConsoleGrid, SystemLogos } from './emulators-ui.tsx';
 import {
   AlertIcon,
   CheckIcon,
@@ -740,7 +735,8 @@ export function SettingsSection(props: {
       </header>
       <NoticeView notice={props.notice} onDismiss={props.onDismissNotice} />
       <div className="settings-columns">
-        {/* Two columns when there's room: looks, then emulators. */}
+        {/* Two columns when there's room: what stays one size, then the pages
+            and the emulators, whose list grows with nothing below it. */}
         <div className="settings-column">
           <fieldset className="setting">
             <legend>Accent color</legend>
@@ -771,11 +767,6 @@ export function SettingsSection(props: {
               </label>
             </div>
           </fieldset>
-          <PagesSettings
-            pages={props.pages}
-            emulators={props.emulators}
-            onChange={props.onPages}
-          />
           <fieldset className="setting">
             <legend>Find programs</legend>
             <p className="hint">
@@ -787,12 +778,18 @@ export function SettingsSection(props: {
               className="button plain setting-action"
               onClick={props.onGetStarted}
             >
-              Find programs and emulators
+              Scan this PC
             </button>
           </fieldset>
           <StartupSetting />
+          <UpdatesSetting />
         </div>
         <div className="settings-column">
+          <PagesSettings
+            pages={props.pages}
+            emulators={props.emulators}
+            onChange={props.onPages}
+          />
           <EmulatorsSetting
             added={added}
             emulators={props.emulators}
@@ -801,18 +798,15 @@ export function SettingsSection(props: {
             onAddGamesFolder={props.onAddGamesFolder}
             onClear={props.onClearEmulator}
           />
-          <UpdatesSetting />
         </div>
       </div>
     </>
   );
 }
 
-const GROUPINGS = ['emulator', 'console'] as const;
-
 /**
- * The set-up emulators with their games folders, listed by emulator or by
- * console: a Dolphin folder is under both GameCube and Wii.
+ * The set-up emulators, one short row each; a row opens to its .exe and
+ * games folders. A console page's Add lists that console's folders too.
  */
 function EmulatorsSetting(props: {
   added: EmulatorInfo[];
@@ -823,21 +817,15 @@ function EmulatorsSetting(props: {
   onClear: (kind: EmulatorKind) => void;
 }) {
   const folders = useContext(FoldersContext);
-  const [choice, setChoice] = useChoice('addedami.folderView', GROUPINGS);
-  const [scanning, setScanning] = useState<EmulatorKind | null>(null);
+  const [open, setOpen] = useState<EmulatorKind | null>(null);
+  const [scanning, setScanning] = useState(false);
   const list = folders.list ?? [];
-  const grouping = list.length > 0 ? choice : 'emulator';
-  const consoles = [
-    ...new Map(
-      props.added.flatMap((e) => e.systems).map((s) => [s.id, s]),
-    ).values(),
-  ];
 
-  async function rescan(kind: EmulatorKind) {
+  async function rescan() {
     if (scanning) return;
-    setScanning(kind);
+    setScanning(true);
     await folders.rescan();
-    setScanning(null);
+    setScanning(false);
   }
 
   return (
@@ -848,65 +836,44 @@ function EmulatorsSetting(props: {
         onto the window. Addedami looks through its folders each time it starts.
       </p>
       {list.length > 0 && (
-        <div
-          className="view-toggle words folder-view"
-          role="group"
-          aria-label="List folders"
-        >
-          {GROUPINGS.map((id) => (
-            <button
-              key={id}
-              aria-pressed={grouping === id}
-              data-folder-fallback={grouping === id ? '' : undefined}
-              onClick={() => setChoice(id)}
-            >
-              By {id}
-            </button>
-          ))}
-        </div>
+        <button className="button plain setting-action" onClick={rescan}>
+          {scanning ? 'Rescanning…' : 'Rescan all folders'}
+        </button>
       )}
-      <ul className="emulators">
-        {grouping === 'console'
-          ? consoles.map((system) => {
-              const mine = list.filter((folder) =>
-                props.added.some(
-                  (e) =>
-                    e.kind === folder.emulator &&
-                    e.systems.some((s) => s.id === system.id),
-                ),
-              );
-              return (
-                <li key={system.id} className="emulator">
-                  <div className="emulator-title">
-                    <strong>{system.name}</strong>
-                    <SystemLogos systems={[system]} />
-                  </div>
-                  {mine.length > 0 ? (
-                    <FolderList
-                      folders={mine}
-                      system={system.id}
-                      emulatorName={(kind) =>
-                        props.added.find((e) => e.kind === kind)!.name
-                      }
-                      onRemove={folders.remove}
-                    />
-                  ) : (
-                    <p className="hint">No games folders yet.</p>
-                  )}
-                </li>
-              );
-            })
-          : props.added.map((emulator) => {
-              const mine = list.filter(
-                (folder) => folder.emulator === emulator.kind,
-              );
-              return (
-                <li key={emulator.kind} className="emulator">
-                  <div className="emulator-title">
-                    <strong>{emulator.name}</strong>
-                    <SystemLogos systems={emulator.systems} />
-                  </div>
-                  <p className="hint">Plays {systemNames(emulator.systems)}</p>
+      <ul className="emulators compact">
+        {props.added.map((emulator) => {
+          const mine = list.filter(
+            (folder) => folder.emulator === emulator.kind,
+          );
+          const shown = open === emulator.kind;
+          return (
+            <li key={emulator.kind} className="emulator">
+              <div className="emulator-row">
+                <button
+                  className="emulator-toggle"
+                  aria-expanded={shown}
+                  aria-controls={`emulator-${emulator.kind}`}
+                  onClick={() => setOpen(shown ? null : emulator.kind)}
+                >
+                  <strong>{emulator.name}</strong>
+                  <SystemLogos systems={emulator.systems} />
+                  <span className="hint">
+                    {mine.length === 1 ? '1 folder' : `${mine.length} folders`}
+                  </span>
+                </button>
+                <button
+                  className="button plain"
+                  data-folder-fallback
+                  onClick={() => props.onAddGamesFolder(emulator.kind)}
+                >
+                  Add folder
+                </button>
+              </div>
+              {shown && (
+                <div
+                  id={`emulator-${emulator.kind}`}
+                  className="emulator-details"
+                >
                   <p
                     className="emulator-path"
                     title={emulator.path ?? undefined}
@@ -919,21 +886,6 @@ function EmulatorsSetting(props: {
                     folders.list && <p className="hint">{NO_FOLDERS}</p>
                   )}
                   <div className="emulator-actions">
-                    <button
-                      className="button glossy-text"
-                      data-folder-fallback
-                      onClick={() => props.onAddGamesFolder(emulator.kind)}
-                    >
-                      Add games folder
-                    </button>
-                    {mine.length > 0 && (
-                      <button
-                        className="button plain"
-                        onClick={() => rescan(emulator.kind)}
-                      >
-                        {scanning === emulator.kind ? 'Rescanning…' : 'Rescan'}
-                      </button>
-                    )}
                     <button
                       className="button plain"
                       onClick={() => props.onChoose(emulator.kind)}
@@ -948,12 +900,12 @@ function EmulatorsSetting(props: {
                       Remove
                     </button>
                   </div>
-                </li>
-              );
-            })}
-        {grouping === 'emulator' && (
-          <AddEmulator emulators={props.emulators} onPick={props.onSetUp} />
-        )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+        <AddEmulator emulators={props.emulators} onPick={props.onSetUp} />
       </ul>
     </fieldset>
   );

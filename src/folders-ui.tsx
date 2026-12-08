@@ -1,5 +1,5 @@
 import { createContext, useState } from 'react';
-import type { EmulatorKind, SystemId } from './emulators.ts';
+import type { SystemId } from './emulators.ts';
 import { folderCountText, removalCount, type FolderInfo } from './folders.ts';
 
 /** What the folder lists need from the app. */
@@ -27,10 +27,8 @@ const STATUS = { missing: 'Not found', unreadable: "Can't be read" };
 
 export function FolderList(props: {
   folders: FolderInfo[];
-  /** Counts are this console's: a console page, or Settings by console. */
+  /** Counts are this console's, on a console page. */
   system?: SystemId;
-  /** Names each folder's emulator, where the list can mix them. */
-  emulatorName?: (kind: EmulatorKind) => string;
   onRemove: (folder: FolderInfo, takeGames: boolean) => Promise<void>;
 }) {
   return (
@@ -40,7 +38,6 @@ export function FolderList(props: {
           key={`${folder.emulator}/${folder.path}`}
           folder={folder}
           system={props.system}
-          emulator={props.emulatorName?.(folder.emulator)}
           onRemove={props.onRemove}
         />
       ))}
@@ -51,7 +48,6 @@ export function FolderList(props: {
 function FolderRow(props: {
   folder: FolderInfo;
   system?: SystemId;
-  emulator?: string;
   onRemove: (folder: FolderInfo, takeGames: boolean) => Promise<void>;
 }) {
   const { folder } = props;
@@ -134,7 +130,6 @@ function FolderRow(props: {
             </span>
             <span className="hint">
               {[
-                props.emulator,
                 folder.status === 'ok' ? null : STATUS[folder.status],
                 folderCountText(folder, props.system),
               ]
