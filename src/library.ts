@@ -47,6 +47,10 @@ export type Entry = {
   coverSystem?: SystemId;
   /** A program's case color: the main color of its icon, as #rrggbb. */
   iconColor?: string;
+  /** Marked as a favorite; the page's Show menu can list only these. */
+  favorite?: true;
+  /** Hidden from its page; Show > Hidden lists these. */
+  hidden?: true;
 };
 
 /** Page IDs: short, and safe inside an element ID. */
@@ -215,7 +219,9 @@ function isEntry(value: unknown): value is Entry {
       (typeof value.cover === 'string' && /^\d{1,20}$/.test(value.cover))) &&
     (!('coverSystem' in value) || isSystemId(value.coverSystem)) &&
     // It goes into the page's CSS.
-    (!('iconColor' in value) || isHexColor(value.iconColor))
+    (!('iconColor' in value) || isHexColor(value.iconColor)) &&
+    (!('favorite' in value) || value.favorite === true) &&
+    (!('hidden' in value) || value.hidden === true)
   );
 }
 
@@ -333,9 +339,76 @@ const source = (entry: Entry) =>
     ? '0'
     : entry.epicApp
       ? '1'
-      : entry.emulator
-        ? `3${entry.system ? SYSTEMS[entry.system].name : ''}`
-        : '2';
+      : entry.gogId
+        ? '1g'
+        : entry.appId
+          ? '2s'
+          : entry.emulator
+            ? `3${entry.system ? SYSTEMS[entry.system].name : ''}`
+            : '2';
+
+/** What a page's Show menu narrows it to. */
+export const FILTERS = [
+  'all',
+  'favorites',
+  'steam',
+  'epic',
+  'gog',
+  'store',
+  'emulated',
+  'programs',
+  'hidden',
+] as const;
+export type Filter = (typeof FILTERS)[number];
+
+const sourceOf = (entry: Entry): Filter =>
+  entry.steamAppId
+    ? 'steam'
+    : entry.epicApp
+      ? 'epic'
+      : entry.gogId
+        ? 'gog'
+        : entry.appId
+          ? 'store'
+          : entry.emulator
+            ? 'emulated'
+            : 'programs';
+
+/** Text as a search compares it: without case or accents. */
+const folded = (text: string) =>
+  text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+
+/**
+ * Whether a page shows an entry: hidden ones only under Hidden, and with a
+ * search, only one whose name holds it. Punctuation counts as typed.
+ */
+export function isShown(entry: Entry, filter: Filter, search: string) {
+  const fits =
+    filter === 'hidden'
+      ? entry.hidden
+      : !entry.hidden &&
+        (filter === 'all' ||
+          (filter === 'favorites'
+            ? entry.favorite
+            : sourceOf(entry) === filter));
+  return Boolean(fits) && folded(entry.name).includes(folded(search.trim()));
+}
+
+/** The Show choices worth offering for a page's entries, All first. */
+export function filtersFor(library: Entry[]): Filter[] {
+  const sources = new Set(
+    library.filter((entry) => !entry.hidden).map(sourceOf),
+  );
+  return FILTERS.filter((filter) =>
+    filter === 'all'
+      ? true
+      : filter === 'favorites'
+        ? library.some((entry) => entry.favorite && !entry.hidden)
+        : filter === 'hidden'
+          ? library.some((entry) => entry.hidden)
+          : sources.size > 1 && sources.has(filter),
+  );
+}
 
 /** The entries in the given order, A to Z within each source. */
 export function sortEntries(library: Entry[], sort: Sort): Entry[] {

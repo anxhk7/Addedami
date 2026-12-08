@@ -279,6 +279,10 @@ games show their emulator's icon.
   it by hand again.
 - Click Select, or Ctrl+click and Shift+click tiles, then move or remove them
   all at once. Ctrl+A selects all; Esc stops selecting.
+- Search a page by name (Ctrl+F), or pick from Show to see only favorites,
+  one store, emulated games or programs. Star a game from its ⋯ menu to make
+  it a favorite. Hide keeps it in the library but off the page; pick Hidden
+  from Show to find it again.
 
 ### Cover flow
 

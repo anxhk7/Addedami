@@ -690,6 +690,10 @@ function App() {
     return change(() => api.rename(entry.id, name));
   }
 
+  async function flag(entry: Entry, flag: 'favorite' | 'hidden', on: boolean) {
+    await change(() => api.setFlag([entry.id], flag, on));
+  }
+
   async function cover(entry: Entry, how: CoverChoice) {
     const at = activeId;
     const result = await (
@@ -808,6 +812,7 @@ function App() {
           move(entryId, libraryIndex(library, shown, entryId, to))
         }
         onRename={rename}
+        onFlag={flag}
         onShowInFolder={showInFolder}
         onCover={cover}
         onAdd={(source) => add(() => api.addPrograms(source), id)}
@@ -1249,6 +1254,19 @@ window.addEventListener('keydown', (event) => {
   if (!next) return;
   event.preventDefault();
   next.focus({ focusVisible: true });
+});
+
+// Ctrl+F searches the open page, as in File Explorer.
+window.addEventListener('keydown', (event) => {
+  if (!event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (event.key.toLowerCase() !== 'f') return;
+  const search = document.querySelector<HTMLInputElement>(
+    '.panel.open .search',
+  );
+  if (!search) return;
+  event.preventDefault();
+  search.focus();
+  search.select();
 });
 
 /** Sends a key to `at`; true if a handler took it. */

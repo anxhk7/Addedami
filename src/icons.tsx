@@ -117,6 +117,22 @@ export const RemoveIcon = () => (
   </Icon>
 );
 
+/** A five-pointed star: a favorite. */
+export const StarIcon = () => (
+  <Icon>
+    <path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.4l-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z" />
+  </Icon>
+);
+
+/** An eye struck through: hidden. */
+export const HideIcon = () => (
+  <Icon>
+    <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" />
+    <circle cx="12" cy="12" r="2.5" />
+    <path d="M4 4l16 16" />
+  </Icon>
+);
+
 /** A picture: a frame with a sun over hills. */
 export const ImageIcon = () => (
   <Icon>
