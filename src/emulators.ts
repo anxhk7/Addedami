@@ -307,7 +307,8 @@ const INNER_FOLDERS = new Set(['usrdir', 'ps3_game', 'code']);
 /**
  * A game's display name from its file name, without the region, language and
  * version tags dumps carry: "Paper Mario (USA) (En,Fr)" is "Paper Mario".
- * PS3 (EBOOT.BIN) and Wii U (.rpx) games are named by their folder.
+ * The disc tag stays, so a game's discs can be told apart. PS3 (EBOOT.BIN)
+ * and Wii U (.rpx) games are named by their folder.
  */
 export function gameName(file: string): string {
   let name = path.win32.parse(file).name;
@@ -318,7 +319,9 @@ export function gameName(file: string): string {
     }
     name = path.win32.basename(dir) || name;
   }
-  return name.replace(/\s*(\([^)]*\)|\[[^\]]*\])/g, '').trim() || name;
+  const tags = /\s*(\([^)]*\)|\[[^\]]*\])/g;
+  const kept = (tag: string) => (/^\s*\(dis[ck] \d/i.test(tag) ? tag : '');
+  return name.replace(tags, kept).trim() || name;
 }
 
 /** Parses emulators.json, keeping only known emulators at absolute .exe paths. */
