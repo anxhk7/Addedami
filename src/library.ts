@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { isHexColor } from './color.ts';
 import { EPIC_APP } from './epic.ts';
+import { isAppId } from './winapps.ts';
 import {
   gameName,
   isEmulatorKind,
@@ -24,6 +25,13 @@ export type Entry = {
   steamAppId?: string;
   /** Set for Epic games, which the Epic Games Launcher starts; as Steam's. */
   epicApp?: string;
+  /**
+   * Set for Microsoft Store apps, which Windows starts by this ID; as
+   * Steam's, they have no target.
+   */
+  appId?: string;
+  /** A GOG installation still launches its own executable and arguments. */
+  gogId?: string;
   /** Set for emulator games; the emulator's .exe comes from Settings. */
   emulator?: EmulatorKind;
   /** An emulator game's console, when it could be told; console pages use it. */
@@ -189,6 +197,10 @@ function isEntry(value: unknown): value is Entry {
     // And a launcher link from this.
     (!('epicApp' in value) ||
       (typeof value.epicApp === 'string' && EPIC_APP.test(value.epicApp))) &&
+    // And a command line from this.
+    (!('appId' in value) || isAppId(value.appId)) &&
+    (!('gogId' in value) ||
+      (typeof value.gogId === 'string' && /^\d{1,20}$/.test(value.gogId))) &&
     (!('emulator' in value) || isEmulatorKind(value.emulator)) &&
     (!('system' in value) || isSystemId(value.system)) &&
     (!('page' in value) ||
@@ -210,14 +222,14 @@ export const startFolder = (cwd: string, target: string) =>
 
 /**
  * Whether the library already launches the same thing: the same Steam or
- * Epic game, or the same file (Windows paths ignore case) with the same
+ * Epic game, Store app, or the same file (Windows paths ignore case) with the same
  * arguments and, for a program, the same start folder, since a program can
  * act differently started from elsewhere. A `cwd` left out isn't compared,
  * as for a game file, which its emulator starts.
  */
 export function isInLibrary(
   library: Entry[],
-  entry: Pick<Entry, 'target' | 'args' | 'steamAppId' | 'epicApp'> & {
+  entry: Pick<Entry, 'target' | 'args' | 'steamAppId' | 'epicApp' | 'appId'> & {
     cwd?: string;
   },
 ): boolean {
@@ -228,14 +240,17 @@ export function isInLibrary(
       ? item.steamAppId === entry.steamAppId
       : entry.epicApp
         ? !!item.epicApp && epicGame(item.epicApp) === epicGame(entry.epicApp)
-        : !item.steamAppId &&
-          !item.epicApp &&
-          item.target.toLowerCase() === entry.target.toLowerCase() &&
-          item.args === entry.args &&
-          (entry.cwd === undefined ||
-            !!item.emulator ||
-            startFolder(item.cwd, item.target) ===
-              startFolder(entry.cwd, entry.target)),
+        : entry.appId
+          ? item.appId === entry.appId
+          : !item.steamAppId &&
+            !item.epicApp &&
+            !item.appId &&
+            item.target.toLowerCase() === entry.target.toLowerCase() &&
+            item.args === entry.args &&
+            (entry.cwd === undefined ||
+              !!item.emulator ||
+              startFolder(item.cwd, item.target) ===
+                startFolder(entry.cwd, entry.target)),
   );
 }
 

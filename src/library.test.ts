@@ -217,6 +217,23 @@ test('parseLibrary keeps valid entries and sets the rest aside', () => {
       [],
     );
   }
+  const storeApp = {
+    ...entry,
+    target: '',
+    cwd: '',
+    appId: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
+  };
+  assert.deepEqual(parseLibrary(JSON.stringify([storeApp])), {
+    entries: [storeApp],
+    invalid: [],
+  });
+  for (const appId of ['', 'calc.exe', 'A_8wekyb3d8bbwe!App & calc', 1]) {
+    const bad = { ...entry, appId };
+    assert.deepEqual(parseLibrary(JSON.stringify([bad])), {
+      entries: [],
+      invalid: [bad],
+    });
+  }
 });
 
 test('a typed name is tidied, capped, and never empty', () => {
@@ -303,6 +320,50 @@ test('the same file, arguments or Steam game is already in the library', () => {
   assert.ok(!has('', '', '221'));
   // A Steam game's empty target never matches a program's.
   assert.ok(!has(''));
+  const calculator = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App';
+  const withApp: Entry[] = [
+    ...library,
+    {
+      id: 'a',
+      name: 'Calculator',
+      target: '',
+      args: '',
+      cwd: '',
+      icon: '',
+      appId: calculator,
+    },
+  ];
+  const hasApp = (appId: string) =>
+    isInLibrary(withApp, { target: '', args: '', appId });
+  assert.ok(hasApp(calculator));
+  assert.ok(!hasApp('Microsoft.WindowsAlarms_8wekyb3d8bbwe!App'));
+  // Nor does a Store app's.
+  assert.ok(!isInLibrary(withApp, { target: '', args: '' }));
+});
+
+test('a program started from another folder is another entry', () => {
+  const library = [
+    {
+      ...newEntry('a', 'C:\\Start\\Tool alpha.lnk', {
+        target: 'C:\\Tools\\tool.exe',
+        args: 'alpha',
+        cwd: 'C:\\A',
+      }),
+      icon: '',
+    },
+  ];
+  const has = (args: string, cwd?: string) =>
+    isInLibrary(library, { target: 'c:\\tools\\TOOL.exe', args, cwd });
+  assert.ok(has('alpha', 'c:\\a\\'));
+  assert.ok(!has('alpha', 'C:\\B'));
+  assert.ok(!has('beta', 'C:\\A'));
+  // Not compared when it isn't known.
+  assert.ok(has('alpha'));
+  // An empty start folder is the program's own.
+  const plain = [{ ...newEntry('p', 'C:\\Tools\\tool.exe'), icon: '' }];
+  assert.ok(
+    isInLibrary(plain, { target: 'C:\\Tools\\tool.exe', args: '', cwd: '' }),
+  );
 });
 
 test('a program started from another folder is another entry', () => {

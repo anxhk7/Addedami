@@ -189,11 +189,13 @@ games show their emulator's icon.
 
 - **Get started** opens on the first start. It offers the programs you use
   most, ranked from Windows' own count of how long each was in use, then the
-  rest of your Start menu and desktop shortcuts, your installed Steam and Epic
-  games, and the emulators on your PC, even ones you only unzipped and ran.
+  rest of your Start menu and desktop shortcuts and Microsoft Store apps,
+  your installed Steam, Epic and GOG games, and the emulators on your PC,
+  even ones you only unzipped and ran.
   For Dolphin, DuckStation, PCSX2 and Cemu it also brings the games folders
   you've already given them; any emulator's row can take another folder. The
-  top 12 programs, every Steam and Epic game and every emulator come ticked;
+  top 12 programs, every Steam, Epic and GOG game and every emulator come
+  ticked;
   with pages on, each program can go to Apps or Games. **Scan this PC**,
   beside Add in each page's toolbar and in Settings, opens it again, offering
   only what isn't in your library, and says on that page what was added. It
@@ -234,11 +236,9 @@ games show their emulator's icon.
   again**, but they won't start or be looked through until it's set up.
 - Drag programs, shortcuts or games onto the window to add them.
 - A shortcut's arguments and start folder carry over. A program added from
-  its `.exe` takes the name Task Manager shows for it. Shortcuts that start
-  one program with different arguments or start folders are kept apart, by
-  Scan this PC too.
-- Scan this PC leaves out Steam and Epic games whose folder is gone, such as
-  one on a drive that isn't plugged in.
+  its `.exe` takes the name Task Manager shows for it. A Microsoft Store
+  app's shortcut adds the app, and a GOG game starts from its `.exe` as GOG
+  Galaxy starts it.
 - Anything already in the library isn't added twice, and the result says how
   many were added and how many were already there.
 
@@ -246,7 +246,8 @@ games show their emulator's icon.
 
 - Click a tile. In cover flow, press Enter, click Play or click the center
   case. A double-click or a held Enter starts it once.
-- Steam and Epic games start through their launcher.
+- Steam and Epic games start through their launcher, and Microsoft Store
+  apps through Windows.
 - Emulator games start straight into the game, and Dolphin closes when the
   game stops.
 - If a program, game file or emulator has moved, the error offers to locate

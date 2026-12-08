@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { EmulatorKind } from './emulators.ts';
+import { isAppId } from './winapps.ts';
 
 /**
  * The hex values in the text of a `reg export` file, by name. `reg export`
@@ -65,7 +66,7 @@ export type Use = {
 /** Something Get started offers, as the page sees it: no path. */
 export type FoundProgram = {
   id: string;
-  kind: 'program' | 'steam' | 'epic';
+  kind: 'program' | 'steam' | 'epic' | 'gog';
   name: string;
   /** A data: URL, or '' for none. */
   icon: string;
@@ -96,8 +97,9 @@ const FILETIME_EPOCH = 11_644_473_600_000;
  * taskbar, from the UserAssist key's values. Windows doesn't document it:
  * names are ROT13, most start with a known folder's GUID (`folders` maps
  * the ones worth reading to paths), and each 72-byte value counts runs at
- * 4, focus time at 12 and holds the last run at 60. Anything else, such as
- * a Store app's ID, is left out, as is what was never run or focused.
+ * 4, focus time at 12 and holds the last run at 60. A Store app is named by
+ * its app ID, which becomes the path. Anything else is left out, as is what
+ * was never run or focused.
  */
 export function userAssistUses(
   values: Map<string, Uint8Array>,
@@ -112,14 +114,17 @@ export function userAssistUses(
     const full = known
       ? folder && path.win32.join(folder, known[2])
       : /^[a-z]:\\/i.test(decoded) && decoded;
-    if (!full || !/\.(exe|lnk)$/i.test(full)) continue;
+    const file = isAppId(decoded)
+      ? decoded
+      : full && /\.(exe|lnk)$/i.test(full) && path.win32.normalize(full);
+    if (!file) continue;
     const view = new DataView(data.buffer, data.byteOffset);
     const runs = view.getUint32(4, true);
     const focusMs = view.getUint32(12, true);
     const filetime = view.getBigUint64(60, true);
     if (runs === 0 && focusMs === 0) continue;
     uses.push({
-      path: path.win32.normalize(full),
+      path: file,
       runs,
       focusMs,
       lastRun: filetime ? Number(filetime / 10_000n) - FILETIME_EPOCH : 0,

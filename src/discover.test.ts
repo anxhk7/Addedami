@@ -111,9 +111,8 @@ test('userAssistUses leaves out what it cannot place or was never used', () => {
   const uses = userAssistUses(
     regExportValues(
       exported(
-        // A folder it wasn't given, a Store app, a document, never used.
+        // A folder it wasn't given, a document, never used.
         value('{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\notepad.exe', 4, 9),
-        value('Microsoft.WindowsCalculator_8wekyb3d8bbwe!App', 4, 9),
         value('C:\\Notes\\list.txt', 4, 9),
         value('C:\\Tools\\idle.exe', 0, 0),
       ),
@@ -121,6 +120,23 @@ test('userAssistUses leaves out what it cannot place or was never used', () => {
     folders,
   );
   assert.deepEqual(uses, []);
+});
+
+test('userAssistUses names a Store app by its app ID', () => {
+  const uses = userAssistUses(
+    regExportValues(
+      exported(value('Microsoft.WindowsCalculator_8wekyb3d8bbwe!App', 4, 9)),
+    ),
+    folders,
+  );
+  assert.deepEqual(uses, [
+    {
+      path: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
+      runs: 4,
+      focusMs: 9,
+      lastRun: 0,
+    },
+  ]);
 });
 
 test('byUse ranks by focus time, then runs, then the latest run', () => {
