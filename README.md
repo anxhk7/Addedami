@@ -197,7 +197,9 @@ games show their emulator's icon.
   with pages on, each program can go to Apps or Games. **Scan this PC**,
   beside Add in each page's toolbar and in Settings, opens it again, offering
   only what isn't in your library, and says on that page what was added. It
-  all happens on your PC: nothing is sent anywhere.
+  all happens on your PC: nothing is sent anywhere. **Skip** (or Cancel) is
+  there while it looks, and **Stop** while it adds: what's already added
+  stays, and nothing more is.
 - **Add** sits in each page's toolbar. On Games, choose an emulated game or a
   PC game (its `.exe` or shortcut, Steam and Epic shortcuts included). On
   Apps, pick programs and shortcuts, starting on your Desktop. A console

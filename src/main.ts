@@ -706,6 +706,8 @@ async function addFromPaths(
   paths: string[],
   prefer?: EmulatorKind,
   page?: SystemId,
+  stopped = () => false,
+  destination?: string,
 ): Promise<AddResult> {
   const errors: string[] = [];
   let skipped = 0;
@@ -715,9 +717,10 @@ async function addFromPaths(
       skipped++;
       return;
     }
-    batch.push(entry);
+    batch.push(destination ? { ...entry, page: destination } : entry);
   };
   for (const given of paths) {
+    if (stopped()) break;
     // An 8.3 name or a link becomes the file's own path, so a file added
     // both ways is seen as a duplicate.
     const source = await realPath(given);
@@ -962,10 +965,12 @@ async function gamesOfEmulator(files: string[], kind: EmulatorKind) {
 async function addFolders(
   folders: RememberedFolder[],
   page?: SystemId,
+  halted = () => false,
 ): Promise<AddResult> {
   const results: AddResult[] = [];
   const notes: string[] = [];
   for (const picked of folders) {
+    if (halted()) break;
     const folder = { ...picked, path: await realPath(picked.path) };
     const { emulator, recursive } = folder;
     let stopped = false;
@@ -997,7 +1002,7 @@ async function addFolders(
     } else {
       await changeFolders((now) => withFolder(now, folder).folders);
     }
-    results.push(await addFromPaths(games, emulator, page));
+    results.push(await addFromPaths(games, emulator, page, halted));
   }
   const total = combined(results);
   return { ...total, errors: [...total.errors, ...notes] };
@@ -1588,12 +1593,20 @@ async function pickFoundFolder(
 }
 
 /**
+ * Set while Get started's add is told to stop: it keeps what it added and
+ * adds nothing after the item it's on.
+ */
+let stopFound = false;
+
+/**
  * Adds what scans found, by ID. Programs marked as games go on the page
  * games go to; the rest land where any program does. Steam and Epic games
  * are added as if from their shortcut, launching through their launcher.
  * Emulators are set up first, then their folders' games added.
  */
 async function addFound(choices: unknown): Promise<AddResult> {
+  stopFound = false;
+  const stopped = () => stopFound;
   if (
     !Array.isArray(choices) ||
     !choices.every(
@@ -1603,9 +1616,10 @@ async function addFound(choices: unknown): Promise<AddResult> {
   ) {
     return nothingAdded();
   }
+  const gamesPage = parsePages(settings?.['addedami.pages'] ?? null).games;
   const apps: string[] = [];
   const games: string[] = [];
-  const storeGames: (SteamGame | EpicGame)[] = [];
+  const storeGames: ((SteamGame | EpicGame) & { page?: string })[] = [];
   const setUps: EmulatorChoice[] = [];
   const folders: RememberedFolder[] = [];
   const seen = new Set<string>();
@@ -1628,44 +1642,53 @@ async function addFound(choices: unknown): Promise<AddResult> {
       ...Object.fromEntries(fresh.map(({ emulator, exe }) => [emulator, exe])),
     };
   });
-  const first = await addFromPaths(apps);
-  const before = new Set(library.map((entry) => entry.id));
-  const second = await addFromPaths(games);
-  const gameIds = new Set(
-    library.map((entry) => entry.id).filter((id) => !before.has(id)),
+  const first = await addFromPaths(apps, undefined, undefined, stopped);
+  const second = await addFromPaths(
+    games,
+    undefined,
+    undefined,
+    stopped,
+    gamesPage,
   );
   let added = 0;
+  let already = 0;
+  const failed: string[] = [];
+  const candidates: Entry[] = [];
+  for (const game of storeGames) {
+    if (stopped()) break;
+    candidates.push({
+      id: randomUUID(),
+      target: '',
+      args: '',
+      cwd: '',
+      ...game,
+    });
+  }
   await changeLibrary((now) => {
-    const page = parsePages(settings?.['addedami.pages'] ?? null).games;
-    const placed =
-      gameIds.size > 0
-        ? now.map((entry) =>
-            gameIds.has(entry.id) ? { ...entry, page } : entry,
-          )
-        : now;
-    const fresh = storeGames
-      .filter((game) => !isInLibrary(now, { target: '', args: '', ...game }))
-      .map((game) => ({
-        id: randomUUID(),
-        target: '',
-        args: '',
-        cwd: '',
-        ...game,
-      }));
+    const fresh: Entry[] = [];
+    for (const item of candidates) {
+      if (isInLibrary(now, item) || isInLibrary(fresh, item)) already++;
+      else fresh.push(item);
+    }
     added = fresh.length;
-    return fresh.length > 0 ? [...placed, ...fresh] : placed;
+    return added ? [...now, ...fresh] : now;
   });
   // After the games page is set, so emulator games reach their console's page.
   // One whose emulator was unticked is left: nothing would play its games.
   const total = combined([
     first,
     second,
-    await addFolders(folders.filter(({ emulator }) => emulatorPaths[emulator])),
+    await addFolders(
+      folders.filter(({ emulator }) => emulatorPaths[emulator]),
+      undefined,
+      stopped,
+    ),
   ]);
   return {
     ...total,
     added: added + total.added,
-    skipped: storeGames.length - added + total.skipped,
+    skipped: already + total.skipped,
+    errors: [...failed, ...total.errors],
   };
 }
 
@@ -2718,6 +2741,12 @@ function registerIpc() {
   );
   ipcMain.handle('discover:add', (_event, choices: unknown) =>
     saved(addFound(choices)),
+  );
+  ipcMain.handle(
+    'discover:stop',
+    noArgs(() => {
+      stopFound = true;
+    }),
   );
   // Steam and Epic games come as the .url shortcuts they put on the desktop.
   ipcMain.handle('library:add-programs', (event, source: unknown) => {
