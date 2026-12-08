@@ -1,4 +1,5 @@
 import {
+  Fragment,
   StrictMode,
   useEffect,
   useLayoutEffect,
@@ -7,8 +8,11 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
+  cleanName,
+  MAX_NAME,
   moveEntry,
   type AddResult,
   type Entry,
@@ -20,7 +24,7 @@ import {
   type SystemId,
 } from './emulators.ts';
 import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
-import { LibraryIcon, PlusIcon, SettingsIcon } from './icons.tsx';
+import { LibraryIcon, MoreIcon, PlusIcon, SettingsIcon } from './icons.tsx';
 import {
   LibrarySection,
   SettingsSection,
@@ -41,7 +45,13 @@ import {
   withConsolePages,
   type Page,
 } from './pages.ts';
-import { logoOnly, PageIconView, PageMoveContext } from './pages-ui.tsx';
+import {
+  logoOnly,
+  PAGE_MENU,
+  PageIconView,
+  PageMenu,
+  PageMoveContext,
+} from './pages-ui.tsx';
 import { AddEmulatedGame } from './emulators-ui.tsx';
 import { FoldersContext, type Folders } from './folders-ui.tsx';
 import type { FolderInfo } from './folders.ts';
@@ -110,6 +120,10 @@ function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [launching, setLaunching] = useState<Launching | null>(null);
   const [dragging, setDragging] = useState(false);
+  // The page whose tab menu is open, if not the open page's; the page whose
+  // tab is being renamed.
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [accent, setAccent] = useAccent();
   const [pages, setPages] = usePages();
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
@@ -144,6 +158,25 @@ function App() {
   const destinations = [...tabs.map((tab) => tab.id), 'settings'];
   // A removed page, or pages turned on or off: the first tab opens.
   const activeId = destinations.includes(active) ? active : destinations[0];
+  const openPage = tabs.find((tab) => tab.id === activeId)?.page;
+  const menuPage = pages.list.find((p) => p.id === (menuFor ?? openPage?.id));
+
+  /** Opens a page's menu under its tab, from a right-click or controller X. */
+  function openMenu(id: string) {
+    const menu = document.getElementById(PAGE_MENU);
+    if (menu?.matches(':popover-open')) menu.hidePopover();
+    flushSync(() => setMenuFor(id));
+    menu?.showPopover();
+  }
+
+  function focusTab(id: string) {
+    requestAnimationFrame(() =>
+      (
+        document.getElementById(`page-${id}-tab`) ??
+        document.querySelector<HTMLElement>('.tabs [aria-current="page"]')
+      )?.focus(),
+    );
+  }
 
   // The next start opens the last library page; Settings is never where a
   // launcher should open.
@@ -671,43 +704,113 @@ function App() {
                 event.currentTarget.scrollLeft += event.deltaY;
               }}
             >
-              {tabs.map((tab, at) => (
-                <button
-                  key={tab.id}
-                  id={`${tab.id}-tab`}
-                  className={tab.logoOnly ? 'tab logo-only' : 'tab'}
-                  aria-current={tab.id === activeId ? 'page' : undefined}
-                  aria-controls={`${tab.id}-panel`}
-                  title={tab.title}
-                  onClick={() => setActive(tab.id)}
-                  onKeyDown={(event) => onNavKey(event, tab.id)}
-                  onPointerDown={(event) => {
-                    const bar = event.currentTarget.parentElement!;
-                    const buttons = [...bar.querySelectorAll('button')];
-                    if (!tab.page || buttons.length < 2) return;
-                    dragToReorder(
-                      event.nativeEvent,
-                      buttons[at],
-                      buttons,
-                      bar,
-                      (to) =>
+              {tabs.map((tab, at) => {
+                const { page } = tab;
+                if (page && page.id === renaming) {
+                  return (
+                    <input
+                      key={tab.id}
+                      id={`${tab.id}-tab`}
+                      className="tab tab-rename"
+                      aria-label={`Rename ${tab.title}`}
+                      defaultValue={page.name}
+                      maxLength={MAX_NAME}
+                      autoFocus
+                      onFocus={(event) => event.currentTarget.select()}
+                      onBlur={(event) => {
+                        setRenaming(null);
+                        const name = cleanName(event.currentTarget.value);
+                        if (!name || name === page.name) return;
                         setPages((now) => ({
                           ...now,
-                          list: moveEntry(now.list, tab.page!.id, to),
-                        })),
-                      true,
-                    );
-                  }}
-                >
-                  {tab.icon}
-                  <span
-                    className={tab.logoOnly ? 'visually-hidden' : undefined}
-                  >
-                    {tab.title}
-                  </span>
-                </button>
-              ))}
+                          list: now.list.map((p) =>
+                            p.id === page.id ? { ...p, name } : p,
+                          ),
+                        }));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          event.currentTarget.value = page.name;
+                        }
+                        if (event.key !== 'Escape' && event.key !== 'Enter') {
+                          return;
+                        }
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                        focusTab(page.id);
+                      }}
+                    />
+                  );
+                }
+                return (
+                  <Fragment key={tab.id}>
+                    <button
+                      id={`${tab.id}-tab`}
+                      className={tab.logoOnly ? 'tab logo-only' : 'tab'}
+                      aria-current={tab.id === activeId ? 'page' : undefined}
+                      aria-controls={`${tab.id}-panel`}
+                      title={tab.title}
+                      data-menu={page && page === menuPage ? '' : undefined}
+                      onClick={() => setActive(tab.id)}
+                      onKeyDown={(event) => onNavKey(event, tab.id)}
+                      // Also Shift+F10, the menu key and controller X. A
+                      // finger's hold picks the tab up instead; touch has ⋯.
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        const { pointerType } =
+                          event.nativeEvent as PointerEvent;
+                        if (page && pointerType !== 'touch') openMenu(page.id);
+                      }}
+                      onPointerDown={(event) => {
+                        const bar = event.currentTarget.parentElement!;
+                        const items = [
+                          ...bar.querySelectorAll<HTMLElement>('.tab'),
+                        ];
+                        if (!page || items.length < 2) return;
+                        dragToReorder(
+                          event.nativeEvent,
+                          items[at],
+                          items,
+                          bar,
+                          (to) =>
+                            setPages((now) => ({
+                              ...now,
+                              list: moveEntry(now.list, page.id, to),
+                            })),
+                          true,
+                        );
+                      }}
+                    >
+                      {tab.icon}
+                      <span
+                        className={tab.logoOnly ? 'visually-hidden' : undefined}
+                      >
+                        {tab.title}
+                      </span>
+                    </button>
+                    {page && tab.id === activeId && (
+                      <button
+                        className="tab-more"
+                        popoverTarget={PAGE_MENU}
+                        aria-label={`Page actions for ${tab.title}`}
+                        title="Page actions"
+                        onClick={() => setMenuFor(null)}
+                      >
+                        <MoreIcon />
+                      </button>
+                    )}
+                  </Fragment>
+                );
+              })}
             </nav>
+            <PageMenu
+              page={menuPage}
+              pages={pages}
+              library={library}
+              onChange={setPages}
+              onRename={setRenaming}
+              onDone={focusTab}
+            />
             <button
               id="settings-tab"
               className="gear"
@@ -1071,6 +1174,14 @@ function pageAction(action: Action) {
   if (action === 'more') {
     // X again closes the ⋯ bar it opened.
     if (menus.length > 0) return;
+    // On a tab, X opens the page's menu, as a right-click does.
+    const tab = document.activeElement?.closest('.tabs .tab');
+    if (tab) {
+      tab.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      );
+      return;
+    }
     const more =
       document.activeElement?.closest('.tile')?.querySelector('.tile-more') ??
       panel?.querySelector('.cover-more');

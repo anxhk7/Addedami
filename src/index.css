@@ -1453,18 +1453,12 @@ button.add-orb:active {
   object-fit: contain;
 }
 
-/* A tab or a page row picked up to move, and the line where it would land. */
-.tab.lifted,
-.page-row.lifted {
+/* A tab picked up to move, and the line where it would land. */
+.tab.lifted {
   position: relative;
   z-index: 2;
   cursor: grabbing;
   box-shadow: 0 14px 22px -10px var(--shadow);
-}
-
-/* Glass shows the row underneath through the one being carried. */
-.page-row.lifted {
-  background: var(--gloss), var(--tint);
 }
 
 .tab {
@@ -1511,24 +1505,6 @@ button.add-orb:active {
 
 [data-drop='bottom']::after {
   bottom: -7px;
-}
-
-.page-grip {
-  display: grid;
-  flex: none;
-  place-items: center;
-  align-self: stretch;
-  width: 24px;
-  margin-right: -4px;
-  color: var(--ink-muted);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.page-grip svg {
-  width: 20px;
-  height: 20px;
 }
 
 /* A games folder: its path and count, with Remove; the question replaces
@@ -2289,31 +2265,85 @@ button.add-orb:active {
   outline-offset: 2px;
 }
 
-.page-list {
+/* Beside the open tab: its page's menu, also on right-click. */
+.tab-more {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
-  gap: 10px;
-  margin: 14px 0 0;
+  flex: none;
+  place-items: center;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -4px;
   padding: 0;
-  list-style: none;
+  border: 1px solid var(--glass-edge);
+  border-radius: 50%;
+  background: var(--gloss), rgb(255 255 255 / 0.45);
+  color: var(--ink);
 }
 
-.page-row {
+.tab-more:hover {
+  background-color: rgb(255 255 255 / 0.75);
+}
+
+.tab-more svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* A tab being renamed: its name as a field, as wide as what's typed. */
+.tab-rename {
+  field-sizing: content;
+  min-width: 8ch;
+  background: #fff;
+  font-family: inherit;
+  user-select: text;
+}
+
+/* A page's menu drops from its tab. */
+.tab[data-menu] {
+  anchor-name: --page-menu;
+}
+
+.page-menu {
+  position-anchor: --page-menu;
+  position-area: bottom span-right;
+  width: 15rem;
+}
+
+.add-menu-item.danger {
+  color: var(--danger);
+}
+
+.add-menu-item:disabled {
+  background: none;
+  opacity: 0.45;
+}
+
+.page-menu-note {
+  margin: 8px 10px;
+  line-height: 1.4;
+}
+
+.page-menu-note strong {
+  display: block;
+  font-weight: 600;
+}
+
+.page-menu-buttons {
   display: flex;
   gap: 8px;
-  align-items: center;
-  padding: 8px 8px 8px 10px;
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--radius);
-  background: var(--gloss), rgb(255 255 255 / 0.62);
-  anchor-scope: --page-icon;
+  justify-content: flex-end;
+  padding: 4px 6px 6px;
 }
 
-.page-row .button {
-  padding: 6px 14px;
+.page-menu-icons {
+  display: grid;
+  grid-template-columns: repeat(4, 38px);
+  gap: 4px;
+  justify-content: center;
+  padding: 4px;
 }
 
-.page-icon,
 .icon-choice {
   display: grid;
   place-items: center;
@@ -2327,13 +2357,6 @@ button.add-orb:active {
   color: var(--ink);
 }
 
-.page-icon {
-  anchor-name: --page-icon;
-  border-color: oklch(from var(--accent) 0.85 min(c, 0.04) h);
-  background: #fff;
-}
-
-.page-icon svg,
 .icon-choice svg,
 .page-choice svg {
   flex: none;
@@ -2341,39 +2364,10 @@ button.add-orb:active {
   height: 22px;
 }
 
-.page-icon:hover,
 .icon-choice:hover,
 .icon-choice:focus-visible {
   background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
   outline-offset: -2px;
-}
-
-/* Quiet arrows beside Remove: the order matters less than the name. */
-.page-move {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 38px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-inner);
-  background: none;
-  color: var(--ink-muted);
-}
-
-.page-move svg {
-  width: 20px;
-  height: 20px;
-}
-
-.page-move:hover:enabled {
-  background: oklch(from var(--accent) 0.94 min(c, 0.04) h);
-  color: var(--ink);
-}
-
-.page-move:disabled {
-  opacity: 0.35;
 }
 
 .icon-choice[aria-pressed='true'] {
@@ -2389,47 +2383,16 @@ button.add-orb:active {
   outline-offset: 1px;
 }
 
-.icon-choices {
-  position-anchor: --page-icon;
-  position-area: bottom span-right;
-  position-try-fallbacks: flip-block;
-  margin: 6px 0;
-  padding: 6px;
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--radius);
-  background:
-    var(--gloss), linear-gradient(180deg, rgb(255 255 255 / 0.97), var(--tint));
-  box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 24px -12px var(--shadow);
-}
-
-/* Set only when open: a display value would override the popover's hiding. */
-.icon-choices:popover-open {
-  display: grid;
-  grid-template-columns: repeat(4, 38px);
-  gap: 4px;
-}
-
+/* A new page's name, typed where Add page was. */
 .page-name {
-  flex: 1;
-  min-width: 0;
+  width: 16rem;
   padding: 7px 10px;
-  border: 1px solid transparent;
+  border: 1px solid oklch(from var(--accent) 0.72 min(c, 0.08) h);
   border-radius: var(--radius-inner);
-  background: transparent;
+  background: #fff;
   color: var(--ink);
   font: inherit;
   font-weight: 600;
-}
-
-.page-name:hover {
-  border-color: oklch(from var(--accent) 0.85 min(c, 0.04) h);
-}
-
-.page-name:focus {
-  border-color: oklch(from var(--accent) 0.72 min(c, 0.08) h);
-  background: #fff;
   outline: none;
 }
 
@@ -2478,11 +2441,6 @@ button.add-orb:active {
 .console-mark img {
   max-width: 64px;
   max-height: 22px;
-}
-
-.page-console {
-  display: inline-flex;
-  flex: none;
 }
 
 .add-page svg {

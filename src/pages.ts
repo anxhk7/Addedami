@@ -268,6 +268,24 @@ export function removePage(pages: Pages, id: string): Pages {
 }
 
 /**
+ * Where removing a page sends what's on it: "Its 10 games will appear in
+ * Games." Null when the page is empty.
+ */
+export function removalNote(
+  library: Entry[],
+  pages: Pages,
+  id: string,
+): string | null {
+  const on = library.filter((entry) => pageOf(entry, pages) === id);
+  if (on.length === 0) return null;
+  const after = removePage(pages, id);
+  const names = [...new Set(on.map((entry) => pageOf(entry, after)))].map(
+    (to) => after.list.find((page) => page.id === to)?.name ?? to,
+  );
+  return `Its ${countOf(on.length, pageKind(pages, id))} will appear in ${names.join(' and ')}.`;
+}
+
+/**
  * Moving an entry to `to` among those `shown` on a page, as an index in the
  * whole library for moveEntry: just before the entry it now precedes on the
  * page, or just after the one it follows.

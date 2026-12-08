@@ -118,25 +118,6 @@ export const ImageIcon = () => (
   </Icon>
 );
 
-/** Six dots: something to take hold of. */
-export const GripIcon = () => (
-  <Icon strokeWidth={3}>
-    <path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01" />
-  </Icon>
-);
-
-export const LeftIcon = () => (
-  <Icon>
-    <path d="M14.5 6 8.5 12l6 6" />
-  </Icon>
-);
-
-export const RightIcon = () => (
-  <Icon>
-    <path d="M9.5 6l6 6-6 6" />
-  </Icon>
-);
-
 export const CheckIcon = () => (
   <Icon>
     <path d="M5.5 12.5 10 17l8.5-9" />
