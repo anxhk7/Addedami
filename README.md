@@ -305,8 +305,9 @@ games show their emulator's icon.
 
 Everything stays in `%APPDATA%\Addedami`: your library in `library.json`,
 your emulators in `emulators.json`, your games folders in
-`gamefolders.json`, and the rest (accent, pages, views and the
-open page) in `settings.json`.
+`gamefolders.json`, the rest (accent, pages, views and the open page) in
+`settings.json`, and where the window was, size and all, in `window.json`.
+The window opens there again, or at its usual place if that screen is gone.
 
 Only one Addedami runs at a time: opening it again brings the open window
 forward. A change shows once it's saved; one that can't be saved says so
