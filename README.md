@@ -215,10 +215,10 @@ games show their emulator's icon.
 - Games folders are remembered. Addedami looks through them each time it
   starts and adds the games that are new, so a game you remove from the
   library comes back while its file is still in one.
-- Settings lists each emulator's folders with how many games each holds, by
-  emulator or by console, and Add shows them too. **Rescan** looks again
-  now. **Remove** stops using a folder and asks whether to keep its games;
-  nothing is deleted from your PC.
+- In Settings, open an emulator's row to see its folders with how many games
+  each holds; a console page's Add shows that console's. **Rescan all
+  folders** looks again now. **Remove** stops using a folder and asks
+  whether to keep its games; nothing is deleted from your PC.
 - Drag programs, shortcuts or games onto the window to add them.
 - A shortcut's arguments and start folder carry over. A program added from
   its `.exe` takes the name Task Manager shows for it.
