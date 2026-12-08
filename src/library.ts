@@ -63,11 +63,17 @@ export type AddResult = {
 /**
  * Why a launch failed. `locate` says which file went missing, so the page can
  * offer to find it: the game file, the emulator, or the program itself.
+ * `admin` offers to run the program as administrator, and `running` to
+ * start another copy of one still open.
  */
 export type LaunchProblem = {
   message: string;
   locate?: 'game' | 'emulator' | 'program';
+  admin?: true;
+  running?: true;
 };
+
+export type LaunchResult = LaunchProblem | { requested: true } | null;
 
 /** The fields of Electron's ShortcutDetails that Addedami uses. */
 export type Shortcut = { target: string; args?: string; cwd?: string };

@@ -130,7 +130,9 @@ export function CoverFlow(props: {
   const state =
     props.launching?.id === current.id
       ? props.launching.started
-        ? 'started'
+        ? props.launching.handoff
+          ? 'requested'
+          : 'started'
         : 'starting'
       : null;
   const stage = useRef<HTMLDivElement>(null);
@@ -620,12 +622,18 @@ export function CoverFlow(props: {
             aria-disabled={state !== null}
             onClick={() => props.onLaunch(current)}
           >
-            {state === 'started' ? <CheckIcon /> : <PlayIcon />}
+            {state === 'started' || state === 'requested' ? (
+              <CheckIcon />
+            ) : (
+              <PlayIcon />
+            )}
             {state === 'starting'
               ? 'Starting…'
               : state === 'started'
                 ? 'Started'
-                : props.verb(current)}
+                : state === 'requested'
+                  ? 'Requested'
+                  : props.verb(current)}
           </button>
           <EntryActions
             key={`actions-${current.id}`}

@@ -4,7 +4,12 @@ import {
   webUtils,
   type IpcRendererEvent,
 } from 'electron';
-import type { AddResult, Entry, LaunchProblem } from './library.ts';
+import type {
+  AddResult,
+  Entry,
+  LaunchProblem,
+  LaunchResult,
+} from './library.ts';
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import type { FolderInfo } from './folders.ts';
 import type { Settings } from './settings.ts';
@@ -118,9 +123,14 @@ const api = {
   /** Puts entries on a library page by hand. */
   setPage: (ids: string[], page: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:set-page', ids, page),
-  /** Resolves to what went wrong, or null once the program has started. */
-  launch: (id: string): Promise<LaunchProblem | null> =>
-    ipcRenderer.invoke('library:launch', id),
+  /**
+   * Resolves to what went wrong, or null once the program has started.
+   * `again` starts one that's still open.
+   */
+  launch: (id: string, again = false): Promise<LaunchResult> =>
+    ipcRenderer.invoke('library:launch', id, again),
+  launchAsAdmin: (id: string): Promise<LaunchResult> =>
+    ipcRenderer.invoke('library:launch-admin', id),
   /** Asks main to pick the moved program or game file. Null if canceled. */
   locate: (id: string): Promise<Entry[] | null> =>
     ipcRenderer.invoke('library:locate', id),

@@ -509,13 +509,21 @@ function App() {
     [],
   );
 
-  async function launch(entry: Entry) {
+  /** Starts an entry; `how` is a choice from a failed launch's notice. */
+  async function launch(entry: Entry, how?: 'again' | 'admin') {
     if (starting.current.has(entry.id)) return;
     starting.current.add(entry.id);
     const from = latest.current.activeId;
     setNotice(null);
     setLaunching({ id: entry.id, started: false });
-    const problem = await api.launch(entry.id);
+    const result = await (
+      how === 'admin'
+        ? api.launchAsAdmin(entry.id)
+        : api.launch(entry.id, how === 'again')
+    ).catch(() => ({
+      message: 'Windows could not confirm the launch. Try again.',
+    }));
+    const problem = result && 'message' in result ? result : null;
     if (problem) {
       starting.current.delete(entry.id);
       setLaunching(null);
@@ -527,7 +535,16 @@ function App() {
       });
       return;
     }
-    setLaunching({ id: entry.id, started: true });
+    // Steam, Epic and other launchers take the request with no word on
+    // whether the game started; those entries have no file of their own.
+    setLaunching({
+      id: entry.id,
+      started: true,
+      handoff:
+        !entry.target ||
+        how === 'admin' ||
+        Boolean(result && 'requested' in result),
+    });
     setTimeout(() => {
       starting.current.delete(entry.id);
       setLaunching((now) => (now?.id === entry.id ? null : now));
@@ -544,6 +561,15 @@ function App() {
     again: () => void = () => launch(entry),
   ) {
     const retry = { label: 'Try again', run: again };
+    // Trying again would only be refused again.
+    if (problem.admin) {
+      return [
+        { label: 'Run as administrator', run: () => launch(entry, 'admin') },
+      ];
+    }
+    if (problem.running) {
+      return [{ label: 'Start another', run: () => launch(entry, 'again') }];
+    }
     const kind = entry.emulator;
     if (problem.locate === 'emulator' && kind) {
       const name = emulators.find((e) => e.kind === kind)?.name;
@@ -996,9 +1022,11 @@ function App() {
         </div>
         <p className="visually-hidden" role="status">
           {started &&
-            (launching.started
-              ? `${started.name} started`
-              : `Starting ${started.name}`)}
+            (!launching.started
+              ? `Starting ${started.name}`
+              : launching.handoff
+                ? `Launch requested for ${started.name}`
+                : `${started.name} started`)}
         </p>
         {addStep && (
           <AddEmulatedGame

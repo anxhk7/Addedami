@@ -75,8 +75,11 @@ export type Notice = {
   actions?: { label: string; run: () => void }[];
 };
 
-/** The entry being started, and whether it has started yet. */
-export type Launching = { id: string; started: boolean };
+/**
+ * The entry being started, and whether it has started yet. `handoff` means
+ * a launcher only took the request.
+ */
+export type Launching = { id: string; started: boolean; handoff?: boolean };
 
 function NoticeView(props: { notice: Notice | null; onDismiss: () => void }) {
   const { notice } = props;
