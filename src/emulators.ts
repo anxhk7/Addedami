@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { decodeText } from './text.ts';
 import { cueFiles, gdiFiles } from './sheets.ts';
 
 type System = {
@@ -443,7 +444,7 @@ async function sheetTracks(files: string[]): Promise<Set<string>> {
     if (!stat || stat.size > 64 * 1024) continue;
     const bytes = await fs.readFile(sheet).catch(() => Buffer.alloc(0));
     const list = /\.cue$/i.test(sheet) ? cueFiles : gdiFiles;
-    for (const name of list(bytes.toString('utf8'))) {
+    for (const name of list(decodeText(bytes))) {
       if (/^eboot\.bin$/i.test(name)) continue;
       tracks.add(path.join(path.dirname(sheet), name).toLowerCase());
     }
