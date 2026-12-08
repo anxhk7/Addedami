@@ -168,7 +168,8 @@ games show their emulator's icon.
   The menu key, Shift+F10 and a controller's X open it too.
 - Drag a tab to reorder the pages (on a touch screen, hold it first).
 - In Settings, add pages, choose where games and programs go, or turn pages
-  off for one library.
+  off for one library. The choice is for everything not moved by hand,
+  including what's already there, and Settings says how many that is.
 - **Add console page** makes a page for one console, such as GameCube or Wii.
   It holds that console's emulator games, including ones added later;
   Addedami reads each disc to tell GameCube from Wii. Its tab shows the
