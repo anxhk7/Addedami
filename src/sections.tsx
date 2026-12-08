@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   idsBetween,
+  initial,
   moveEntry,
   sortEntries,
   SORTS,
@@ -679,7 +680,7 @@ function Tile(props: {
             <EntryIcon entry={entry} />
           ) : (
             <span className="tile-initial" aria-hidden="true">
-              {entry.name.charAt(0)}
+              {initial(entry.name)}
             </span>
           )}
         </span>

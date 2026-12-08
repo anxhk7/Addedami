@@ -7,7 +7,7 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
-import { moveEntry, type Entry } from './library.ts';
+import { initial, moveEntry, type Entry } from './library.ts';
 import { EntryActions, RenameField, type CoverChoice } from './actions.tsx';
 import {
   caseScale,
@@ -565,7 +565,7 @@ export function CoverFlow(props: {
                 {entry.icon ? (
                   <EntryIcon entry={entry} />
                 ) : (
-                  <span className="tile-initial">{entry.name.charAt(0)}</span>
+                  <span className="tile-initial">{initial(entry.name)}</span>
                 )}
               </span>
               {/* Any entry may have art: Steam's, a console cover, a Riot
@@ -671,11 +671,7 @@ export function CoverFlow(props: {
                 }
                 title={entry.name}
               >
-                {entry.icon ? (
-                  <EntryIcon entry={entry} />
-                ) : (
-                  entry.name.charAt(0)
-                )}
+                {entry.icon ? <EntryIcon entry={entry} /> : initial(entry.name)}
               </span>
             ))}
           </div>
