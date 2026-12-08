@@ -88,7 +88,7 @@ function isPage(value: unknown): value is Page {
 }
 
 export const isGame = (entry: Entry) =>
-  Boolean(entry.emulator || entry.steamAppId || entry.epicApp);
+  Boolean(entry.emulator || entry.steamAppId || entry.epicApp || entry.gogId);
 
 /** The page of its own an entry has: its console's, or its store's. */
 export const ownPage = (entry: Entry, pages: Pages): string | undefined =>
@@ -98,6 +98,21 @@ export const ownPage = (entry: Entry, pages: Pages): string | undefined =>
       (entry.steamAppId && page.steam) ||
       (entry.epicApp && page.epic),
   )?.id;
+
+/**
+ * How many games and programs show where Settings sends them: not put on a
+ * page by hand, and with no console or store page of their own. Changing
+ * where Settings sends them moves these.
+ */
+export function followers(library: Entry[], pages: Pages) {
+  const counts = { games: 0, apps: 0 };
+  for (const entry of library) {
+    const placed = pages.list.some((page) => page.id === entry.page);
+    if (placed || ownPage(entry, pages)) continue;
+    counts[isGame(entry) ? 'games' : 'apps']++;
+  }
+  return counts;
+}
 
 /**
  * The page an entry shows on: the one it was put on by hand, else its own

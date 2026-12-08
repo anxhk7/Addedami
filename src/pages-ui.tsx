@@ -2,6 +2,7 @@ import { createContext, Fragment, useId, useRef, useState } from 'react';
 import { SYSTEMS, type EmulatorInfo, type SystemId } from './emulators.ts';
 import { cleanName, MAX_NAME, moveEntry, type Entry } from './library.ts';
 import {
+  followers,
   PAGE_ICONS,
   removalNote,
   removePage,
@@ -32,11 +33,13 @@ const label = (icon: PageIcon) => icon.charAt(0).toUpperCase() + icon.slice(1);
 
 export function PagesSettings(props: {
   pages: Pages;
+  library: Entry[];
   /** Console pages can be made for the consoles of the ones set up. */
   emulators: EmulatorInfo[];
   onChange: (pages: Pages) => void;
 }) {
   const { pages, onChange } = props;
+  const following = followers(props.library, pages);
   // A page is named before it's added; renaming, moving and removing pages
   // happen on their tabs.
   const [naming, setNaming] = useState(false);
@@ -145,7 +148,9 @@ export function PagesSettings(props: {
           <div className="page-targets">
             {(['games', 'apps'] as const).map((kind) => (
               <label key={kind} className="page-target">
-                {kind === 'games' ? 'New games go to' : 'New programs go to'}
+                {kind === 'games'
+                  ? 'Games not moved by hand go to'
+                  : 'Programs not moved by hand go to'}
                 <select
                   value={pages[kind]}
                   onChange={(event) =>
@@ -162,6 +167,9 @@ export function PagesSettings(props: {
             ))}
           </div>
           <p className="hint">
+            {following.games} {following.games === 1 ? 'game' : 'games'} and{' '}
+            {following.apps} {following.apps === 1 ? 'program' : 'programs'}{' '}
+            follow these now, as will new ones: changing a page moves them.
             Console games go to their console page, and Steam and Epic games to
             their store's page, when there is one. To rename, move or remove a
             page, right-click its tab or use the ⋯ beside the open one; drag

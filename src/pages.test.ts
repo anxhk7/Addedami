@@ -7,6 +7,7 @@ import {
   consoleSummary,
   countOf,
   DEFAULT_PAGES,
+  followers,
   libraryIndex,
   newGamesSummary,
   pageKind,
@@ -41,6 +42,24 @@ test('games and programs sort to their pages unless put on one by hand', () => {
   assert.equal(pageOf(entry('d', { page: 'work' }), three), 'work');
   // A page that's gone: sorted again.
   assert.equal(pageOf(entry('e', { page: 'gone' }), three), 'apps');
+});
+
+test('what follows Settings is what has no page of its own or by hand', () => {
+  const pages: Pages = {
+    ...three,
+    list: [
+      ...three.list,
+      { id: 'gc', name: 'GameCube', icon: 'games', system: 'gamecube' },
+    ],
+  };
+  const library = [
+    entry('a', { emulator: 'dolphin' }),
+    entry('b', { emulator: 'dolphin', system: 'gamecube' }),
+    entry('c'),
+    entry('d', { page: 'work' }),
+    entry('e', { page: 'gone' }),
+  ];
+  assert.deepEqual(followers(library, pages), { games: 1, apps: 2 });
 });
 
 test('removing a page says where what was on it goes', () => {

@@ -827,6 +827,7 @@ export function SettingsSection(props: {
         <div className="settings-column">
           <PagesSettings
             pages={props.pages}
+            library={props.library}
             emulators={props.emulators}
             onChange={props.onPages}
           />
