@@ -262,6 +262,15 @@ export function isInLibrary(
 
 export const MAX_NAME = 100;
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * A name's first character as it reads: a whole emoji or accented letter,
+ * where charAt(0) would take half of one.
+ */
+export const initial = (name: string) =>
+  graphemes.segment(name)[Symbol.iterator]().next().value?.segment ?? '';
+
 /** A name the user typed, tidied for storage, or null if nothing is left. */
 export function cleanName(name: unknown): string | null {
   if (typeof name !== 'string') return null;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FoundEmulator, FoundFolder, FoundProgram } from './discover.ts';
 import type { EmulatorInfo, EmulatorKind } from './emulators.ts';
-import type { AddResult } from './library.ts';
+import { initial, type AddResult } from './library.ts';
 import { SystemLogos } from './emulators-ui.tsx';
 import { CheckIcon } from './icons.tsx';
 
@@ -308,7 +308,7 @@ export function GetStarted(props: {
                   <img src={item.icon} alt="" />
                 ) : (
                   <span className="tile-initial" aria-hidden="true">
-                    {item.name.charAt(0)}
+                    {initial(item.name)}
                   </span>
                 )}
               </span>

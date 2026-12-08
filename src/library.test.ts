@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   cleanName,
   idsBetween,
+  initial,
   isInLibrary,
   MAX_NAME,
   moveEntry,
@@ -243,6 +244,14 @@ test('a typed name is tidied, capped, and never empty', () => {
   assert.equal(cleanName('   '), null);
   assert.equal(cleanName('\u0000'), null);
   assert.equal(cleanName(42), null);
+});
+
+test("an initial is a name's first character as it reads", () => {
+  assert.equal(initial('Sonic'), 'S');
+  assert.equal(initial('🎮 Game Tools'), '🎮');
+  assert.equal(initial('👩‍💻 Dev'), '👩‍💻');
+  assert.equal(initial('e\u0301clair'), 'e\u0301');
+  assert.equal(initial(''), '');
 });
 
 test('a long file name is capped like a typed one', () => {
