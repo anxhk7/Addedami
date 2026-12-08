@@ -40,6 +40,7 @@ import {
   moveEntry,
   newEntry,
   newGameEntry,
+  startFolder,
   newEpicEntry,
   newSteamEntry,
   PAGE_ID,
@@ -1422,7 +1423,7 @@ function knownFolders(): Record<string, string> {
   );
 }
 
-type Program = { source: string; target: string; args: string };
+type Program = { source: string; target: string; args: string; cwd: string };
 type SteamGame = { steamAppId: string; name: string; icon: string };
 type EpicGame = { epicApp: string; name: string; icon: string };
 type EmulatorChoice = { emulator: EmulatorKind; exe: string };
@@ -1523,9 +1524,12 @@ async function findOnPC(): Promise<{
         .map((file) => path.join(folder!, file));
     }),
   );
-  // One per program: usage adds up across its shortcuts, and a shortcut is
-  // the better source, with the name and arguments the user knows.
-  const programs = new Map<string, Program & { use: Use | null }>();
+  // One per way of starting a program: shortcuts that differ in arguments
+  // or start folder are offered apart, as adding keeps them apart. Usage
+  // adds up across shortcuts that start it the same way, and a program's
+  // own use counts toward a shortcut to it without arguments: a shortcut is
+  // the better source, with the name the user knows.
+  const programs: (Program & { use: Use | null })[] = [];
   const sources = [
     ...uses.map((use) => [use.path, use] as const),
     ...listed.flat().map((file) => [file, null] as const),
@@ -1534,17 +1538,28 @@ async function findOnPC(): Promise<{
     const isLink = source.toLowerCase().endsWith('.lnk');
     let target = source;
     let args = '';
+    let cwd = '';
     if (isLink) {
       try {
-        ({ target, args = '' } = shell.readShortcutLink(source));
+        ({ target, args = '', cwd = '' } = shell.readShortcutLink(source));
       } catch {
         continue;
       }
     }
     if (!path.win32.isAbsolute(target) || !/\.exe$/i.test(target)) continue;
-    const known = programs.get(target.toLowerCase());
+    target = await realPath(target);
+    const known = programs.find((other) => {
+      if (other.target.toLowerCase() !== target.toLowerCase()) return false;
+      if (isLink && other.source.toLowerCase().endsWith('.lnk')) {
+        return (
+          other.args === args &&
+          startFolder(other.cwd, target) === startFolder(cwd, target)
+        );
+      }
+      return args === '' && other.args === '';
+    });
     if (!known) {
-      programs.set(target.toLowerCase(), { source, target, args, use });
+      programs.push({ source, target, args, cwd, use });
       continue;
     }
     if (use) {
@@ -1558,7 +1573,7 @@ async function findOnPC(): Promise<{
         : use;
     }
     if (isLink && !known.source.toLowerCase().endsWith('.lnk')) {
-      Object.assign(known, { source, args });
+      Object.assign(known, { source, args, cwd });
     }
   }
   const offered: (Program & { name: string; use: Use | null })[] = [];
@@ -1567,7 +1582,7 @@ async function findOnPC(): Promise<{
   const copies = new Map<EmulatorKind, { exe: string; use: Use | null }>();
   for (const program of programs.values()) {
     const file = path.win32.parse(program.source).name;
-    if (!isOffered(program.target, file, skipped)) continue;
+    if (!isOffered(program.target, file, skipped, program.args)) continue;
     if (program.target.toLowerCase() === process.execPath.toLowerCase()) {
       continue;
     }
@@ -1639,8 +1654,20 @@ async function findOnPC(): Promise<{
     .map(({ steamAppId: _shown, ...choice }) => choice);
   // Read again, so a game installed since Addedami started is offered.
   epicInstalls = readEpicInstalls();
+  // A manifest whose game was deleted, or is on a drive that's gone, isn't
+  // an installed game.
+  const installed = (
+    await Promise.all(
+      (await epicInstalls).map(async (install) =>
+        (await exists(install.folder)) &&
+        (!install.exe || (await isFile(path.join(install.folder, install.exe))))
+          ? install
+          : null,
+      ),
+    )
+  ).filter((install) => install !== null);
   const epicChoices = await Promise.all(
-    (await epicInstalls)
+    installed
       .filter(
         (install) =>
           !isInLibrary(library, {

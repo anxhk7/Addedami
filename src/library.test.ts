@@ -305,6 +305,31 @@ test('the same file, arguments or Steam game is already in the library', () => {
   assert.ok(!has(''));
 });
 
+test('a program started from another folder is another entry', () => {
+  const library = [
+    {
+      ...newEntry('a', 'C:\\Start\\Tool alpha.lnk', {
+        target: 'C:\\Tools\\tool.exe',
+        args: 'alpha',
+        cwd: 'C:\\A',
+      }),
+      icon: '',
+    },
+  ];
+  const has = (args: string, cwd?: string) =>
+    isInLibrary(library, { target: 'c:\\tools\\TOOL.exe', args, cwd });
+  assert.ok(has('alpha', 'c:\\a\\'));
+  assert.ok(!has('alpha', 'C:\\B'));
+  assert.ok(!has('beta', 'C:\\A'));
+  // Not compared when it isn't known.
+  assert.ok(has('alpha'));
+  // An empty start folder is the program's own.
+  const plain = [{ ...newEntry('p', 'C:\\Tools\\tool.exe'), icon: '' }];
+  assert.ok(
+    isInLibrary(plain, { target: 'C:\\Tools\\tool.exe', args: '', cwd: '' }),
+  );
+});
+
 test('a page sorts by name, or by source and then name', () => {
   const entry = (name: string, more: Partial<Entry> = {}): Entry => ({
     id: name,
