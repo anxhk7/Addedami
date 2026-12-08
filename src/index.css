@@ -515,6 +515,8 @@ button.add-orb:active {
 
 .panel:not(.open) {
   visibility: hidden;
+  /* Kept with its scroll and state, but not laid out while it's away. */
+  content-visibility: hidden;
 }
 
 .panel.open {
@@ -675,6 +677,11 @@ button.add-orb:active {
   position: relative;
   anchor-name: --tile;
   anchor-scope: --tile;
+}
+
+/* A tile out of view, not drawn: it holds its place in the grid. */
+.tile-space {
+  height: var(--tile-height, 150px);
 }
 
 .tile-launch {

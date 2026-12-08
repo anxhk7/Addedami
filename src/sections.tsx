@@ -3,12 +3,15 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
   type Ref,
 } from 'react';
+import { flushSync } from 'react-dom';
+import { gridStep, tilesInView } from './grid.ts';
 import {
   filtersFor,
   idsBetween,
@@ -56,6 +59,9 @@ import type { UpdateState } from './preload.ts';
 
 /** The whole library's view; each page keeps its own under its ID. */
 export const VIEW_KEY = 'addedami.libraryView';
+/** Tiles drawn before the grid has been measured: more than a screen. */
+const FIRST_TILES = 60;
+
 const VIEWS = [
   { id: 'grid', title: 'Grid', icon: <LibraryIcon /> },
   { id: 'coverflow', title: 'Cover flow', icon: <CoverFlowIcon /> },
@@ -337,6 +343,66 @@ export function LibrarySection(props: {
   const anchor = useRef<string | null>(null);
   const ticked = library.filter((entry) => selection?.has(entry.id));
   const allTicked = ticked.length === library.length;
+  // Only the tiles in view, and a few rows either side, are drawn; the rest
+  // are empty boxes of a tile's size, so the grid keeps its shape and the
+  // page its scroll height. The focused tile is always drawn.
+  const grid = useRef<HTMLUListElement>(null);
+  const [range, setRange] = useState({ start: 0, end: FIRST_TILES });
+  const [focusedAt, setFocusedAt] = useState<number | null>(null);
+  const drawn = (index: number) =>
+    (index >= range.start && index < range.end) ||
+    index === focusedAt ||
+    index === 0;
+
+  const scrollPosition = useRef(0);
+  const [coverIndex, setCoverIndex] = useState(0);
+  useLayoutEffect(() => {
+    if (!props.active) return;
+    const panel = document.getElementById(
+      pageId ? 'page-' + pageId + '-panel' : 'library-panel',
+    );
+    if (!panel) return;
+    panel.scrollTop = scrollPosition.current;
+    const remember = () => {
+      scrollPosition.current = panel.scrollTop;
+    };
+    panel.addEventListener('scroll', remember);
+    return () => panel.removeEventListener('scroll', remember);
+  }, [props.active, pageId]);
+
+  useEffect(() => {
+    const list = grid.current;
+    const panel = list?.closest<HTMLElement>('.panel');
+    if (!props.active || !list || !panel) return;
+    const measure = () => {
+      const tile = list.querySelector<HTMLElement>('.tile:not(.tile-space)');
+      // A page that isn't open isn't laid out; it keeps its range.
+      if (!tile || !panel.classList.contains('open')) return;
+      const styles = getComputedStyle(list);
+      list.style.setProperty('--tile-height', `${tile.offsetHeight}px`);
+      const top =
+        panel.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const next = tilesInView({
+        from: top,
+        to: top + panel.clientHeight,
+        rowHeight: tile.offsetHeight + parseFloat(styles.rowGap),
+        columns: styles.gridTemplateColumns.split(' ').length,
+        count: list.children.length,
+        around: 3,
+      });
+      setRange((now) =>
+        now.start === next.start && now.end === next.end ? now : next,
+      );
+    };
+    measure();
+    panel.addEventListener('scroll', measure, { passive: true });
+    const resized = new ResizeObserver(measure);
+    resized.observe(panel);
+    return () => {
+      panel.removeEventListener('scroll', measure);
+      resized.disconnect();
+    };
+  }, [view, tiles.length, props.active]);
 
   function stopSelecting() {
     setSelection(null);
@@ -361,6 +427,29 @@ export function LibrarySection(props: {
     }
     setConfirming(false);
     setSelection(next);
+  }
+
+  /**
+   * Arrows between tiles go by place in the grid, which needn't measure
+   * every control on the page. At its edge, they leave the grid as usual.
+   */
+  function onGridArrow(event: KeyboardEvent<HTMLUListElement>) {
+    // From a tile itself: not its rename field or menu.
+    const tile = (event.target as Element).closest(
+      '.tile-launch',
+    )?.parentElement;
+    if (!tile || event.altKey || event.ctrlKey || event.shiftKey) return;
+    const tiles = [...event.currentTarget.children];
+    const columns = getComputedStyle(
+      event.currentTarget,
+    ).gridTemplateColumns.split(' ').length;
+    const to = gridStep(tiles.indexOf(tile), event.key, columns, tiles.length);
+    if (to === null) return;
+    event.preventDefault();
+    flushSync(() => setFocusedAt(to));
+    event.currentTarget.children[to]
+      ?.querySelector<HTMLElement>('.tile-launch')
+      ?.focus({ focusVisible: true });
   }
 
   function onGridKey(event: KeyboardEvent) {
@@ -553,7 +642,8 @@ export function LibrarySection(props: {
       ) : view === 'coverflow' ? (
         <CoverFlow
           label={props.title}
-
+          selected={coverIndex}
+          setSelected={setCoverIndex}
           library={library}
           launching={props.launching}
           verb={verb}
@@ -568,8 +658,18 @@ export function LibrarySection(props: {
       ) : (
         <>
           <ul
+            ref={grid}
             className="grid"
-            onKeyDown={onGridKey}
+            onKeyDown={(event) => {
+              if (!event.defaultPrevented) onGridArrow(event);
+              onGridKey(event);
+            }}
+            onFocus={(event) => {
+              const tile = (event.target as Element).closest('.grid > li');
+              if (tile) {
+                setFocusedAt([...event.currentTarget.children].indexOf(tile));
+              }
+            }}
             // Both must be canceled for the grid to take the drop.
             onDragEnter={(event) => {
               if (dragged) event.preventDefault();
@@ -586,46 +686,50 @@ export function LibrarySection(props: {
               }
             }}
           >
-            {tiles.map((entry, index) => (
-              <Tile
-                key={entry.id}
-                entry={entry}
-                ticked={selection ? selection.has(entry.id) : null}
-                dragged={entry.id === dragged}
-                movable={!sorted}
-                launching={props.launching?.id === entry.id}
-                onDragStart={() => setDragged(entry.id)}
-                // The others make room as it passes over them.
-                onDragEnter={() => {
-                  if (dragged && dragged !== entry.id) {
-                    setPreview(moveEntry(tiles, dragged, index));
-                  }
-                }}
-                // Dropped outside the grid, or canceled: the order goes back.
-                onDragEnd={() => {
-                  setDragged(null);
-                  setPreview(null);
-                }}
-                onNudge={(step) => {
-                  const row = (at: number) => Math.floor(at / step);
-                  // Up from the top row or down from the bottom one goes
-                  // nowhere; down into a shorter last row goes to its end.
-                  if (
-                    index + step < 0 ||
-                    (step > 1 && row(index) === row(tiles.length - 1))
-                  ) {
-                    return;
-                  }
-                  props.onMove(entry.id, index + step);
-                }}
-                onClick={(event) => onTileClick(entry, event)}
-                onRename={(name) => props.onRename(entry, name)}
-                onFlag={(flag, on) => props.onFlag(entry, flag, on)}
-                onShowInFolder={() => props.onShowInFolder(entry)}
-                onCover={(how) => props.onCover(entry, how)}
-                onRemove={() => props.onRemove([entry.id])}
-              />
-            ))}
+            {tiles.map((entry, index) =>
+              !drawn(index) ? (
+                <li key={entry.id} className="tile tile-space" aria-hidden />
+              ) : (
+                <Tile
+                  key={entry.id}
+                  entry={entry}
+                  ticked={selection ? selection.has(entry.id) : null}
+                  dragged={entry.id === dragged}
+                  movable={!sorted}
+                  launching={props.launching?.id === entry.id}
+                  onDragStart={() => setDragged(entry.id)}
+                  // The others make room as it passes over them.
+                  onDragEnter={() => {
+                    if (dragged && dragged !== entry.id) {
+                      setPreview(moveEntry(tiles, dragged, index));
+                    }
+                  }}
+                  // Dropped outside the grid, or canceled: the order goes back.
+                  onDragEnd={() => {
+                    setDragged(null);
+                    setPreview(null);
+                  }}
+                  onNudge={(step) => {
+                    const row = (at: number) => Math.floor(at / step);
+                    // Up from the top row or down from the bottom one goes
+                    // nowhere; down into a shorter last row goes to its end.
+                    if (
+                      index + step < 0 ||
+                      (step > 1 && row(index) === row(tiles.length - 1))
+                    ) {
+                      return;
+                    }
+                    props.onMove(entry.id, index + step);
+                  }}
+                  onClick={(event) => onTileClick(entry, event)}
+                  onFlag={(flag, on) => props.onFlag(entry, flag, on)}
+                  onRename={(name) => props.onRename(entry, name)}
+                  onShowInFolder={() => props.onShowInFolder(entry)}
+                  onCover={(how) => props.onCover(entry, how)}
+                  onRemove={() => props.onRemove([entry.id])}
+                />
+              ),
+            )}
           </ul>
           {selection && (
             <div

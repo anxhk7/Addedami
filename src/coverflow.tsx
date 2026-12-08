@@ -32,6 +32,8 @@ import type { Launching } from './sections.tsx';
 const GLIDE = 65;
 /** Width of one mini icon's slot in the strip under the cases, in px. */
 const SLOT = 34;
+/** Strip icons drawn either side of the frame: more than a wide screen's. */
+const STRIP_REACH = 48;
 /** How long a press on a mini icon lasts before it picks the game up. */
 const HOLD = 350;
 /** How near the strip's ends a carried icon scrolls it, in px. */
@@ -78,6 +80,8 @@ function useGlide(target: number) {
 export function CoverFlow(props: {
   /** The page's name, for the carousel's label. */
   label: string;
+  selected: number;
+  setSelected: React.Dispatch<React.SetStateAction<number>>;
   library: Entry[];
   launching: Launching | null;
   /** The Play button's word for an entry: Play, or Open for a program. */
@@ -92,7 +96,7 @@ export function CoverFlow(props: {
   onMove?: (id: string, to: number) => void;
 }) {
   const { library } = props;
-  const [selected, setSelected] = useState(0);
+  const { selected, setSelected } = props;
   const [renaming, setRenaming] = useState(false);
   // A game's case takes the shape of its box art once it loads.
   const [shapes, setShapes] = useState<Record<string, number>>({});
@@ -489,6 +493,10 @@ export function CoverFlow(props: {
   // The cases make room for a carried one; the strip does the same.
   const moved = carry ? moveEntry(library, carry.id, carry.to) : library;
   const row = carry?.x === undefined ? library : moved;
+  const slots = new Map(row.map((entry, slot) => [entry.id, slot]));
+  // The strip draws the icons near its frame; a spacer holds the rest's room.
+  const stripFrom = Math.max(0, Math.round(position) - STRIP_REACH);
+  const stripTo = Math.round(position) + STRIP_REACH;
 
   return (
     <div
@@ -547,7 +555,7 @@ export function CoverFlow(props: {
         {/* Kept in library order, so a case's node never moves and its
             slide to a new slot isn't cut short. */}
         {library.map((entry, index) => {
-          const slot = row.indexOf(entry);
+          const slot = slots.get(entry.id)!;
           const carried = carry?.x !== undefined && entry.id === carry.id;
           const offset = carried ? 0 : slot - position;
           if (!carried && Math.abs(offset) > layout.reach) return null;
@@ -687,10 +695,11 @@ export function CoverFlow(props: {
             className="strip-icons"
             style={{ transform: `translateX(${-(position + 0.5) * SLOT}px)` }}
           >
-            {moved.map((entry, index) => (
+            <span style={{ flex: 'none', width: stripFrom * SLOT }} />
+            {moved.slice(stripFrom, stripTo + 1).map((entry, at) => (
               <span
                 key={entry.id}
-                data-index={index}
+                data-index={stripFrom + at}
                 className={
                   entry.id === carry?.id ? 'strip-icon carried' : 'strip-icon'
                 }
