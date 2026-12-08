@@ -141,10 +141,15 @@ const api = {
   resetCover: (id: string): Promise<Entry[]> =>
     ipcRenderer.invoke('library:reset-cover', id),
   /** The consoles whose cover a PC port can show, and the one it shows. */
+  cancelCoverChoices: (id: string): Promise<void> =>
+    ipcRenderer.invoke('library:cancel-cover-choices', id),
   coverChoices: (
     id: string,
-  ): Promise<{ systems: SystemId[]; current: SystemId | null }> =>
-    ipcRenderer.invoke('library:cover-choices', id),
+  ): Promise<{
+    systems: SystemId[];
+    current: SystemId | null;
+    failed: boolean;
+  }> => ipcRenderer.invoke('library:cover-choices', id),
   /** Shows a PC port with its game's cover from one console. */
   coverFrom: (id: string, system: SystemId): Promise<Entry[]> =>
     ipcRenderer.invoke('library:cover-from', id, system),

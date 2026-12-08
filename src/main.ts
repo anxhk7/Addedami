@@ -1,3 +1,4 @@
+import { isAppId, startApps, gogGames, type GogGame } from './winapps.ts';
 import {
   app,
   autoUpdater,
@@ -110,7 +111,7 @@ import {
   type FoundProgram,
   type Use,
 } from './discover.ts';
-import { gogGames, isAppId, startApps, type GogGame } from './winapps.ts';
+import { bodyUpTo, limiter } from './limit.ts';
 import { pageKind, pageOf, parsePages } from './pages.ts';
 import { datSerials, portCoverKeys, portLookup } from './ports.ts';
 import {
@@ -2798,7 +2799,11 @@ async function coverFrom(id: unknown, system: unknown): Promise<Entry[]> {
  * cover may be. A known port always; any other program only on a games
  * page, so an app is never matched to a game by its name.
  */
-async function portChoices(entry: Entry): Promise<PortChoice[]> {
+/** Null if a console's DAT couldn't be fetched, so the lookup can't say. */
+async function portChoices(
+  entry: Entry,
+  signal?: AbortSignal,
+): Promise<PortChoice[] | null> {
   if (entry.emulator || entry.steamAppId || entry.epicApp || entry.appId) {
     return [];
   }
@@ -2809,13 +2814,14 @@ async function portChoices(entry: Entry): Promise<PortChoice[]> {
   if (!lookup.known && !onGamesPage) return [];
   const id = `${lookup.keys.join('|')}/${lookup.systems.join('|')}`;
   let choices = portsFound.get(id);
+  if (!choices && signal) return findPort(lookup, signal).catch(() => null);
   if (!choices) {
     choices = findPort(lookup);
     // A console's DAT that couldn't be fetched may hold it: look again.
     choices.catch(() => portsFound.delete(id));
     portsFound.set(id, choices);
   }
-  return choices.catch(() => []);
+  return choices.catch(() => null);
 }
 
 type PortChoice = { system: LibretroSystem; keys: string[] };
@@ -2824,22 +2830,37 @@ type PortChoice = { system: LibretroSystem; keys: string[] };
 const portsFound = new Map<string, Promise<PortChoice[]>>();
 
 /** Throws if a console's DAT couldn't be read. */
-async function findPort(lookup: ReturnType<typeof portLookup>) {
-  const found = await Promise.all(
-    lookup.systems.map(async (system) => {
+async function findPort(
+  lookup: ReturnType<typeof portLookup>,
+  signal?: AbortSignal,
+) {
+  const matches = new Map<LibretroSystem, PortChoice>();
+  let failed = false;
+  await eachLimited(lookup.systems, 2, async (system) => {
+    if (failed || signal?.aborted) return;
+    try {
       const index = await datIndexOf(system);
       const key = lookup.keys.find((k) => index.has(k));
-      if (!key) return null;
-      const serials = datSerials(index, index.get(key)!);
-      return { system, keys: portCoverKeys(system, key, serials) };
-    }),
-  );
-  return found.filter((choice) => choice !== null);
+      if (key)
+        matches.set(system, {
+          system,
+          keys: portCoverKeys(system, key, datSerials(index, index.get(key)!)),
+        });
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  });
+  return lookup.systems.flatMap((system) => matches.get(system) ?? []);
 }
 
 /** The first of a game's cover keys that has a cover. */
-async function firstCover(keys: string[]): Promise<string | null> {
+async function firstCover(
+  keys: string[],
+  signal?: AbortSignal,
+): Promise<string | null> {
   for (const key of keys) {
+    if (signal?.aborted) return null;
     const cover = await downloadedCover(key);
     if (cover) return cover;
   }
@@ -2848,7 +2869,7 @@ async function firstCover(keys: string[]): Promise<string | null> {
 
 /** A port's cover: from the console picked, else the sharpest there is. */
 async function portCover(entry: Entry): Promise<string | null> {
-  const choices = await portChoices(entry);
+  const choices = (await portChoices(entry)) ?? [];
   const picked = choices.find((choice) => choice.system === entry.coverSystem);
   for (const choice of picked ? [picked, ...choices] : choices) {
     const cover = await firstCover(choice.keys);
@@ -2859,25 +2880,48 @@ async function portCover(entry: Entry): Promise<string | null> {
 
 /**
  * The consoles whose cover a port can show, for Change cover, and the one
- * it shows now (null with a cover chosen by hand).
+ * it shows now (null with a cover chosen by hand). `failed` says the
+ * catalog couldn't be reached, so there may be more.
  */
+const coverMenus = new Map<string, AbortController>();
 async function coverChoices(id: unknown) {
   const entry = library.find((item) => item.id === id);
-  const choices = entry ? await portChoices(entry) : [];
-  const has = await Promise.all(choices.map(({ keys }) => firstCover(keys)));
+  if (!entry) return { systems: [], current: null, failed: false };
+  coverMenus.get(entry.id)?.abort();
+  const controller = new AbortController();
+  coverMenus.set(entry.id, controller);
+  try {
+    return await choicesFor(entry, controller.signal);
+  } finally {
+    if (coverMenus.get(entry.id) === controller) coverMenus.delete(entry.id);
+  }
+}
+async function choicesFor(entry: Entry, signal: AbortSignal) {
+  const looked = await portChoices(entry, signal);
+  const choices = looked ?? [];
+  const has = new Set<SystemId>();
+  await eachLimited(choices, 2, async (choice) => {
+    if (await firstCover(choice.keys, signal)) has.add(choice.system);
+  });
   const systems = choices
-    .filter((_, at) => has[at])
+    .filter((choice) => has.has(choice.system))
     .map((choice) => choice.system);
   const current = entry?.cover
     ? null
     : (systems.find((system) => system === entry?.coverSystem) ??
       systems[0] ??
       null);
-  return { systems, current };
+  return { systems, current, failed: looked === null };
 }
 
 async function coverFile(entry: Entry): Promise<string | null> {
-  const custom = entry.cover ? customCoverFile(entry.id) : null;
+  const version = entry.cover && customCoverFile(entry.id, entry.cover);
+  const custom =
+    version && (await isFile(version))
+      ? version
+      : entry.cover
+        ? customCoverFile(entry.id)
+        : null;
   if (
     custom &&
     (await fs.stat(custom).then(
@@ -3236,8 +3280,8 @@ async function fetchImage(
   if (!['image/png', 'image/jpeg', 'binary/octet-stream'].includes(type)) {
     return null;
   }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > 8 * 1024 * 1024) return null;
+  const bytes = await bodyUpTo(response, 8 * 1024 * 1024);
+  if (!bytes) return null;
   const image = nativeImage.createFromBuffer(bytes);
   return image.isEmpty() ? null : image;
 }
@@ -3287,6 +3331,8 @@ async function wiiuDiscId(code: string): Promise<string | null> {
 }
 
 const DAT_DAYS = 90;
+/** A lookup can want a dozen consoles' DATs; two download at a time. */
+const datDownloads = limiter(2);
 
 /**
  * A console's DAT from libretro's database, kept in the dats folder and
@@ -3300,14 +3346,19 @@ async function loadDat(system: LibretroSystem): Promise<string> {
   const kept = stat && (await fs.readFile(file, 'utf8').catch(() => null));
   const age = stat ? (Date.now() - stat.mtimeMs) / 86_400_000 : Infinity;
   if (kept && age < DAT_DAYS) return kept;
-  const response = await net
-    .fetch(datUrl(system), {
-      redirect: 'error',
-      signal: AbortSignal.timeout(60_000),
-    })
-    .catch(() => null);
-  const text = response?.ok ? await response.text().catch(() => null) : null;
-  if (!text || text.length > 32 * 1024 * 1024 || !text.includes('game (')) {
+  const body = await datDownloads(async () => {
+    const response = await net
+      .fetch(datUrl(system), {
+        redirect: 'error',
+        signal: AbortSignal.timeout(60_000),
+      })
+      .catch(() => null);
+    return response?.ok
+      ? bodyUpTo(response, 32 * 1024 * 1024).catch(() => null)
+      : null;
+  });
+  const text = body?.toString('utf8');
+  if (!text || !text.includes('game (')) {
     if (kept) return kept;
     throw new Error(`No ${system} DAT`);
   }
@@ -3620,6 +3671,9 @@ function registerIpc() {
   ipcMain.handle('library:reset-cover', (_event, id: unknown) =>
     resetCover(id),
   );
+  ipcMain.handle('library:cancel-cover-choices', (_event, id: unknown) => {
+    if (typeof id === 'string') coverMenus.get(id)?.abort();
+  });
   ipcMain.handle('library:cover-choices', (_event, id: unknown) =>
     coverChoices(id),
   );
