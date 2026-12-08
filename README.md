@@ -36,7 +36,7 @@ click away.
 - **Cover flow or grid.** Browse cases on an arch with the mouse, keyboard or
   touch, or switch to a grid of tiles.
 - **Your colors.** Pick an accent color and the whole window re-tints to
-  match.
+  match, in light or dark.
 - **Updates itself.** New versions download in the background and start the
   next time you open Addedami.
 
@@ -227,19 +227,24 @@ games show their emulator's icon.
   as does adding its file yourself.
 - In Settings, open an emulator's row to see its folders with how many games
   each holds; a console page's Add shows that console's. **Rescan all
-  folders** looks again now. **Remove** stops using a folder and asks
-  whether to keep its games; nothing is deleted from your PC. A folder that
-  moved, say to another drive, shows **Locate**: pick where it is now and
-  its games follow, keeping their names, covers and pages.
+  folders** looks again now and says what it found, and which folders it
+  couldn't look through. **Remove** stops using a folder and asks whether to
+  keep its games; nothing is deleted from your PC.
+- A folder is looked through three folders down. Addedami says when it sees
+  games further down; add the folder they're in as well.
+- If a folder moves, choose **Locate** and select its new location to keep names, covers and pages.
 - **Disconnect** on an emulator's row asks first and says how many games use
   it. They stay in the library, and its folders stay listed with **Set up
   again**, but they won't start or be looked through until it's set up.
 - Drag programs, shortcuts or games onto the window to add them, up to 200
   at a time; a bigger drop says how many were left out.
 - A shortcut's arguments and start folder carry over. A program added from
-  its `.exe` takes the name Task Manager shows for it. A Microsoft Store
-  app's shortcut adds the app, and a GOG game starts from its `.exe` as GOG
-  Galaxy starts it.
+  its `.exe` takes the name Task Manager shows for it. Shortcuts that start
+  one program with different arguments or start folders are kept apart, by
+  Scan this PC too.
+- Scan this PC leaves out Steam and Epic games whose folder is gone, such as
+  one on a drive that isn't plugged in.
+- Microsoft Store shortcuts open their app through Windows. GOG games use their installed executable and launch options.
 - Anything already in the library isn't added twice, and the result says how
   many were added and how many were already there.
 
@@ -247,8 +252,8 @@ games show their emulator's icon.
 
 - Click a tile. In cover flow, press Enter, click Play or click the center
   case. A double-click or a held Enter starts it once.
-- Steam and Epic games start through their launcher, which only takes the
-  request: Play says Requested, not Started.
+- Steam and Epic games start through their launcher, and Store apps through Windows. For these handoffs Addedami sends the
+  request and Play says Requested.
 - A program that closes with an error within a second shows the error
   instead of Started. One Addedami started that's still open isn't started
   twice by accident; the notice offers **Start another**.
@@ -299,6 +304,7 @@ games show their emulator's icon.
 ### Settings
 
 - **Accent color** re-tints the whole interface.
+- **Theme** is light or dark, or the same as Windows (the default).
 - **Startup** has Windows open Addedami when you sign in. It's off until you
   turn it on, and uninstalling turns it off.
 - **Updates:** each time it opens, the installed app looks for a newer release
@@ -310,7 +316,7 @@ games show their emulator's icon.
 
 Everything stays in `%APPDATA%\Addedami`: your library in `library.json`,
 your emulators in `emulators.json`, your games folders in
-`gamefolders.json`, the rest (accent, pages, views and the open page) in
+`gamefolders.json`, the rest (accent, theme, pages, views and the open page) in
 `settings.json`, and where the window was, size and all, in `window.json`.
 The window opens there again, or at its usual place if that screen is gone.
 

@@ -6,6 +6,7 @@ import {
   MAX_KEYS,
   MAX_VALUE,
   parseSettings,
+  themeOf,
   withSetting,
 } from './settings.ts';
 
@@ -84,4 +85,12 @@ test('a settings file keeps its settings and drops the rest', () => {
   assert.throws(() => parseSettings('[]'));
   assert.throws(() => parseSettings('null'));
   assert.throws(() => parseSettings('not json'));
+});
+
+test('a theme is saved, and anything else follows Windows', () => {
+  assert.equal(themeOf({ 'addedami.theme': 'dark' }), 'dark');
+  assert.equal(themeOf({ 'addedami.theme': 'Dark' }), 'system');
+  assert.equal(themeOf({}), 'system');
+  assert.equal(themeOf(null), 'system');
+  assert.ok(withSetting(null, 'addedami.theme', 'light'));
 });

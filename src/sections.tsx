@@ -55,6 +55,7 @@ import {
 } from './pages.ts';
 import { PageMoveContext, PagesSettings } from './pages-ui.tsx';
 import { getSetting, setSetting } from './renderer-settings.ts';
+import { THEMES, type Theme } from './settings.ts';
 import type { UpdateState } from './preload.ts';
 
 /** The whole library's view; each page keeps its own under its ID. */
@@ -1010,12 +1011,13 @@ export function SettingsSection(props: {
               </label>
             </div>
           </fieldset>
+          <ThemeSetting />
           <fieldset className="setting">
             <legend>Find programs</legend>
             <p className="hint">
-              Addedami looks for the programs you use most, your Steam and Epic
-              games, and emulators with their games folders, and offers what
-              isn't in your library. Nothing leaves this PC.
+              Addedami looks for the programs you use most, your Store apps,
+              Steam, Epic and GOG games, and emulators with their games folders,
+              and offers what isn't in your library. Nothing leaves this PC.
             </p>
             <button
               className="button plain setting-action"
@@ -1225,6 +1227,32 @@ function EmulatorsSetting(props: {
         })}
         <AddEmulator emulators={props.emulators} onPick={props.onSetUp} />
       </ul>
+    </fieldset>
+  );
+}
+
+const THEME_NAMES: Record<Theme, string> = {
+  system: 'Same as Windows',
+  light: 'Light',
+  dark: 'Dark',
+};
+
+function ThemeSetting() {
+  const [theme, setTheme] = useChoice('addedami.theme', THEMES);
+  return (
+    <fieldset className="setting">
+      <legend>Theme</legend>
+      <div className="view-toggle words" role="group" aria-label="Theme">
+        {THEMES.map((option) => (
+          <button
+            key={option}
+            aria-pressed={theme === option}
+            onClick={() => setTheme(option)}
+          >
+            {THEME_NAMES[option]}
+          </button>
+        ))}
+      </div>
     </fieldset>
   );
 }

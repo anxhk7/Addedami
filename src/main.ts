@@ -6,6 +6,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   net,
   protocol,
   screen,
@@ -83,7 +84,12 @@ import {
   epicShortcutApp,
   type EpicInstall,
 } from './epic.ts';
-import { parseSettings, withSetting, type Settings } from './settings.ts';
+import {
+  parseSettings,
+  themeOf,
+  withSetting,
+  type Settings,
+} from './settings.ts';
 import type { UpdateState } from './preload.ts';
 import {
   findSteamCover,
@@ -446,9 +452,13 @@ const settingsFile = () => profileFile('settings.json');
 
 async function loadSettings() {
   settings = await readProfile('settings.json', parseSettings, 'Your settings');
+  applyTheme();
 }
 
 // The page's prefers-color-scheme and the title bar both follow this.
+const applyTheme = () => {
+  nativeTheme.themeSource = themeOf(settings);
+};
 
 const changeSettings = changer(
   settingsFile,
@@ -3391,6 +3401,7 @@ function registerIpc() {
     'settings:set',
     async (_event, key: unknown, value: unknown) => {
       await changeSettings((now) => withSetting(now, key, value) ?? now);
+      if (key === 'addedami.theme') applyTheme();
     },
   );
   // Null when not installed, as in development: there's no Update.exe.
@@ -3864,7 +3875,7 @@ const createWindow = (saved: Placement | null) => {
     ...(placed ?? { width: 1100, height: 720 }),
     minWidth: MIN_SIZE.width,
     minHeight: MIN_SIZE.height,
-    backgroundColor: '#d4e1f2',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#131c2b' : '#d4e1f2',
     // Packaged builds take the icon from the .exe; in dev it would be Electron's.
     icon: app.isPackaged
       ? undefined
