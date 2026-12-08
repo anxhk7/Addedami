@@ -189,6 +189,7 @@ import {
   xboxSerial,
 } from './libretro.ts';
 import { catalogEdits } from './catalog.ts';
+import { decodeText } from './text.ts';
 import { mainColor } from './color.ts';
 import { largestIcon, programDescription } from './peicon.ts';
 
@@ -484,7 +485,7 @@ async function discImage(file: string): Promise<string | null> {
   const stat = await fs.stat(file).catch(() => null);
   // A sheet is text a few lines long; don't read a big file renamed.
   if (!stat || stat.size > 64 * 1024) return null;
-  const text = await fs.readFile(file, 'utf8');
+  const text = decodeText(await fs.readFile(file));
   const track = sheet === '.cue' ? cueDataFile(text) : gdiDataFile(text);
   return track && path.join(path.dirname(file), track);
 }
@@ -498,7 +499,8 @@ async function dumpProblem(file: string): Promise<string | null> {
   const stat = await fs.stat(file).catch(() => null);
   if (!stat?.isFile()) return null;
   // A sheet is text a few lines long; a big file renamed lists no tracks.
-  const text = stat.size <= 64 * 1024 ? await fs.readFile(file, 'utf8') : '';
+  const text =
+    stat.size <= 64 * 1024 ? decodeText(await fs.readFile(file)) : '';
   const items = await fs
     .readdir(path.dirname(file), { withFileTypes: true })
     .catch(() => []);
