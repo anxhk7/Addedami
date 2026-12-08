@@ -42,8 +42,12 @@ import {
   type Page,
 } from './pages.ts';
 import { logoOnly, PageIconView, PageMoveContext } from './pages-ui.tsx';
+import { AddEmulatedGame } from './emulators-ui.tsx';
+import { FoldersContext, type Folders } from './folders-ui.tsx';
+import type { FolderInfo } from './folders.ts';
+import { dragToReorder } from './drag-reorder.ts';
 import logo from './assets/branding/Addedami-Pearl.png';
-import { LOGOS } from './logos.ts';
+import { pageLogo } from './logos.ts';
 import { nearest, type Direction, type Rect } from './spatial.ts';
 import { due, held, type Action } from './gamepad.ts';
 import { getSetting, loadSettings, setSetting } from './renderer-settings.ts';
@@ -109,6 +113,12 @@ function App() {
   const [accent, setAccent] = useAccent();
   const [pages, setPages] = usePages();
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
+  const [folderList, setFolderList] = useState<FolderInfo[] | null>(null);
+  // The add step that follows setting an emulator up; `system` with pages on.
+  const [addStep, setAddStep] = useState<{
+    kind: EmulatorKind;
+    system?: SystemId;
+  } | null>(null);
   const [getStarted, setGetStarted] = useState<'first' | 'settings' | null>(
     null,
   );
@@ -117,12 +127,12 @@ function App() {
 
   const tabs: Tab[] = pages.split
     ? pages.list.map((page) => {
-        const consoleLogo = page.system && LOGOS[page.system];
+        const logoUrl = pageLogo(page);
         return {
           id: `page-${page.id}`,
           title: page.name,
-          icon: consoleLogo ? (
-            <img className="tab-logo" src={consoleLogo} alt="" />
+          icon: logoUrl ? (
+            <img className="tab-logo" src={logoUrl} alt="" />
           ) : (
             <PageIconView icon={page.icon} />
           ),
@@ -201,6 +211,43 @@ function App() {
     api.emulators().then(setEmulators);
   }, []);
 
+  // Folder counts follow the library and the emulators; opening a page also
+  // looks again at which folders can be reached.
+  const refreshFolders = () => void api.folders().then(setFolderList);
+  useEffect(refreshFolders, [library, emulators, activeId]);
+
+  const folders: Folders = {
+    list: folderList,
+    refresh: refreshFolders,
+    remove: async (folder, takeGames) => {
+      const result = await api.removeFolder(
+        folder.path,
+        folder.emulator,
+        takeGames,
+      );
+      setLibrary(result.library);
+      setFolderList(result.folders);
+    },
+    rescan: async () => {
+      const from = latest.current.activeId;
+      setNotice(null);
+      const result = await api.rescanFolders();
+      const known = new Set(latest.current.library.map((entry) => entry.id));
+      setLibrary(result.library);
+      const summary = newGamesSummary(
+        result.library.filter((entry) => !known.has(entry.id)),
+      );
+      const messages = [...(summary ? [summary] : []), ...result.errors];
+      if (messages.length === 0) return false;
+      setNotice({
+        at: from,
+        tone: result.errors.length > 0 ? 'error' : 'info',
+        messages,
+      });
+      return true;
+    },
+  };
+
   // A tab scrolled out of view on a narrow window comes back into it.
   useEffect(() => {
     document
@@ -237,11 +284,10 @@ function App() {
       ? pages.list.find((p) => `page-${p.id}` === from)
       : undefined;
     let next = result.library;
-    if (page && !page.system && !page.steam) {
+    if (page && !page.system && !page.steam && !page.epic) {
       // Added while a page is open: it stays on that page, unless its
-      // console, or Steam, has a page of its own. A console page or the
-      // Steam page keeps only its own, so anything else goes where Settings
-      // sends it.
+      // console or store has a page of its own. A console or store page
+      // keeps only its own, so anything else goes where Settings sends it.
       const elsewhere = next
         .filter((entry) => !known.has(entry.id))
         .filter((entry) => !ownPage(entry, pages))
@@ -411,6 +457,46 @@ function App() {
     return list;
   }
 
+  /**
+   * Sets up an emulator, makes the pages its consoles are missing, opens one
+   * and offers its games there. A console page already open stays open.
+   */
+  async function setUpEmulator(kind: EmulatorKind) {
+    const list = await chooseEmulator(kind);
+    const emulator = list.find((e) => e.kind === kind);
+    if (!emulator?.path) return list;
+    const { pages, activeId } = latest.current;
+    if (!pages.split) {
+      setAddStep({ kind });
+      return list;
+    }
+    const systems = emulator.systems.map((system) => system.id);
+    const open = pages.list.find((p) => `page-${p.id}` === activeId)?.system;
+    const system = open && systems.includes(open) ? open : systems[0];
+    const next = withConsolePages(pages, systems, () => crypto.randomUUID());
+    setPages(next);
+    setActive(`page-${next.list.find((p) => p.system === system)!.id}`);
+    setAddStep({ kind, system });
+    return list;
+  }
+
+  /** Game files or folders picked in an Add dialog on the page `from`. */
+  function addEmulated(
+    how: 'file' | 'folder',
+    kind: EmulatorKind,
+    from: string,
+    system?: SystemId,
+  ) {
+    return add(
+      () =>
+        how === 'file'
+          ? api.addGameFiles(kind, system)
+          : api.addGamesFolder(kind, system),
+      from,
+      how === 'folder' ? system : undefined,
+    );
+  }
+
   async function remove(ids: string[]) {
     setLibrary(await api.remove(ids));
   }
@@ -501,6 +587,7 @@ function App() {
           notice={noticeFor(id)}
           onDismissNotice={() => setNotice(null)}
           emulators={emulators}
+          onSetUpEmulator={setUpEmulator}
           onChooseEmulator={chooseEmulator}
           onAddGamesFolder={(kind) =>
             add(() => api.addGamesFolder(kind), 'settings')
@@ -525,6 +612,7 @@ function App() {
         pageId={page?.id ?? null}
         system={page?.system}
         steam={page?.steam}
+        epic={page?.epic}
         library={shown}
         notice={noticeFor(id)}
         onDismissNotice={() => setNotice(null)}
@@ -539,17 +627,8 @@ function App() {
         onCover={cover}
         onAdd={(source) => add(() => api.addPrograms(source), id)}
         emulators={emulators}
-        onChooseEmulator={chooseEmulator}
-        onAddEmulated={(how, kind) =>
-          add(
-            () =>
-              how === 'file'
-                ? api.addGameFiles(kind, page?.system)
-                : api.addGamesFolder(kind, page?.system),
-            id,
-            how === 'folder' ? page?.system : undefined,
-          )
-        }
+        onSetUpEmulator={setUpEmulator}
+        onAddEmulated={(how, kind) => addEmulated(how, kind, id, page?.system)}
       />
     );
   }
@@ -581,108 +660,153 @@ function App() {
 
   return (
     <PageMoveContext value={pageMove}>
-      <Aurora />
-      <div className="app">
-        <header className="topbar" inert={getStarted !== null}>
-          <nav
-            className="tabs"
-            aria-label="Library pages"
-            onWheel={(event) => {
-              event.currentTarget.scrollLeft += event.deltaY;
-            }}
-          >
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                id={`${tab.id}-tab`}
-                className={tab.logoOnly ? 'tab logo-only' : 'tab'}
-                aria-current={tab.id === activeId ? 'page' : undefined}
-                aria-controls={`${tab.id}-panel`}
-                title={tab.title}
-                onClick={() => setActive(tab.id)}
-                onKeyDown={(event) => onNavKey(event, tab.id)}
-              >
-                {tab.icon}
-                <span className={tab.logoOnly ? 'visually-hidden' : undefined}>
-                  {tab.title}
-                </span>
-              </button>
-            ))}
-          </nav>
-          <button
-            id="settings-tab"
-            className="gear"
-            title="Settings"
-            aria-current={activeId === 'settings' ? 'page' : undefined}
-            aria-controls="settings-panel"
-            onClick={() => setActive('settings')}
-            onKeyDown={(event) => onNavKey(event, 'settings')}
-          >
-            <SettingsIcon />
-          </button>
-        </header>
-        {/* Every page stays mounted and only the open one shows, so each
-            keeps its view, its selection and where it was scrolled to. */}
-        <main className="panels">
-          {destinations.map((id) => (
-            <section
-              key={id}
-              id={`${id}-panel`}
-              className={
-                id === activeId && !getStarted ? 'panel open' : 'panel'
-              }
-              aria-labelledby={`${id}-tab`}
-              inert={id !== activeId || getStarted !== null}
+      <FoldersContext value={folders}>
+        <Aurora />
+        <div className="app">
+          <header className="topbar" inert={getStarted !== null}>
+            <nav
+              className="tabs"
+              aria-label="Library pages"
+              onWheel={(event) => {
+                event.currentTarget.scrollLeft += event.deltaY;
+              }}
             >
-              {content(id)}
-            </section>
-          ))}
-          {getStarted && (
-            <section className="panel open" aria-label="Get started">
-              <GetStarted
-                split={pages.split}
-                first={getStarted === 'first'}
-                emulators={emulators}
-                onDone={endGetStarted}
-              />
-            </section>
-          )}
-        </main>
-        <footer className="brand">
-          <p className="pad-hints">
-            <PadHint keys={['LB', 'RB']} label="Pages" />
-            <PadHint keys={['Menu']} label="Settings" />
-          </p>
-          <div
-            className="wordmark"
-            role="img"
-            aria-label="Addedami"
-            style={{ maskImage: `url(${logo})` }}
-          />
-          <p className="pad-hints end">
-            <PadHint keys={['A']} label="Select" />
-            <PadHint keys={['B']} label="Back" />
-            <PadHint keys={['X']} label="More" />
-            <PadHint keys={['Y']} label="View" />
-          </p>
-        </footer>
-      </div>
-      <p className="visually-hidden" role="status">
-        {started &&
-          (launching.started
-            ? `${started.name} started`
-            : `Starting ${started.name}`)}
-      </p>
-      {dragging && (
-        <div className="drop-overlay" aria-hidden="true">
-          <div className="drop-card">
-            <span className="add-orb glossy-text">
-              <PlusIcon />
-            </span>
-            <p>Drop programs, shortcuts or games to add them</p>
-          </div>
+              {tabs.map((tab, at) => (
+                <button
+                  key={tab.id}
+                  id={`${tab.id}-tab`}
+                  className={tab.logoOnly ? 'tab logo-only' : 'tab'}
+                  aria-current={tab.id === activeId ? 'page' : undefined}
+                  aria-controls={`${tab.id}-panel`}
+                  title={tab.title}
+                  onClick={() => setActive(tab.id)}
+                  onKeyDown={(event) => onNavKey(event, tab.id)}
+                  onPointerDown={(event) => {
+                    const bar = event.currentTarget.parentElement!;
+                    const buttons = [...bar.querySelectorAll('button')];
+                    if (!tab.page || buttons.length < 2) return;
+                    dragToReorder(
+                      event.nativeEvent,
+                      buttons[at],
+                      buttons,
+                      bar,
+                      (to) =>
+                        setPages((now) => ({
+                          ...now,
+                          list: moveEntry(now.list, tab.page!.id, to),
+                        })),
+                      true,
+                    );
+                  }}
+                >
+                  {tab.icon}
+                  <span
+                    className={tab.logoOnly ? 'visually-hidden' : undefined}
+                  >
+                    {tab.title}
+                  </span>
+                </button>
+              ))}
+            </nav>
+            <button
+              id="settings-tab"
+              className="gear"
+              title="Settings"
+              aria-current={activeId === 'settings' ? 'page' : undefined}
+              aria-controls="settings-panel"
+              onClick={() => setActive('settings')}
+              onKeyDown={(event) => onNavKey(event, 'settings')}
+            >
+              <SettingsIcon />
+            </button>
+          </header>
+          {/* Every page stays mounted and only the open one shows, so each
+            keeps its view, its selection and where it was scrolled to. */}
+          <main className="panels">
+            {destinations.map((id) => (
+              <section
+                key={id}
+                id={`${id}-panel`}
+                className={
+                  id === activeId && !getStarted ? 'panel open' : 'panel'
+                }
+                aria-labelledby={`${id}-tab`}
+                inert={id !== activeId || getStarted !== null}
+              >
+                {content(id)}
+              </section>
+            ))}
+            {getStarted && (
+              <section className="panel open" aria-label="Get started">
+                <GetStarted
+                  split={pages.split}
+                  first={getStarted === 'first'}
+                  emulators={emulators}
+                  onDone={endGetStarted}
+                />
+              </section>
+            )}
+          </main>
+          <footer className="brand">
+            <p className="pad-hints">
+              <PadHint keys={['LB', 'RB']} label="Pages" />
+              <PadHint keys={['Menu']} label="Settings" />
+            </p>
+            <div
+              className="wordmark"
+              role="img"
+              aria-label="Addedami"
+              style={{ maskImage: `url(${logo})` }}
+            />
+            <p className="pad-hints end">
+              <PadHint keys={['A']} label="Select" />
+              <PadHint keys={['B']} label="Back" />
+              <PadHint keys={['X']} label="More" />
+              <PadHint keys={['Y']} label="View" />
+            </p>
+          </footer>
         </div>
-      )}
+        <p className="visually-hidden" role="status">
+          {started &&
+            (launching.started
+              ? `${started.name} started`
+              : `Starting ${started.name}`)}
+        </p>
+        {addStep && (
+          <AddEmulatedGame
+            emulators={emulators}
+            system={addStep.system}
+            justSetUp={addStep.kind}
+            onSetUp={setUpEmulator}
+            onAdd={(how, kind) =>
+              addEmulated(how, kind, latest.current.activeId, addStep.system)
+            }
+            onAddOwn={(ids) =>
+              add(
+                () => api.addFound(ids.map((id) => ({ id, game: false }))),
+                latest.current.activeId,
+                addStep.system,
+              )
+            }
+            onClose={() => {
+              setAddStep(null);
+              document
+                .querySelector<HTMLElement>('.panel.open .add-button')
+                ?.focus();
+            }}
+          />
+        )}
+        {dragging && (
+          <div className="drop-overlay" aria-hidden="true">
+            <div className="drop-card">
+              <span className="add-orb glossy-text">
+                <PlusIcon />
+              </span>
+              <p>Drop programs, shortcuts or games to add them</p>
+            </div>
+          </div>
+        )}
+      </FoldersContext>
     </PageMoveContext>
   );
 }
@@ -763,13 +887,23 @@ const ARROWS: Record<string, Direction> = {
 const NO_CARET = /^(button|checkbox|color|submit|reset|file|image)$/;
 
 /**
+ * Where a control is for the arrows. A list row's one button stands for the
+ * row's width, so Up and Down reach it from controls at the left.
+ */
+function navRect(el: Element): Rect {
+  const { top, bottom } = el.getBoundingClientRect();
+  const row = el.closest('[data-nav-row]') ?? el;
+  const { left, right } = row.getBoundingClientRect();
+  return { left, top, right, bottom };
+}
+
+/**
  * The part of `el` that shows, or null if none does. Only strips that `from`
  * is outside of clip it, so arrows still scroll along the grid they're in
  * but don't jump to a tab scrolled out of the tab strip.
  */
 function shownRect(el: Element, from: Element | null): Rect | null {
-  const { left, top, right, bottom } = el.getBoundingClientRect();
-  const rect = { left, top, right, bottom };
+  const rect = navRect(el);
   for (
     let box = el.parentElement;
     box && !box.contains(from);
@@ -832,7 +966,7 @@ window.addEventListener('keydown', (event) => {
     const pick = (list: typeof controls) =>
       list[
         nearest(
-          from.getBoundingClientRect(),
+          navRect(from),
           list.map((control) => control.rect!),
           direction,
         )

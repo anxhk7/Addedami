@@ -41,6 +41,17 @@ export function coverLayout(stageWidth: number, stageHeight: number) {
 export const caseScale = (shape = 2 / 3) =>
   shape <= 2 / 3 ? shape * 1.5 : Math.sqrt(shape * 1.5);
 
+/**
+ * How many slots from the middle a point is, given `x` case widths from the
+ * middle: where the cases are drawn, run backwards.
+ */
+export function slotAt(x: number): number {
+  const far = Math.abs(x);
+  const slots =
+    far <= FIRST_GAP ? far / FIRST_GAP : 1 + (far - FIRST_GAP) / GAP;
+  return Math.sign(x) * slots;
+}
+
 /** Wheel travel that moves one cover, for a touchpad's small deltas. */
 const WHEEL_STEP = 60;
 

@@ -1298,6 +1298,23 @@ button.add-orb:active {
     linear-gradient(transparent 90%, rgb(255 255 255 / 0.3));
 }
 
+/* Picked up to move: it faces front, lifted, and follows the pointer while
+   the others slide to make room. */
+.coverflow.carrying .cover {
+  transition: transform 160ms var(--ease);
+}
+
+.coverflow.carrying .stage {
+  cursor: grabbing;
+}
+
+.coverflow .cover.carried {
+  transform: translateX(var(--x)) translateY(calc(var(--w) * -0.05)) scale(1.04);
+  filter: none;
+  box-shadow: 0 30px 40px -20px var(--shadow);
+  transition: none;
+}
+
 /* A program's case takes its icon's color, dark enough for the orb to stand
    out on it the way it does on the accent. */
 .cover.colored {
@@ -1434,6 +1451,187 @@ button.add-orb:active {
   width: 22px;
   height: 22px;
   object-fit: contain;
+}
+
+/* A tab or a page row picked up to move, and the line where it would land. */
+.tab.lifted,
+.page-row.lifted {
+  position: relative;
+  z-index: 2;
+  cursor: grabbing;
+  box-shadow: 0 14px 22px -10px var(--shadow);
+}
+
+/* Glass shows the row underneath through the one being carried. */
+.page-row.lifted {
+  background: var(--gloss), var(--tint);
+}
+
+.tab {
+  user-select: none;
+}
+
+[data-drop] {
+  position: relative;
+}
+
+[data-drop]::after {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--ink);
+  content: '';
+  pointer-events: none;
+}
+
+[data-drop='left']::after,
+[data-drop='right']::after {
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+}
+
+[data-drop='left']::after {
+  left: -6px;
+}
+
+[data-drop='right']::after {
+  right: -6px;
+}
+
+[data-drop='top']::after,
+[data-drop='bottom']::after {
+  right: 10px;
+  left: 10px;
+  height: 3px;
+}
+
+[data-drop='top']::after {
+  top: -7px;
+}
+
+[data-drop='bottom']::after {
+  bottom: -7px;
+}
+
+.page-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  width: 24px;
+  margin-right: -4px;
+  color: var(--ink-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.page-grip svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* A games folder: its path and count, with Remove; the question replaces
+   both while it's being asked. */
+.folders {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folder-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid oklch(from var(--accent) 0.85 min(c, 0.04) h);
+  border-radius: var(--radius);
+  background: rgb(255 255 255 / 0.7);
+}
+
+.folder-row .button {
+  padding: 6px 14px;
+}
+
+.folder-row.missing .folder-path {
+  opacity: 0.55;
+}
+
+.folder-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The path loses its middle, not its end. */
+.folder-path {
+  display: flex;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.folder-path span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-path span:last-child {
+  flex: none;
+  max-width: 75%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-confirm {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.folder-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.own-folders {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.own-folders legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.own-folders .found-check {
+  max-width: 100%;
+}
+
+.own-folders .hint {
+  flex: none;
+}
+
+.view-toggle.words {
+  width: fit-content;
+  margin-top: 12px;
+}
+
+.view-toggle.words button {
+  width: auto;
+  padding: 0 14px;
+  font-weight: 600;
 }
 
 /* Picked up to move: lifted above its neighbors. */

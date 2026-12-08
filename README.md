@@ -164,15 +164,18 @@ games show their emulator's icon.
   is the gear at the top right.
 - In Settings, add, rename, reorder and remove pages and give each an icon,
   choose where games and programs go, or turn pages off for one library.
+- Reorder pages by dragging a row by its dots, or by dragging a tab at the
+  top (on a touch screen, hold it first). The arrows in Settings do the same.
 - **Add console page** makes a page for one console, such as GameCube or Wii.
   It holds that console's emulator games, including ones added later;
   Addedami reads each disc to tell GameCube from Wii. Its tab shows the
   console's logo, with the page's name beside it if you rename it.
-- **Add Steam page** makes a page for your Steam games, including ones added
-  later, so they sit apart from other PC games.
-- Anything added while a page is open goes on that page. On a console page
-  or the Steam page, other games and programs go where Settings sends them
-  instead, and move to their own page once it's made.
+- **Add Steam page** and **Add Epic page** make a page for one store's games,
+  including ones added later, so they sit apart from other PC games. Its tab
+  shows the store's logo, with the page's name beside it if you rename it.
+- Anything added while a page is open goes on that page. On a console or
+  store page, other games and programs go where Settings sends them instead,
+  and move to their own page once it's made.
 - Move an entry to another page with its ⋯ menu, or several at once with
   Select.
 - Each page keeps its own grid or cover flow view, and the game it had
@@ -194,13 +197,15 @@ games show their emulator's icon.
 - **Add** sits in each page's toolbar. On Games, choose an emulated game or a
   PC game (its `.exe` or shortcut, Steam and Epic shortcuts included). On
   Apps, pick programs and shortcuts, starting on your Desktop. A console
-  page adds that console's games, and the Steam page Steam shortcuts, with
-  no menu. With pages off, choose a program or an emulated game.
+  page adds that console's games, and a store page that store's shortcuts,
+  with no menu. With pages off, choose a program or an emulated game.
 - **Emulated game** takes game files or whole games folders, several at
   once, for an emulator you've set up, with a choice when there are several.
   The first time, it asks for the console and where its emulator is
-  installed. Settings lists each emulator you've set up, with its consoles
-  and path, and adds a games folder for it.
+  installed.
+- Setting an emulator up makes the console pages it's missing, opens one and
+  asks for its games there, offering the folders the emulator already lists
+  where Addedami can read them.
 - On a console page, Add is only about that console: choose its game files
   or games folders, and the first time, its emulator. Another console's
   files picked by mistake (a Wii disc on the GameCube page) are left out,
@@ -210,6 +215,10 @@ games show their emulator's icon.
 - Games folders are remembered. Addedami looks through them each time it
   starts and adds the games that are new, so a game you remove from the
   library comes back while its file is still in one.
+- Settings lists each emulator's folders with how many games each holds, by
+  emulator or by console, and Add shows them too. **Rescan** looks again
+  now. **Remove** stops using a folder and asks whether to keep its games;
+  nothing is deleted from your PC.
 - Drag programs, shortcuts or games onto the window to add them.
 - A shortcut's arguments and start folder carry over. A program added from
   its `.exe` takes the name Task Manager shows for it.
@@ -234,11 +243,12 @@ games show their emulator's icon.
 
 - Drag a tile to a new place, or press Alt and an arrow key (Up and Down move
   it a row).
-- In cover flow, hold a small icon under the cases until it lifts, then drag
-  it. Hold it at either end of the strip to scroll further.
+- In cover flow, drag a case to a new place, or hold a small icon under the
+  cases until it lifts, then drag it. On a touch screen, hold a case first.
+  Hold either one at the edge to scroll further.
 - Sort a page A to Z, or by source: Steam games, Epic games, then other
-  programs, then emulated games console by console (not on console pages or
-  the Steam page). Each page keeps its own sort. Pick Your order to arrange
+  programs, then emulated games console by console (not on console or store
+  pages). Each page keeps its own sort. Pick Your order to arrange
   it by hand again.
 - Click Select, or Ctrl+click and Shift+click tiles, then move or remove them
   all at once. Ctrl+A selects all; Esc stops selecting.
@@ -268,7 +278,8 @@ games show their emulator's icon.
 ### Your data
 
 Everything stays in `%APPDATA%\Addedami`: your library in `library.json`,
-your emulators in `emulators.json`, and the rest (accent, pages, views and the
+your emulators in `emulators.json`, your games folders in
+`gamefolders.json`, and the rest (accent, pages, views and the
 open page) in `settings.json`.
 
 ## Development
@@ -289,6 +300,7 @@ Built with Electron, Electron Forge, Vite, React, and TypeScript.
 ## License
 
 [MIT](LICENSE). The Addedami name, logo and icon are not covered by the
-license. Console logos are trademarks of their owners and appear only to name
-the consoles each emulator plays; see
-[src/assets/systems/SOURCES.md](src/assets/systems/SOURCES.md).
+license. Console and store logos are trademarks of their owners and appear
+only to name the console or store they belong to; see
+[console logos](src/assets/systems/SOURCES.md) and
+[store logos](src/assets/stores/SOURCES.md).
