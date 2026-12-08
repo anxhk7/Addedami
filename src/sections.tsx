@@ -720,6 +720,8 @@ export function SettingsSection(props: {
   pages: Pages;
   onPages: (pages: Pages) => void;
   emulators: EmulatorInfo[];
+  /** The whole library, to count each emulator's games. */
+  library: Entry[];
   /** Sets up one not set up yet, then offers its games. */
   onSetUpEmulator: (kind: EmulatorKind) => void;
   /** Changes a set-up emulator's .exe. */
@@ -732,7 +734,13 @@ export function SettingsSection(props: {
 }) {
   const { accent, onAccent } = props;
   const isPreset = PRESETS.some((p) => p.value === accent);
-  const added = props.emulators.filter((emulator) => emulator.path);
+  const folders = useContext(FoldersContext).list ?? [];
+  // Set up, or disconnected with folders still remembered.
+  const added = props.emulators.filter(
+    (emulator) =>
+      emulator.path ||
+      folders.some((folder) => folder.emulator === emulator.kind),
+  );
   return (
     <>
       <header className="toolbar">
@@ -798,6 +806,7 @@ export function SettingsSection(props: {
           <EmulatorsSetting
             added={added}
             emulators={props.emulators}
+            library={props.library}
             onSetUp={props.onSetUpEmulator}
             onChoose={props.onChooseEmulator}
             onAddGamesFolder={props.onAddGamesFolder}
@@ -812,10 +821,12 @@ export function SettingsSection(props: {
 /**
  * The set-up emulators, one short row each; a row opens to its .exe and
  * games folders. A console page's Add lists that console's folders too.
+ * A disconnected one with folders stays, to be set up again.
  */
 function EmulatorsSetting(props: {
   added: EmulatorInfo[];
   emulators: EmulatorInfo[];
+  library: Entry[];
   onSetUp: (kind: EmulatorKind) => void;
   onChoose: (kind: EmulatorKind) => void;
   onAddGamesFolder: (kind: EmulatorKind) => void;
@@ -823,14 +834,19 @@ function EmulatorsSetting(props: {
 }) {
   const folders = useContext(FoldersContext);
   const [open, setOpen] = useState<EmulatorKind | null>(null);
+  // The emulator whose Disconnect is being asked about.
+  const [asking, setAsking] = useState<EmulatorKind | null>(null);
   const [scanning, setScanning] = useState(false);
   const list = folders.list ?? [];
 
   async function rescan() {
     if (scanning) return;
     setScanning(true);
-    await folders.rescan();
-    setScanning(false);
+    try {
+      await folders.rescan();
+    } finally {
+      setScanning(false);
+    }
   }
 
   return (
@@ -851,6 +867,9 @@ function EmulatorsSetting(props: {
             (folder) => folder.emulator === emulator.kind,
           );
           const shown = open === emulator.kind;
+          const games = props.library.filter(
+            (entry) => entry.emulator === emulator.kind,
+          ).length;
           return (
             <li key={emulator.kind} className="emulator">
               <div className="emulator-row">
@@ -863,16 +882,31 @@ function EmulatorsSetting(props: {
                   <strong>{emulator.name}</strong>
                   <SystemLogos systems={emulator.systems} />
                   <span className="hint">
-                    {mine.length === 1 ? '1 folder' : `${mine.length} folders`}
+                    {[
+                      !emulator.path && 'Disconnected',
+                      mine.length === 1 ? '1 folder' : `${mine.length} folders`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </button>
-                <button
-                  className="button plain"
-                  data-folder-fallback
-                  onClick={() => props.onAddGamesFolder(emulator.kind)}
-                >
-                  Add folder
-                </button>
+                {emulator.path ? (
+                  <button
+                    className="button plain"
+                    data-folder-fallback
+                    onClick={() => props.onAddGamesFolder(emulator.kind)}
+                  >
+                    Add folder
+                  </button>
+                ) : (
+                  <button
+                    className="button plain"
+                    data-folder-fallback
+                    onClick={() => props.onChoose(emulator.kind)}
+                  >
+                    Set up again
+                  </button>
+                )}
               </div>
               {shown && (
                 <div
@@ -883,28 +917,76 @@ function EmulatorsSetting(props: {
                     className="emulator-path"
                     title={emulator.path ?? undefined}
                   >
-                    {emulator.path}
+                    {emulator.path ??
+                      `Not set up: its games won't start, and its folders aren't looked through, until it is.`}
                   </p>
                   {mine.length > 0 ? (
                     <FolderList folders={mine} onRemove={folders.remove} />
                   ) : (
                     folders.list && <p className="hint">{NO_FOLDERS}</p>
                   )}
-                  <div className="emulator-actions">
-                    <button
-                      className="button plain"
-                      onClick={() => props.onChoose(emulator.kind)}
+                  {asking === emulator.kind ? (
+                    <div
+                      className="folder-confirm"
+                      role="group"
+                      aria-label={`Disconnect ${emulator.name}?`}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Escape') return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setAsking(null);
+                      }}
                     >
-                      Change .exe
-                    </button>
-                    <button
-                      className="button plain"
-                      aria-label={`Remove ${emulator.name}`}
-                      onClick={() => props.onClear(emulator.kind)}
-                    >
-                      Remove
-                    </button>
-                  </div>
+                      <strong>Disconnect {emulator.name}?</strong>
+                      <p className="hint">
+                        {games === 0
+                          ? 'No games in your library use it.'
+                          : `${countOf(games, 'games')} stay in your library but won't start until you set it up again.`}
+                        {mine.length === 1 &&
+                          ' Its folder stays listed here, not looked through until then.'}
+                        {mine.length > 1 &&
+                          ` Its ${mine.length} folders stay listed here, not looked through until then.`}{' '}
+                        Nothing is deleted from your PC.
+                      </p>
+                      <div className="folder-choices">
+                        <button
+                          className="button danger"
+                          onClick={() => {
+                            setAsking(null);
+                            props.onClear(emulator.kind);
+                          }}
+                        >
+                          Disconnect
+                        </button>
+                        {/* Focused, so a second press doesn't answer. */}
+                        <button
+                          className="button plain"
+                          autoFocus
+                          onClick={() => setAsking(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="emulator-actions">
+                      <button
+                        className="button plain"
+                        onClick={() => props.onChoose(emulator.kind)}
+                      >
+                        {emulator.path ? 'Change .exe' : 'Set up again'}
+                      </button>
+                      {emulator.path && (
+                        <button
+                          className="button plain"
+                          aria-label={`Disconnect ${emulator.name}`}
+                          onClick={() => setAsking(emulator.kind)}
+                        >
+                          Disconnect
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </li>

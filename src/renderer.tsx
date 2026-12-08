@@ -737,6 +737,7 @@ function App() {
           notice={noticeFor(id)}
           onDismissNotice={() => setNotice(null)}
           emulators={emulators}
+          library={library}
           onSetUpEmulator={setUpEmulator}
           onChooseEmulator={chooseEmulator}
           onAddGamesFolder={(kind) =>
