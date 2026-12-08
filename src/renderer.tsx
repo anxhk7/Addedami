@@ -1191,18 +1191,19 @@ window.addEventListener('keydown', (event) => {
   if (!direction || event.defaultPrevented) return;
   if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
   const from = document.activeElement;
-  // Text fields, radios and selects keep Left and Right; Up and Down leave
-  // them, so a column of settings can be walked without changing any. The
-  // controller's arrows aren't real keys, so they'd do nothing there: they
-  // always move focus, and A picks.
-  const sideways =
-    from instanceof HTMLTextAreaElement ||
+  // Selects, radios, sliders and text areas keep every arrow, as anywhere
+  // in Windows. A text field keeps Left and Right; Up and Down leave it, so
+  // a column of settings can be walked. The controller's arrows aren't real
+  // keys, so they'd do nothing there: they always move focus, and A picks.
+  const native =
     from instanceof HTMLSelectElement ||
-    (from instanceof HTMLInputElement && !NO_CARET.test(from.type));
+    from instanceof HTMLTextAreaElement ||
+    (from instanceof HTMLInputElement && /^(radio|range)$/.test(from.type));
+  const sideways =
+    from instanceof HTMLInputElement && !NO_CARET.test(from.type);
   if (
-    sideways &&
     event.isTrusted &&
-    (direction === 'left' || direction === 'right')
+    (native || (sideways && (direction === 'left' || direction === 'right')))
   )
     return;
   const layers = [...document.querySelectorAll('dialog[open], :popover-open')];
