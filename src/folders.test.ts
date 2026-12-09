@@ -100,6 +100,14 @@ test('a game belongs to the innermost folder of its emulator', () => {
     folderOf(game('D:\\Games\\a.iso', { emulator: 'pcsx2' }), folders),
     undefined,
   );
+  // A trailing slash, a drive's root, and a share.
+  const slash = dolphin('D:\\Games\\');
+  assert.equal(folderOf(game('D:\\Games\\a.iso'), [slash]), slash);
+  const root = dolphin('D:\\', false);
+  assert.equal(folderOf(game('D:\\a.iso'), [root]), root);
+  const share = dolphin('\\\\nas\\roms');
+  assert.equal(folderOf(game('\\\\nas\\roms\\x\\a.iso'), [share]), share);
+  assert.equal(folderOf(game('\\\\nas\\roms2\\a.iso'), [share]), undefined);
 });
 
 test('a moved folder takes its games along, at the same place inside', () => {

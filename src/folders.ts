@@ -101,15 +101,22 @@ export function answering(
   };
 }
 
-/** How many folders `inner` is below `outer`: 0 for itself, null if outside. */
+/**
+ * How many folders `inner` is below `outer`: 0 for itself, null if outside.
+ * Windows paths ignore case, and so does this. Plain string work: the page
+ * calls it too, through folderOf, and the page has no node:path.
+ */
 function depthBelow(outer: string, inner: string): number | null {
-  // Windows paths ignore case, and so does this.
-  const relative = path.win32.relative(outer, inner);
-  if (relative === '') return 0;
-  const parts = relative.split('\\');
-  return path.win32.isAbsolute(relative) || parts[0] === '..'
-    ? null
-    : parts.length;
+  const parts = (folder: string) =>
+    folder
+      .toLowerCase()
+      .split(/[\\/]+/)
+      .filter(Boolean);
+  const from = parts(outer);
+  const to = parts(inner);
+  return from.every((part, at) => part === to[at])
+    ? to.length - from.length
+    : null;
 }
 
 export const sameFolder = (
@@ -281,12 +288,12 @@ export function folderOf(
   entry: Entry,
   folders: RememberedFolder[],
 ): RememberedFolder | undefined {
-  const parent = path.win32.dirname(entry.target);
   return folders
     .filter((folder) => {
       if (folder.emulator !== entry.emulator) return false;
-      const depth = depthBelow(folder.path, parent);
-      return depth !== null && (folder.recursive || depth === 0);
+      // 1 for a game right in the folder.
+      const depth = depthBelow(folder.path, entry.target);
+      return depth !== null && depth > 0 && (folder.recursive || depth === 1);
     })
     .sort((a, b) => b.path.length - a.path.length)[0];
 }
