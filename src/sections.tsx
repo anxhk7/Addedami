@@ -548,15 +548,6 @@ export function LibrarySection(props: {
             source === 'emulated' ? setAddingGame(true) : props.onAdd(source)
           }
         />
-        {/* Beside Add: what someone looking to add something can be found
-            for them. */}
-        <button
-          className="button plain"
-          title="Find programs, games and emulators on this PC"
-          onClick={props.onScan}
-        >
-          Scan this PC
-        </button>
         <div className="view-toggle" role="group" aria-label="View">
           {VIEWS.map((option) => (
             <button

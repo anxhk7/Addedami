@@ -1025,6 +1025,18 @@ function App() {
               aria-label="Addedami"
               style={{ maskImage: `url(${logo})` }}
             />
+            {/* One place for every page; what it finds goes to the page open. */}
+            <button
+              className="button plain brand-scan"
+              title="Find programs, games and emulators on this PC"
+              inert={getStarted !== null}
+              onClick={() => {
+                setNotice(null);
+                setGetStarted({ from: activeId });
+              }}
+            >
+              Scan this PC
+            </button>
             <p className="pad-hints end">
               <PadHint keys={['A']} label="Select" />
               <PadHint keys={['B']} label="Back" />
