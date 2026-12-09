@@ -3818,6 +3818,10 @@ function registerIpc() {
   );
   ipcMain.handle('updates:check', noArgs(checkForUpdates));
   ipcMain.handle(
+    'app:open-project-page',
+    noArgs(() => shell.openExternal(PROJECT_PAGE)),
+  );
+  ipcMain.handle(
     'updates:restart',
     noArgs(() => {
       if (updateState === 'ready') autoUpdater.quitAndInstall();
@@ -3825,10 +3829,10 @@ function registerIpc() {
   );
 }
 
+const PROJECT_PAGE = 'https://github.com/anxhk7/Addedami';
 // Squirrel reads the RELEASES file of the newest GitHub release and
 // downloads its package; the next start runs the new version.
-const UPDATE_FEED =
-  'https://github.com/anxhk7/Addedami/releases/latest/download';
+const UPDATE_FEED = `${PROJECT_PAGE}/releases/latest/download`;
 // Only an installed app can update itself.
 let updateState: UpdateState = app.isPackaged ? 'idle' : 'unavailable';
 

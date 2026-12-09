@@ -189,7 +189,7 @@ img {
 .brand {
   display: grid;
   /* Equal sides keep the wordmark centered; at the narrowest window the
-     right hints fit with 4px to spare. */
+     right hints fit with 3px to spare. */
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 8px;
   align-items: center;
@@ -213,23 +213,6 @@ img {
 .pad-hints.end {
   grid-area: 1 / 3;
   justify-content: flex-end;
-}
-
-/* Just right of the wordmark, sharing that side with the controller hints,
-   and no taller than the wordmark row. */
-.button.brand-scan {
-  grid-area: 1 / 3;
-  justify-self: start;
-  padding: 3px 14px;
-  font-size: 0.85rem;
-}
-
-/* Below 1000px the controller hints reach it; while a controller is in use
-   they take the room, and Settings still has Scan this PC. */
-@media (width < 1000px) {
-  :root[data-controller] .brand-scan {
-    visibility: hidden;
-  }
 }
 
 :root[data-controller] .pad-hints {
@@ -329,11 +312,73 @@ button.add-orb:active {
 }
 
 .wordmark {
+  display: block;
   width: 128px;
   aspect-ratio: 992 / 209;
   background: linear-gradient(180deg, var(--accent-light), var(--ink));
   mask-size: contain;
   mask-repeat: no-repeat;
+}
+
+/* The logo opens Welcome. Its glass shows on hover and while Welcome is
+   open, as a tab's does. */
+.wordmark-button {
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  transition:
+    background-color 150ms var(--ease),
+    border-color 150ms var(--ease);
+}
+
+.wordmark-button:hover,
+.wordmark-button[aria-current='page'] {
+  border-color: var(--glass-edge);
+  background-color: rgb(from var(--surface) r g b / 0.45);
+}
+
+.welcome {
+  display: grid;
+  gap: 22px;
+  align-content: center;
+  justify-items: center;
+  max-width: 40rem;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 12px 0;
+  text-align: center;
+}
+
+.welcome-title {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.welcome-title .wordmark {
+  width: min(360px, 70vw);
+}
+
+.welcome-intro {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.55;
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+
+.welcome .notice {
+  text-align: start;
 }
 
 /* Accent surfaces that carry text: the surface color is contrast-checked in
