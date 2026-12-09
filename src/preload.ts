@@ -230,6 +230,9 @@ const api = {
   /** Quits and starts the downloaded version. */
   restartToUpdate: (...none: []): Promise<void> =>
     ipcRenderer.invoke('updates:restart', ...none),
+  /** Opens Addedami's GitHub page in the default browser. */
+  openProjectPage: (...none: []): Promise<void> =>
+    ipcRenderer.invoke('app:open-project-page', ...none),
 };
 
 contextBridge.exposeInMainWorld('addedami', api);

@@ -58,6 +58,7 @@ import { PageMoveContext, PagesSettings } from './pages-ui.tsx';
 import { getSetting, setSetting } from './renderer-settings.ts';
 import { THEMES, type Theme } from './settings.ts';
 import type { UpdateState } from './preload.ts';
+import logo from './assets/branding/Addedami-Pearl.png';
 
 /** The whole library's view; each page keeps its own under its ID. */
 export const VIEW_KEY = 'addedami.libraryView';
@@ -1355,6 +1356,46 @@ function AddEmulator(props: {
         }}
       />
     </li>
+  );
+}
+
+/** What the logo opens: what Addedami is, and what it does for the app. */
+export function WelcomeSection(props: {
+  notice: Notice | null;
+  onDismissNotice: () => void;
+  onScan: () => void;
+}) {
+  return (
+    <div className="welcome">
+      <h1 className="welcome-title">
+        Welcome to
+        <span
+          className="wordmark"
+          role="img"
+          aria-label="Addedami"
+          style={{ maskImage: `url(${logo})` }}
+        />
+      </h1>
+      <NoticeView notice={props.notice} onDismiss={props.onDismissNotice} />
+      <p className="welcome-intro">
+        Addedami keeps your games, emulators and everyday programs in one
+        window. Add a program, a shortcut or a game file, or let Addedami scan
+        this PC, and it finds what to run, its icon and its box art. After that,
+        everything is one click away.
+      </p>
+      <div className="welcome-actions">
+        <button className="button glossy-text" onClick={props.onScan}>
+          Scan this PC
+        </button>
+        <button
+          className="button plain"
+          onClick={() => void window.addedami.openProjectPage()}
+        >
+          Addedami on GitHub
+        </button>
+      </div>
+      <UpdatesSetting />
+    </div>
   );
 }
 

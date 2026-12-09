@@ -28,6 +28,7 @@ import {
   LibrarySection,
   SettingsSection,
   VIEW_KEY,
+  WelcomeSection,
   type Launching,
   type Notice,
 } from './sections.tsx';
@@ -165,9 +166,11 @@ function App() {
         };
       })
     : [{ id: 'library', title: 'Library', icon: <LibraryIcon /> }];
+  // Left and Right go through these; the logo below opens Welcome.
   const destinations = [...tabs.map((tab) => tab.id), 'settings'];
+  const panels = [...destinations, 'welcome'];
   // A removed page, or pages turned on or off: the first tab opens.
-  const activeId = destinations.includes(active) ? active : destinations[0];
+  const activeId = panels.includes(active) ? active : destinations[0];
   const openPage = tabs.find((tab) => tab.id === activeId)?.page;
   const menuPage = pages.list.find((p) => p.id === (menuFor ?? openPage?.id));
 
@@ -188,10 +191,12 @@ function App() {
     );
   }
 
-  // The next start opens the last library page; Settings is never where a
-  // launcher should open.
+  // The next start opens the last library page; Settings and Welcome are
+  // never where a launcher should open.
   useEffect(() => {
-    if (activeId !== 'settings') setSetting(OPEN_KEY, activeId);
+    if (activeId !== 'settings' && activeId !== 'welcome') {
+      setSetting(OPEN_KEY, activeId);
+    }
   }, [activeId]);
 
   // Drops arrive through a listener set up once; it reads the latest state.
@@ -434,9 +439,9 @@ function App() {
           ),
         ]
       : [];
-    // Added from Settings: the page they went to opens.
+    // Added from Settings or Welcome: the page they went to opens.
     let shown = from;
-    if (from === 'settings' && result.added > 0) {
+    if ((from === 'settings' || from === 'welcome') && result.added > 0) {
       shown = pages.split ? `page-${landed[0]}` : 'library';
     }
     const shownPage = shown.startsWith('page-') ? shown.slice(5) : null;
@@ -762,6 +767,18 @@ function App() {
   const noticeFor = (id: string) => (notice?.at === id ? notice : null);
 
   function content(id: string): ReactNode {
+    if (id === 'welcome') {
+      return (
+        <WelcomeSection
+          notice={noticeFor(id)}
+          onDismissNotice={() => setNotice(null)}
+          onScan={() => {
+            setNotice(null);
+            setGetStarted({ from: id });
+          }}
+        />
+      );
+    }
     if (id === 'settings') {
       return (
         <SettingsSection
@@ -985,7 +1002,7 @@ function App() {
           {/* Every page stays mounted and only the open one shows, so each
             keeps its view, its selection and where it was scrolled to. */}
           <main className="panels">
-            {destinations.map((id) => (
+            {panels.map((id) => (
               <section
                 key={id}
                 id={`${id}-panel`}
@@ -1017,23 +1034,20 @@ function App() {
               <PadHint keys={['LB', 'RB']} label="Pages" />
               <PadHint keys={['Menu']} label="Settings" />
             </p>
-            <div
-              className="wordmark"
-              role="img"
-              aria-label="Addedami"
-              style={{ maskImage: `url(${logo})` }}
-            />
-            {/* One place for every page; what it finds goes to the page open. */}
             <button
-              className="button plain brand-scan"
-              title="Find programs, games and emulators on this PC"
+              id="welcome-tab"
+              className="wordmark-button"
+              aria-label="About Addedami"
+              title="About Addedami"
+              aria-current={activeId === 'welcome' ? 'page' : undefined}
+              aria-controls="welcome-panel"
               inert={getStarted !== null}
-              onClick={() => {
-                setNotice(null);
-                setGetStarted({ from: activeId });
-              }}
+              onClick={() => setActive('welcome')}
             >
-              Scan this PC
+              <span
+                className="wordmark"
+                style={{ maskImage: `url(${logo})` }}
+              />
             </button>
             <p className="pad-hints end">
               <PadHint keys={['A']} label="Select" />
@@ -1297,7 +1311,11 @@ function settingsOpen() {
   return document.getElementById('settings-panel')?.classList.contains('open');
 }
 
-/** Back to the library page Settings was opened from. */
+function welcomeOpen() {
+  return document.getElementById('welcome-panel')?.classList.contains('open');
+}
+
+/** Back to the library page Settings or Welcome was opened from. */
 function leaveSettings() {
   const tab =
     document.getElementById(`${getSetting(OPEN_KEY)}-tab`) ??
@@ -1346,7 +1364,7 @@ function act(action: Action) {
     const dialog = document.querySelector('dialog[open]');
     if (menu instanceof HTMLElement) menu.hidePopover();
     else if (dialog instanceof HTMLDialogElement) dialog.requestClose();
-    else if (settingsOpen()) leaveSettings();
+    else if (settingsOpen() || welcomeOpen()) leaveSettings();
   } else {
     pageAction(action);
   }

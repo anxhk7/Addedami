@@ -47,9 +47,10 @@ click away.
    run it. Addedami runs on Windows 10 and 11.
 2. Windows SmartScreen may warn you, because the installer isn't signed yet.
    Choose **More info**, then **Run anyway**.
-3. Add something: use **Add** in a page's toolbar or **Scan this PC** by
-   the logo at the bottom, or drag programs, shortcuts or game files onto
-   the window.
+3. Add something: use **Add** in a page's toolbar, or click the Addedami
+   logo at the bottom and choose **Scan this PC**, or drag programs,
+   shortcuts or game files onto the window. The logo opens Welcome, which
+   also checks for updates and links to this page.
 
 ![The Apps page in the Leaf accent: a grid of tiles for Firefox, Visual Studio Code, Steam, OBS Studio and other programs](docs/readme/apps.webp)
 
@@ -200,7 +201,7 @@ games show their emulator's icon.
   top 12 programs, every Steam, Epic and GOG game and every emulator come
   ticked;
   with pages on, each program can go to Apps or Games. **Scan this PC**,
-  by the logo at the bottom of the window and in Settings, opens it again, offering
+  on Welcome (the logo at the bottom of the window) and in Settings, opens it again, offering
   only what isn't in your library, and says on that page what was added. It
   all happens on your PC: nothing is sent anywhere. **Skip** (or Cancel) is
   there while it looks, and **Stop** while it adds: what's already added
@@ -311,8 +312,8 @@ games show their emulator's icon.
   turn it on, and uninstalling turns it off.
 - **Updates:** each time it opens, the installed app looks for a newer release
   on GitHub and downloads it in the background. The new version starts the
-  next time Addedami opens, or right away with Restart now. Check for updates
-  looks again.
+  next time Addedami opens, or right away with Restart now. Check for updates,
+  here and on Welcome, looks again.
 
 ### Your data
 
