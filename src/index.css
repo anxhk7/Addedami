@@ -1701,11 +1701,13 @@ button.add-orb:active {
 
 /* The frame stays put; the current icon is whichever slides under it. Ink,
    not the accent surface: a pale accent's surface is pale too, and vanished
-   against the icons. */
+   against the icons. Centered by translate, since its border adds to its
+   width. */
 .strip::after {
   position: absolute;
   top: 3px;
-  left: calc(50% - var(--slot) / 2);
+  left: 50%;
+  translate: -50%;
   width: var(--slot);
   height: var(--slot);
   border: 2px solid var(--ink);
