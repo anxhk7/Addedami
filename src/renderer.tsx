@@ -22,7 +22,13 @@ import {
   type EmulatorKind,
   type SystemId,
 } from './emulators.ts';
-import { accentSurface, DEFAULT_ACCENT, isHexColor, textOn } from './color.ts';
+import {
+  accentSurface,
+  DARK_TEXT,
+  DEFAULT_ACCENT,
+  isHexColor,
+  textOn,
+} from './color.ts';
 import { LibraryIcon, MoreIcon, PlusIcon, SettingsIcon } from './icons.tsx';
 import {
   LibrarySection,
@@ -57,7 +63,7 @@ import { FoldersContext, type Folders } from './folders-ui.tsx';
 import type { FolderInfo } from './folders.ts';
 import { dragToReorder } from './drag-reorder.ts';
 import logo from './assets/branding/Addedami-Pearl.png';
-import { pageLogo } from './logos.ts';
+import { darkLook, pageLogo } from './logos.ts';
 import { nearest, type Direction, type Rect } from './spatial.ts';
 import { due, held, type Action } from './gamepad.ts';
 import {
@@ -118,6 +124,8 @@ function useAccent() {
     const { surface, text } = accentSurface(accent);
     root.setProperty('--accent-surface', surface);
     root.setProperty('--on-accent-surface', text);
+    // A dark theme's logo on the open tab inverts to light text, not dark.
+    root.setProperty('--on-accent-invert', text === DARK_TEXT ? '0' : '1');
     setSetting(ACCENT_KEY, accent);
   }, [accent]);
   return [accent, setAccent] as const;
@@ -157,7 +165,11 @@ function App() {
           id: `page-${page.id}`,
           title: page.name,
           icon: logoUrl ? (
-            <img className="tab-logo" src={logoUrl} alt="" />
+            <img
+              className={`tab-logo ${darkLook(logoUrl)}`}
+              src={logoUrl}
+              alt=""
+            />
           ) : (
             <PageIconView icon={page.icon} />
           ),

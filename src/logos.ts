@@ -30,6 +30,22 @@ export const LOGOS: Partial<Record<SystemId, string>> = byName(files);
 
 const STORE_LOGOS = byName(stores);
 
+const BADGES = new Set([
+  STORE_LOGOS.steam,
+  STORE_LOGOS.epic,
+  LOGOS.genesis,
+  LOGOS.gba,
+]);
+const LETTERED = new Set([LOGOS.nes]);
+
+/**
+ * How a logo shows on a dark tab. Most are drawn in the tab's text color; a
+ * badge, on a backing of its own, keeps its colors; a lettered one, a badge
+ * with black lettering beside it, is inverted in grey.
+ */
+export const darkLook = (logo: string) =>
+  BADGES.has(logo) ? 'badge' : LETTERED.has(logo) ? 'lettered' : 'mono';
+
 /** A console or store page's logo, which stands in for a page icon. */
 export const pageLogo = (page: Page): string | undefined =>
   page.system
