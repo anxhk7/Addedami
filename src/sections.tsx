@@ -27,6 +27,7 @@ import {
 import type { EmulatorInfo, EmulatorKind, SystemId } from './emulators.ts';
 import {
   EntryActions,
+  menuPointOf,
   RenameField,
   type CoverChoice,
   type EntryMenu,
@@ -870,7 +871,7 @@ function Tile(props: {
         // Right-click, Shift+F10 and the menu key all open its menu.
         onContextMenu={(event) => {
           event.preventDefault();
-          if (!selecting && !renaming) menu.current?.open();
+          if (!selecting && !renaming) menu.current?.open(menuPointOf(event));
         }}
         onKeyDown={(event) => {
           const grid = event.currentTarget.closest('.grid');

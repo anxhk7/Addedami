@@ -991,6 +991,29 @@ button.add-orb:active {
     flip-block flip-inline;
 }
 
+/* Where a right-click was; the menu it opened is anchored here. */
+.menu-point {
+  position: fixed;
+  anchor-name: --menu-point;
+  pointer-events: none;
+}
+
+/* Opened by a right-click: at the pointer, as Windows' menus open, and
+   flipped up or left to stay in the window. */
+.entry-actions.at-point {
+  position-anchor: --menu-point;
+  position-area: bottom span-right;
+  inset: auto;
+  width: max-content;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+}
+
 .entry-action {
   display: flex;
   gap: 10px;
