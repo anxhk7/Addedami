@@ -2476,29 +2476,10 @@ button.add-orb:active {
   }
 }
 
-/* Beside the open tab: its page's menu, also on right-click. */
-.tab-more {
-  display: grid;
-  flex: none;
-  place-items: center;
-  align-self: center;
-  width: 32px;
-  height: 32px;
-  margin-left: -4px;
-  padding: 0;
-  border: 1px solid var(--glass-edge);
-  border-radius: 50%;
-  background: var(--gloss), rgb(from var(--surface) r g b / 0.45);
-  color: var(--ink);
-}
-
-.tab-more:hover {
-  background-color: rgb(from var(--surface) r g b / 0.75);
-}
-
-.tab-more svg {
-  width: 18px;
-  height: 18px;
+/* The open page's ⋯, styled as the gear beside it. With no page open, as
+   on Settings, it keeps its room unseen. */
+.tab-more.unused {
+  visibility: hidden;
 }
 
 /* A tab being renamed: its name as a field, as wide as what's typed. */
