@@ -385,9 +385,13 @@ button.add-orb:active {
   margin: -5px;
   overflow-x: auto;
   overflow-y: hidden;
-  /* Tabs that don't fit fade out at the edge they continue past instead of
-     showing a scrollbar; the wheel and the arrow keys scroll them. The
-     scroll padding keeps the open tab clear of the fades. */
+}
+
+/* Tabs, or Show choices, that don't fit fade out at the edge they continue
+   past instead of showing a scrollbar; the wheel and the arrow keys scroll
+   them. The scroll padding keeps the open one clear of the fades. */
+.tabs,
+.view-toggle.filters {
   scrollbar-width: none;
   scroll-padding-inline: 28px;
   mask-image: linear-gradient(
@@ -1368,6 +1372,25 @@ button.add-orb:active {
 .view-toggle svg {
   width: 19px;
   height: 19px;
+}
+
+/* Right after the count, which then leaves the free room after them. */
+.count:has(+ .filters) {
+  margin-right: 0;
+}
+
+/* Counted as their least width when the toolbar wraps, so they shrink and
+   scroll before any other control moves to a second row. */
+.view-toggle.filters {
+  flex: 1 1 0;
+  min-width: 8rem;
+  max-width: max-content;
+  margin-right: auto;
+  overflow-x: auto;
+}
+
+.filters button {
+  flex: none;
 }
 
 /*

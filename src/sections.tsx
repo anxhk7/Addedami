@@ -74,14 +74,14 @@ const SORT_NAMES: Record<Sort, string> = {
   source: 'By source',
 };
 const FILTER_NAMES: Record<Filter, string> = {
-  all: 'Show all',
+  all: 'All',
   favorites: 'Favorites',
-  steam: 'Steam games',
-  epic: 'Epic games',
-  gog: 'GOG games',
-  store: 'Microsoft Store apps',
-  emulated: 'Emulated games',
-  programs: 'PC programs',
+  steam: 'Steam',
+  epic: 'Epic',
+  gog: 'GOG',
+  store: 'Store apps',
+  emulated: 'Emulated',
+  programs: 'Programs',
   hidden: 'Hidden',
 };
 
@@ -312,7 +312,7 @@ export function LibrarySection(props: {
     pageId ? `addedami.sort.${pageId}` : 'addedami.librarySort',
     sorts,
   );
-  // A search, and the Show menu, narrow what the page shows.
+  // A search, and the Show choices, narrow what the page shows.
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const filters = filtersFor(props.library);
@@ -485,6 +485,28 @@ export function LibrarySection(props: {
             {`${everything.length} of ${countOf(everything.length, shown)}`}
           </span>
         </p>
+        {/* In the room between the count and the search; more than fit
+            scroll sideways, as the tabs do. */}
+        {filters.length > 1 && (
+          <div
+            className="view-toggle words filters"
+            role="group"
+            aria-label="Show"
+            onWheel={(event) => {
+              event.currentTarget.scrollLeft += event.deltaY;
+            }}
+          >
+            {filters.map((id) => (
+              <button
+                key={id}
+                aria-pressed={showing === id}
+                onClick={() => setFilter(id)}
+              >
+                {FILTER_NAMES[id]}
+              </button>
+            ))}
+          </div>
+        )}
         {everything.length > 0 && (
           <input
             type="search"
@@ -495,21 +517,6 @@ export function LibrarySection(props: {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-        )}
-        {filters.length > 1 && (
-          <select
-            className="sort-select"
-            aria-label="Show"
-            title="Show"
-            value={showing}
-            onChange={(event) => setFilter(event.target.value as Filter)}
-          >
-            {filters.map((id) => (
-              <option key={id} value={id}>
-                {FILTER_NAMES[id]}
-              </option>
-            ))}
-          </select>
         )}
         {everything.length > 1 && (
           <select
@@ -597,21 +604,9 @@ export function LibrarySection(props: {
           </button>
         </div>
       ) : library.length === 0 && narrowed ? (
+        // Only a search can empty a page: each Show choice holds something.
         <div className="empty">
-          <p>
-            {search.trim()
-              ? `Nothing here matches “${search.trim()}”.`
-              : 'Nothing here to show.'}
-          </p>
-          <button
-            className="button plain"
-            onClick={() => {
-              setSearch('');
-              setFilter('all');
-            }}
-          >
-            Show everything
-          </button>
+          <p>Nothing here matches “{search.trim()}”.</p>
         </div>
       ) : library.length === 0 && props.libraryEmpty ? (
         <div className="empty">
