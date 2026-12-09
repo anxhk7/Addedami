@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type Ref,
 } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { SYSTEMS, type SystemId } from './emulators.ts';
 import { MAX_NAME, type Entry } from './library.ts';
 import { LOGOS } from './logos.ts';
@@ -34,15 +34,30 @@ import {
 /** Pick an image, go back to the entry's own cover, or a port's console. */
 export type CoverChoice = 'choose' | 'reset' | SystemId;
 
+/** Where a right-click was, for a menu to open at. */
+export type MenuPoint = { x: number; y: number };
+
 /** Opens an entry's menu from elsewhere: a right-click, or the menu key. */
-export type EntryMenu = { open: () => void };
+export type EntryMenu = { open: (at?: MenuPoint) => void };
+
+/**
+ * A right-click's place. Shift+F10 and the menu key report button -1 and no
+ * real place, so their menu opens where its ⋯ would open it.
+ */
+export const menuPointOf = (event: {
+  button: number;
+  clientX: number;
+  clientY: number;
+}): MenuPoint | undefined =>
+  event.button === 2 ? { x: event.clientX, y: event.clientY } : undefined;
 
 /**
  * A program's ⋯ button and the menu it opens: rename, show in folder,
  * change cover, move to another page, remove. Nothing destructive is one
  * stray click away; removing asks first.
  * The menu is a popover, so Esc or an outside click closes it. `placement`
- * picks where it sits: over a grid tile, or beside the cover flow caption.
+ * picks where it sits: over a grid tile, or beside the cover flow caption;
+ * opened by a right-click, it sits at the pointer instead.
  * Its buttons are made only while it's open: a page of hundreds of tiles
  * would otherwise hold hundreds of menus. `returnFocus` is where focus goes
  * when a menu opened by `ref` closes.
@@ -61,8 +76,12 @@ export function EntryActions(props: {
   const { entry, placement } = props;
   const bar = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [point, setPoint] = useState<MenuPoint | null>(null);
   useImperativeHandle(props.ref, () => ({
-    open: () => bar.current?.showPopover(),
+    open: (at) => {
+      flushSync(() => setPoint(at ?? null));
+      if (!bar.current?.matches(':popover-open')) bar.current?.showPopover();
+    },
   }));
   // The bar's view: its icons, the pages to move to, or confirming removal.
   const [mode, setMode] = useState<'actions' | 'move' | 'cover' | 'confirm'>(
@@ -133,11 +152,20 @@ export function EntryActions(props: {
       >
         <MoreIcon />
       </button>
+      {/* In the body: a transformed case would move a fixed child with it. */}
+      {point &&
+        createPortal(
+          <span
+            className="menu-point"
+            style={{ left: point.x, top: point.y }}
+          />,
+          document.body,
+        )}
       <div
         id={id}
         ref={bar}
         popover="auto"
-        className={`entry-actions ${placement}-actions${mode === 'actions' ? ' listing' : ' confirming'}${mode === 'move' || (mode === 'cover' && consoles.length) ? ' moving' : ''}`}
+        className={`entry-actions ${placement}-actions${mode === 'actions' ? ' listing' : ' confirming'}${mode === 'move' || (mode === 'cover' && consoles.length) ? ' moving' : ''}${point ? ' at-point' : ''}`}
         role="group"
         aria-label={`More actions for ${entry.name}`}
         onKeyDown={onBarKey}
@@ -154,6 +182,7 @@ export function EntryActions(props: {
           }
           setMode('actions');
           setOpen(false);
+          setPoint(null);
         }}
       >
         {/* Keyed views, so React mounts fresh buttons: reusing the trash

@@ -11,6 +11,7 @@ import { flushSync } from 'react-dom';
 import { initial, moveEntry, type Entry } from './library.ts';
 import {
   EntryActions,
+  menuPointOf,
   RenameField,
   type CoverChoice,
   type EntryMenu,
@@ -536,7 +537,7 @@ export function CoverFlow(props: {
           const on = (event.target as Element).closest<HTMLElement>('.cover');
           const index = Number(on?.dataset.index ?? target);
           if (index !== target) flushSync(() => setSelected(index));
-          menu.current?.open();
+          menu.current?.open(menuPointOf(event));
         }}
         onClickCapture={(event) => {
           if (swipe.current?.moved) event.stopPropagation();
