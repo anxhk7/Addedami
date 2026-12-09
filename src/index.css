@@ -2868,9 +2868,28 @@ button.add-orb:active {
     background: linear-gradient(180deg, #fff, var(--ink-muted));
   }
 
-  /* Some console logos are near black: they keep a pearl backing. */
+  /* On a tab a logo takes the tab's text color, as an icon does, with no
+     pearl backing; see darkLook in logos.ts. */
   .tab-logo,
-  .tab[aria-current='page'] .tab-logo,
+  .tab[aria-current='page'] .tab-logo {
+    --invert: 0.94;
+
+    background: none;
+  }
+
+  .tab[aria-current='page'] .tab-logo {
+    --invert: var(--on-accent-invert);
+  }
+
+  .tab-logo.mono {
+    filter: brightness(0) invert(var(--invert));
+  }
+
+  .tab-logo.lettered {
+    filter: grayscale(1) invert(var(--invert));
+  }
+
+  /* Some console logos are near black: they keep a pearl backing. */
   .system-logo,
   .console-logo img,
   .console-mark img {
