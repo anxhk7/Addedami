@@ -1,5 +1,4 @@
 import {
-  Fragment,
   StrictMode,
   useEffect,
   useLayoutEffect,
@@ -904,63 +903,50 @@ function App() {
                   );
                 }
                 return (
-                  <Fragment key={tab.id}>
-                    <button
-                      id={`${tab.id}-tab`}
-                      className={tab.logoOnly ? 'tab logo-only' : 'tab'}
-                      aria-current={tab.id === activeId ? 'page' : undefined}
-                      aria-controls={`${tab.id}-panel`}
-                      title={tab.title}
-                      data-menu={page && page === menuPage ? '' : undefined}
-                      onClick={() => setActive(tab.id)}
-                      onKeyDown={(event) => onNavKey(event, tab.id)}
-                      // Also Shift+F10, the menu key and controller X. A
-                      // finger's hold picks the tab up instead; touch has ⋯.
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        const { pointerType } =
-                          event.nativeEvent as PointerEvent;
-                        if (page && pointerType !== 'touch') openMenu(page.id);
-                      }}
-                      onPointerDown={(event) => {
-                        const bar = event.currentTarget.parentElement!;
-                        const items = [
-                          ...bar.querySelectorAll<HTMLElement>('.tab'),
-                        ];
-                        if (!page || items.length < 2) return;
-                        dragToReorder(
-                          event.nativeEvent,
-                          items[at],
-                          items,
-                          bar,
-                          (to) =>
-                            setPages((now) => ({
-                              ...now,
-                              list: moveEntry(now.list, page.id, to),
-                            })),
-                          true,
-                        );
-                      }}
+                  <button
+                    key={tab.id}
+                    id={`${tab.id}-tab`}
+                    className={tab.logoOnly ? 'tab logo-only' : 'tab'}
+                    aria-current={tab.id === activeId ? 'page' : undefined}
+                    aria-controls={`${tab.id}-panel`}
+                    title={tab.title}
+                    data-menu={page && page === menuPage ? '' : undefined}
+                    onClick={() => setActive(tab.id)}
+                    onKeyDown={(event) => onNavKey(event, tab.id)}
+                    // Also Shift+F10, the menu key and controller X. A
+                    // finger's hold picks the tab up instead; touch has the ⋯ by Settings.
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      const { pointerType } = event.nativeEvent as PointerEvent;
+                      if (page && pointerType !== 'touch') openMenu(page.id);
+                    }}
+                    onPointerDown={(event) => {
+                      const bar = event.currentTarget.parentElement!;
+                      const items = [
+                        ...bar.querySelectorAll<HTMLElement>('.tab'),
+                      ];
+                      if (!page || items.length < 2) return;
+                      dragToReorder(
+                        event.nativeEvent,
+                        items[at],
+                        items,
+                        bar,
+                        (to) =>
+                          setPages((now) => ({
+                            ...now,
+                            list: moveEntry(now.list, page.id, to),
+                          })),
+                        true,
+                      );
+                    }}
+                  >
+                    {tab.icon}
+                    <span
+                      className={tab.logoOnly ? 'visually-hidden' : undefined}
                     >
-                      {tab.icon}
-                      <span
-                        className={tab.logoOnly ? 'visually-hidden' : undefined}
-                      >
-                        {tab.title}
-                      </span>
-                    </button>
-                    {page && tab.id === activeId && (
-                      <button
-                        className="tab-more"
-                        popoverTarget={PAGE_MENU}
-                        aria-label={`Page actions for ${tab.title}`}
-                        title="Page actions"
-                        onClick={() => setMenuFor(null)}
-                      >
-                        <MoreIcon />
-                      </button>
-                    )}
-                  </Fragment>
+                      {tab.title}
+                    </span>
+                  </button>
                 );
               })}
             </nav>
@@ -972,6 +958,18 @@ function App() {
               onRename={setRenaming}
               onDone={focusTab}
             />
+            {/* The open page's menu, in one place by Settings so switching
+                pages moves nothing; it still opens under the open tab. Kept
+                in the layout, unseen, where no page is open. */}
+            <button
+              className={openPage ? 'gear tab-more' : 'gear tab-more unused'}
+              popoverTarget={PAGE_MENU}
+              aria-label={`Page actions for ${openPage?.name ?? ''}`}
+              title="Page actions"
+              onClick={() => setMenuFor(null)}
+            >
+              <MoreIcon />
+            </button>
             <button
               id="settings-tab"
               className="gear"

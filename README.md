@@ -162,8 +162,9 @@ games show their emulator's icon.
 - The library starts with two pages, shown as tabs at the top left: Games
   (emulator, Steam, Epic and PC games) and Apps (everything else). Settings
   is the gear at the top right.
-- Right-click a tab, or use the ⋯ beside the open one, to rename the page
-  where it stands, give it an icon, move it left or right, or remove it.
+- Right-click a tab, or use the ⋯ beside the gear for the open page, to
+  rename the page where it stands, give it an icon, move it left or right,
+  or remove it.
   Removing asks first and says which pages its games and programs go to.
   The menu key, Shift+F10 and a controller's X open it too.
 - Drag a tab to reorder the pages (on a touch screen, hold it first).

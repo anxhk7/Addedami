@@ -172,9 +172,8 @@ export function PagesSettings(props: {
             follow these now, as will new ones: changing a page moves them.
             Console games go to their console page, and Steam and Epic games to
             their store's page, when there is one. To rename, move or remove a
-            page, right-click its tab or use the ⋯ beside the open one; drag
-            tabs to reorder. To move items, use More actions or Select in grid
-            view.
+            page, right-click its tab or use the ⋯ beside Settings; drag tabs to
+            reorder. To move items, use More actions or Select in grid view.
           </p>
         </>
       )}
