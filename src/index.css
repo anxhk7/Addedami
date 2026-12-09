@@ -598,10 +598,21 @@ button.add-orb:active {
 }
 
 .count {
+  display: grid;
   margin: 0 auto 0 4px;
   color: var(--ink-muted);
   font-size: 1.05rem;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The shown count over the widest it can be, which only holds the room. */
+.count > span {
+  grid-area: 1 / 1;
+}
+
+.count > [aria-hidden] {
+  visibility: hidden;
 }
 
 .hint {

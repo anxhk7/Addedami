@@ -473,9 +473,16 @@ export function LibrarySection(props: {
       <header className="toolbar">
         <h1 className="visually-hidden">{props.title}</h1>
         <p className="count">
-          {narrowed
-            ? `${library.length} of ${countOf(unhidden, shown)}`
-            : countOf(library.length, shown)}
+          <span>
+            {narrowed
+              ? `${library.length} of ${countOf(unhidden, shown)}`
+              : countOf(library.length, shown)}
+          </span>
+          {/* As wide as the count gets while searching, so typing never
+              changes which controls fit on the toolbar's first row. */}
+          <span aria-hidden="true">
+            {`${everything.length} of ${countOf(everything.length, shown)}`}
+          </span>
         </p>
         {everything.length > 0 && (
           <input
@@ -518,7 +525,8 @@ export function LibrarySection(props: {
             ))}
           </select>
         )}
-        {view === 'grid' && library.length > 0 && (
+        {/* Kept while a search shows nothing, so the toolbar holds still. */}
+        {view === 'grid' && everything.length > 0 && (
           <button
             className="button plain select-toggle"
             aria-pressed={selection !== null}
