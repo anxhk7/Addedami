@@ -484,8 +484,8 @@ button.add-orb:active {
 /* Console logos come in every color, some white, some near black. A pearl
    backing keeps each one as it is in Settings, on the navy tab too. Side
    padding matches the radius (half the height): less, and the rounded
-   ends cut into the logo. Alone the logo names the page, so it is as large
-   as the tab allows; beside a renamed page's name it gives way to it. */
+   ends cut into the logo. The logo names the page, so it is as large as
+   the tab allows. */
 .tab-logo {
   flex: none;
   box-sizing: content-box;
@@ -494,12 +494,6 @@ button.add-orb:active {
   padding: 3px 17px;
   border-radius: 999px;
   object-fit: contain;
-}
-
-.tab:not(.logo-only) .tab-logo {
-  max-width: 64px;
-  height: 20px;
-  padding: 3px 13px;
 }
 
 .tab[aria-current='page'] .tab-logo {

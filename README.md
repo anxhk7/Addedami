@@ -165,7 +165,8 @@ games show their emulator's icon.
   is the gear at the top right.
 - Right-click a tab, or use the ⋯ beside the gear for the open page, to
   rename the page where it stands, give it an icon, move it left or right,
-  or remove it.
+  or remove it. A console or store page is named by its logo, so it has no
+  Rename.
   Removing asks first and says which pages its games and programs go to.
   The menu key, Shift+F10 and a controller's X open it too.
 - Drag a tab to reorder the pages (on a touch screen, hold it first).
@@ -175,10 +176,10 @@ games show their emulator's icon.
 - **Add console page** makes a page for one console, such as GameCube or Wii.
   It holds that console's emulator games, including ones added later;
   Addedami reads each disc to tell GameCube from Wii. Its tab shows the
-  console's logo, with the page's name beside it if you rename it.
+  console's logo.
 - **Add Steam page** and **Add Epic page** make a page for one store's games,
   including ones added later, so they sit apart from other PC games. Its tab
-  shows the store's logo, with the page's name beside it if you rename it.
+  shows the store's logo.
 - Anything added while a page is open goes on that page. On a console or
   store page, other games and programs go where Settings sends them instead,
   and move to their own page once it's made.

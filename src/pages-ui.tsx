@@ -262,11 +262,10 @@ const madeName = (page: Page) =>
         : undefined;
 
 /**
- * A console or store page still named as it was made shows only the logo, in
- * its tab and in the Move list; renamed, its name goes beside the logo.
+ * A console or store page with a logo shows only the logo, in its tab and in
+ * the Move list. The logo is its name, so it has no Rename.
  */
-export const logoOnly = (page: Page) =>
-  Boolean(pageLogo(page)) && page.name === madeName(page);
+export const logoOnly = (page: Page) => Boolean(pageLogo(page));
 
 /** The logo, or the name where there's no logo. Decoration: the name is
  * always written out beside it for screen readers. */
@@ -374,15 +373,15 @@ export function PageMenu(props: {
     }
     return (
       <Fragment key="menu">
-        {/* Focused when Cancel brings the menu back. */}
-        <button
-          className="add-menu-item"
-          role="menuitem"
-          autoFocus
-          onClick={() => close(() => props.onRename(page.id))}
-        >
-          Rename
-        </button>
+        {!logoOnly(page) && (
+          <button
+            className="add-menu-item"
+            role="menuitem"
+            onClick={() => close(() => props.onRename(page.id))}
+          >
+            Rename
+          </button>
+        )}
         {/* A console or store page shows its logo, not an icon. */}
         {!madeName(page) && (
           <button
@@ -409,9 +408,11 @@ export function PageMenu(props: {
         >
           Move right
         </button>
+        {/* Focused when Cancel brings the menu back. */}
         <button
           className="add-menu-item danger"
           role="menuitem"
+          autoFocus
           disabled={pages.list.length < 2}
           onClick={() => setMode('remove')}
         >
