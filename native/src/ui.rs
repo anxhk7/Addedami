@@ -1,16 +1,14 @@
 use crate::{
     catalog,
-    library::{self, Folder, Library, Sources},
+    library::{self, Library},
+    store::{self, Change, Edits, Update},
     thumbnails::{Images, Thumbnails},
 };
 use eframe::egui::{self, *};
 use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
-    sync::{
-        Arc,
-        mpsc::{self, Receiver, TryRecvError},
-    },
+    sync::mpsc::{self, Receiver, TryRecvError},
     thread,
 };
 
@@ -23,14 +21,18 @@ const CANVAS: Color32 = Color32::from_rgb(10, 23, 42);
 
 pub struct App {
     logo: TextureHandle,
-    sources: Sources,
-    lib: Arc<Library>,
-    scan: Option<Receiver<Library>>,
+    lib: Box<Library>,
+    scan: Option<Receiver<Result<Update, String>>>,
+    saving: Option<Receiver<()>>,
     art: Option<Thumbnails>,
     query: String,
     filter: &'static str,
     counts: BTreeMap<&'static str, usize>,
     favorites: usize,
+    hidden: usize,
+    order: Vec<usize>,
+    rename: Option<(usize, String)>,
+    review: bool,
     visible: Vec<usize>,
     reset_scroll: bool,
     settings: bool,
@@ -71,14 +73,18 @@ impl App {
         ctx.set_style(style);
         let mut app = Self {
             logo: ctx.load_texture("Addedami", image, TextureOptions::LINEAR),
-            sources: Sources::default(),
-            lib: Arc::default(),
+            lib: Box::default(),
             scan: None,
+            saving: None,
             art: None,
             query: String::new(),
             filter: "All games",
             counts: BTreeMap::new(),
             favorites: 0,
+            hidden: 0,
+            order: Vec::new(),
+            rename: None,
+            review: false,
             visible: vec![],
             reset_scroll: false,
             settings: false,
@@ -86,19 +92,23 @@ impl App {
             confirm: None,
             trusted: HashSet::new(),
         };
-        app.rescan(ctx);
+        app.run(ctx, Change::Refresh);
         app
     }
 
-    fn rescan(&mut self, ctx: &Context) {
+    fn run(&mut self, ctx: &Context, change: Change) {
+        if self.scan.is_some() {
+            return;
+        }
         let (tx, rx) = mpsc::channel();
+        let (saving, done) = mpsc::channel();
+        self.saving = (!matches!(change, Change::Refresh)).then_some(done);
         self.scan = Some(rx);
         self.message = None;
         self.confirm = None;
-        let sources = self.sources.clone();
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let _ = tx.send(library::scan(sources));
+            let _ = tx.send(store::run(change, saving));
             ctx.request_repaint();
         });
     }
@@ -106,25 +116,55 @@ impl App {
     fn refresh(&mut self, ctx: &Context) {
         if let Some(rx) = &self.scan {
             match rx.try_recv() {
-                Ok(lib) => {
+                Ok(Ok(update)) => {
                     self.scan = None;
                     self.confirm = None;
+                    let edited = matches!(update, Update::Edited(..));
+                    match update {
+                        Update::Scanned(lib) => {
+                            self.lib = lib;
+                            self.order = (0..self.lib.games.len()).collect();
+                            self.art = Some(Thumbnails::new(ctx.clone(), self.lib.covers.clone()));
+                        }
+                        Update::Edited(index, edits) => {
+                            let game = &mut self.lib.games[index];
+                            let renamed = game.edits.title != edits.title;
+                            game.apply(edits);
+                            if renamed {
+                                self.order.sort_unstable_by(|&a, &b| {
+                                    let (a, b) = (&self.lib.games[a], &self.lib.games[b]);
+                                    a.search.cmp(&b.search).then_with(|| a.path.cmp(&b.path))
+                                });
+                            }
+                        }
+                    }
                     self.counts.clear();
-                    self.favorites = lib.games.iter().filter(|g| g.favorite).count();
-                    for game in &lib.games {
+                    self.hidden = 0;
+                    self.favorites = 0;
+                    for game in &self.lib.games {
+                        if game.hidden {
+                            self.hidden += 1;
+                            continue;
+                        }
+                        self.favorites += usize::from(game.favorite);
                         *self
                             .counts
                             .entry(catalog::system_name(game.system))
                             .or_default() += 1;
                     }
-                    self.lib = Arc::new(lib);
-                    self.art = Some(Thumbnails::new(ctx.clone(), self.lib.clone()));
-                    if !matches!(self.filter, "All games" | "Favorites")
+                    if !matches!(self.filter, "All games" | "Favorites" | "Hidden")
                         && !self.counts.contains_key(self.filter)
                     {
                         self.filter = "All games";
                     }
                     self.filter_games();
+                    if edited {
+                        self.reset_scroll = false;
+                    }
+                }
+                Ok(Err(err)) => {
+                    self.scan = None;
+                    self.message = Some(format!("Could not save the library change. {err}"));
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.scan = None;
@@ -141,9 +181,13 @@ impl App {
     fn filter_games(&mut self) {
         let query = self.query.trim().to_lowercase();
         self.visible.clear();
-        for (i, game) in self.lib.games.iter().enumerate() {
+        for &i in &self.order {
+            let game = &self.lib.games[i];
+            if game.hidden != (self.filter == "Hidden") {
+                continue;
+            }
             let matches = match self.filter {
-                "All games" => true,
+                "All games" | "Hidden" => true,
                 "Favorites" => game.favorite,
                 console => catalog::system_name(game.system) == console,
             };
@@ -177,8 +221,9 @@ impl App {
         ui.add_space(21.);
         let mut selected = self.filter;
         for (name, count) in [
-            ("All games", self.lib.games.len()),
+            ("All games", self.lib.games.len() - self.hidden),
             ("Favorites", self.favorites),
+            ("Hidden", self.hidden),
         ] {
             if nav(ui, name, count, selected == name) {
                 selected = name;
@@ -224,7 +269,7 @@ impl App {
                 )
                 .clicked()
             {
-                self.rescan(ui.ctx());
+                self.run(ui.ctx(), Change::Refresh);
             }
             let settings = if self.lib.issues.is_empty() {
                 "Emulators & folders".to_string()
@@ -313,6 +358,7 @@ impl App {
             scroll = scroll.vertical_scroll_offset(0.);
         }
         let mut clicked = None;
+        let mut change = None;
         scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
             for row in rows {
                 let (_, rect) = ui.allocate_space(vec2(width, h));
@@ -326,7 +372,7 @@ impl App {
                         rect.min + vec2(col as f32 * (w + gap), 0.),
                         vec2(w, h),
                     );
-                    let art = self.art.as_mut().and_then(|a| a.get(index));
+                    let art = self.art.as_mut().and_then(|a| a.get(index, game));
                     let response = ui
                         .interact(card, ui.id().with(index), Sense::click())
                         .on_hover_cursor(CursorIcon::PointingHand);
@@ -334,8 +380,42 @@ impl App {
                     if response.clicked() {
                         clicked = Some(index);
                     }
+                    if self.scan.is_none() {
+                        response.context_menu(|ui| {
+                            let mut edits = game.edits.clone();
+                            if ui
+                                .button(if game.favorite {
+                                    "Remove from favorites"
+                                } else {
+                                    "Add to favorites"
+                                })
+                                .clicked()
+                            {
+                                edits.favorite = Some(!game.favorite);
+                            } else if ui.button("Rename…").clicked() {
+                                self.rename = Some((index, game.name.clone()));
+                                ui.close();
+                                return;
+                            } else if ui
+                                .button(if game.hidden {
+                                    "Unhide game"
+                                } else {
+                                    "Hide game"
+                                })
+                                .clicked()
+                            {
+                                edits.hidden = Some(!game.hidden);
+                            } else if ui.button("Reset game edits").clicked() {
+                                edits = Edits::default();
+                            } else {
+                                return;
+                            }
+                            change = Some(Change::Edit(index, game.path.clone(), edits));
+                            ui.close();
+                        });
+                    }
                     response.on_hover_text(format!(
-                        "Play {} with {}\n{}",
+                        "Play {} with {}\n{}\nRight-click to edit",
                         game.name,
                         install.emu.name,
                         game.path.display()
@@ -343,6 +423,9 @@ impl App {
                 }
             }
         });
+        if let Some(change) = change {
+            self.run(ui.ctx(), change);
+        }
         if let Some(index) = clicked {
             self.launch(index);
         }
@@ -350,48 +433,246 @@ impl App {
 
     fn setup(&mut self, ctx: &Context) {
         let mut open = self.settings;
-        Window::new("Emulators & folders").open(&mut open).default_width(515.).show(ctx, |ui| {
-            ui.colored_label(MUTED,"Folder and emulator changes last until you close this preview.");
-            ui.add_enabled_ui(self.scan.is_none(),|ui| {
-                if ui.button("Choose emulator…").clicked()
-                    && let Some(path) = rfd::FileDialog::new().add_filter("Emulator",&["exe"]).pick_file() {
-                    if let Some(emu) = catalog::identify(&path) {
-                        self.sources.executables.insert(emu.id.into(),path);
-                        self.rescan(ctx);
+        let mut action = None;
+        let lib = &self.lib;
+        let window = Window::new("Emulators & folders")
+            .open(&mut open)
+            .min_width(400.)
+            .default_width(540.);
+        window.show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    MUTED,
+                    if lib.imported {
+                        "Using imported 0.3.0 data"
                     } else {
-                        self.message = Some("Unrecognized emulator. Choose an executable with its original filename.".into());
+                        "Reading 0.3.0 data live"
+                    },
+                );
+                if ui
+                    .add_enabled(
+                        self.scan.is_none() && lib.import_ready,
+                        Button::new(if lib.imported {
+                            "Review import"
+                        } else {
+                            "Review & import…"
+                        }),
+                    )
+                    .clicked()
+                {
+                    self.review = true;
+                }
+            });
+            if let Some(message) = &self.message {
+                ui.colored_label(Color32::LIGHT_RED, message);
+            }
+            ui.add_enabled_ui(self.scan.is_none(), |ui| {
+                if ui.button("Choose emulator…").clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Emulator", &["exe"])
+                        .pick_file()
+                {
+                    if let Some(emu) = catalog::identify(&path) {
+                        action = Some(Change::Emulator(emu.id.into(), Some(path)));
+                    } else {
+                        self.message =
+                            Some("Choose an emulator with its original filename.".into());
                     }
                 }
-                let mut add = None;
-                ScrollArea::vertical().max_height(360.).show(ui, |ui| {
-                    for install in &self.lib.installs {
+                ScrollArea::vertical().max_height(355.).show(ui, |ui| {
+                    if !lib.sources.folders.is_empty() || !lib.sources.executables.is_empty() {
+                        ui.heading("Saved choices");
+                        ui.colored_label(MUTED, "Removing a choice leaves all files on disk.");
+                    }
+                    for (id, path) in &lib.sources.executables {
+                        ui.horizontal(|ui| {
+                            if ui.button("Use default").clicked() {
+                                action = Some(Change::Emulator(id.clone(), None));
+                            }
+                            ui.label(path.display().to_string());
+                        });
+                    }
+                    for folder in &lib.sources.folders {
+                        ui.horizontal(|ui| {
+                            let locate = ui
+                                .button("Locate…")
+                                .on_hover_text("Reconnect a moved folder");
+                            if locate.clicked()
+                                && let Some(path) = rfd::FileDialog::new().pick_folder()
+                            {
+                                action = Some(Change::Locate(folder.clone(), path));
+                            }
+                            if ui.button("Remove").clicked() {
+                                action = Some(Change::RemoveFolder(folder.clone()));
+                            }
+                            ui.label(format!("{}  /  {}", folder.emulator, folder.path.display()));
+                        });
+                    }
+                    for install in &lib.installs {
                         ui.separator();
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(install.emu.name).strong());
-                            if install.automatic {ui.colored_label(MINT,"Detected");}
-                            ui.with_layout(Layout::right_to_left(Align::Center),|ui| {
-                                if ui.button("Add games folder…").clicked() {add=Some(install.emu.id);}
+                            if install.automatic {
+                                ui.colored_label(MINT, "Detected");
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.button("Add games folder…").clicked()
+                                    && let Some(path) = rfd::FileDialog::new().pick_folder()
+                                {
+                                    action = Some(Change::AddFolder(install.emu.id.into(), path));
+                                }
                             });
                         });
-                        ui.label(RichText::new(install.path.display().to_string()).size(13.).color(MUTED));
+                        ui.label(
+                            RichText::new(install.path.display().to_string())
+                                .size(13.)
+                                .color(MUTED),
+                        );
                     }
-                    if !self.lib.issues.is_empty() {
-                        ui.separator();
+                    ui.separator();
+                    ui.label(format!("Reused {} cached disc headers", lib.reused_headers));
+                    if !lib.issues.is_empty() {
                         ui.heading("Scan notes");
-                        for issue in &self.lib.issues {ui.label(issue);}
+                        for issue in &lib.issues {
+                            ui.label(issue);
+                        }
                     }
                 });
-                if let Some(id) = add && let Some(path) = rfd::FileDialog::new().pick_folder() {
-                    self.sources.folders.push(Folder{emulator:id.into(),path,recursive:true,removed:vec![]});
-                    self.rescan(ctx);
-                }
             });
         });
         self.settings = open;
+        if let Some(action) = action {
+            self.run(ctx, action);
+        }
+    }
+
+    fn review_import(&mut self, ctx: &Context) {
+        let profile = &self.lib.legacy;
+        let mut executables: Vec<_> = profile.executables.iter().collect();
+        executables.sort_unstable_by_key(|(id, _)| *id);
+        let folders_at = executables.len();
+        let games_at = folders_at + profile.folders.len();
+        let total = games_at + profile.entries.len();
+        let imported = self.lib.imported;
+        let modal = Modal::new(Id::new("import")).show(ctx, |ui| {
+            ui.set_width(510.);
+            ui.heading("Addedami 0.3.0 library");
+            ui.colored_label(
+                MINT,
+                format!(
+                    "{} emulators   /   {} folders   /   {} games",
+                    executables.len(),
+                    profile.folders.len(),
+                    profile.entries.len()
+                ),
+            );
+            if imported {
+                ui.label(
+                    "Switching back removes the saved copy and reads 0.3.0 live again. \
+                    Your native choices and game edits stay in place.",
+                );
+            } else {
+                ui.label(
+                    "Save a copy of the listed entries, including titles, icons and favorites. \
+                    Future edits in 0.3.0 will stop syncing. Games and covers stay in place.",
+                );
+            }
+            ui.separator();
+            ScrollArea::vertical()
+                .max_height(216.)
+                .show_rows(ui, 19., total, |ui, rows| {
+                    for i in rows {
+                        let (kind, id, path) = if i < folders_at {
+                            ("Emulator", executables[i].0, executables[i].1)
+                        } else if i < games_at {
+                            let folder = &profile.folders[i - folders_at];
+                            ("Folder", &folder.emulator, &folder.path)
+                        } else {
+                            let game = &profile.entries[i - games_at];
+                            ("Game", &game.emulator, &game.target)
+                        };
+                        ui.horizontal(|ui| {
+                            ui.allocate_ui(vec2(70., 19.), |ui| {
+                                ui.colored_label(MUTED, kind);
+                            });
+                            let label = format!("{}  /  {}", id, path.display());
+                            ui.add(Label::new(&label).truncate()).on_hover_text(label);
+                        });
+                    }
+                });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Close").clicked() {
+                    self.review = false;
+                }
+                let action = if imported {
+                    "Switch back to live data"
+                } else {
+                    "Import snapshot"
+                };
+                let button = Button::new(RichText::new(action).color(CANVAS)).fill(MINT);
+                ui.add_enabled(imported || total > 0, button).clicked()
+            })
+            .inner
+        });
+        if modal.inner {
+            let change = if imported {
+                Change::UseLive
+            } else {
+                Change::Import(profile.clone())
+            };
+            self.review = false;
+            self.run(ctx, change);
+        }
+        if modal.should_close() {
+            self.review = false;
+        }
+    }
+
+    fn rename_game(&mut self, ctx: &Context) {
+        let Some((index, mut title)) = self.rename.take() else {
+            return;
+        };
+        let modal = Modal::new(Id::new("rename")).show(ctx, |ui| {
+            ui.heading("Rename game");
+            let input = ui.add(
+                TextEdit::singleline(&mut title)
+                    .desired_width(340.)
+                    .char_limit(200),
+            );
+            input.request_focus();
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    return Some(false);
+                }
+                if !title.trim().is_empty()
+                    && (ui.button("Save title").clicked()
+                        || ui.input(|i| i.key_pressed(Key::Enter)))
+                {
+                    return Some(true);
+                }
+                None
+            })
+            .inner
+        });
+        if modal.inner == Some(true) {
+            let game = &self.lib.games[index];
+            let mut edits = game.edits.clone();
+            edits.title = Some(title.trim().into());
+            self.run(ctx, Change::Edit(index, game.path.clone(), edits));
+        } else if modal.inner.is_none() && !modal.should_close() {
+            self.rename = Some((index, title));
+        }
     }
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(done) = self.saving.take() {
+            let _ = done.recv();
+        }
+    }
+
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.refresh(ctx);
         SidePanel::left("navigation")
@@ -405,6 +686,10 @@ impl eframe::App for App {
         if self.settings {
             self.setup(ctx);
         }
+        if self.review {
+            self.review_import(ctx);
+        }
+        self.rename_game(ctx);
         if let Some(index) = self.confirm {
             let exe = &self.lib.installs[self.lib.games[index].install].path;
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {

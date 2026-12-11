@@ -1,11 +1,9 @@
-use crate::{art, library::Library};
+use crate::{art, library::Game};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::{
     collections::HashMap,
-    sync::{
-        Arc,
-        mpsc::{self, Receiver, SyncSender},
-    },
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, SyncSender},
     thread,
 };
 
@@ -21,22 +19,21 @@ struct Slot {
 }
 
 pub struct Thumbnails {
-    jobs: SyncSender<usize>,
+    jobs: SyncSender<(usize, Game)>,
     results: Receiver<(usize, Images<ColorImage>)>,
     cache: HashMap<usize, Slot>,
     tick: u64,
 }
 
 impl Thumbnails {
-    pub fn new(ctx: Context, lib: Arc<Library>) -> Self {
-        let (jobs, queue) = mpsc::sync_channel::<usize>(24);
+    pub fn new(ctx: Context, covers: PathBuf) -> Self {
+        let (jobs, queue) = mpsc::sync_channel::<(usize, Game)>(24);
         let (sender, results) = mpsc::sync_channel(8);
         thread::spawn(move || {
-            for index in queue {
-                let game = &lib.games[index];
+            for (index, game) in queue {
                 let images = Images {
-                    cover: art::cover(game, &lib.covers),
-                    icon: art::icon(game),
+                    cover: art::cover(&game, &covers),
+                    icon: art::icon(&game),
                 };
                 if sender.send((index, images)).is_err() {
                     break;
@@ -64,10 +61,10 @@ impl Thumbnails {
         }
     }
 
-    pub fn get(&mut self, index: usize) -> Option<&Images<TextureHandle>> {
+    pub fn get(&mut self, index: usize, game: &Game) -> Option<&Images<TextureHandle>> {
         self.tick += 1;
         if !self.cache.contains_key(&index) {
-            self.jobs.try_send(index).ok()?;
+            self.jobs.try_send((index, game.clone())).ok()?;
             if self.cache.len() >= 128 {
                 let oldest = *self.cache.iter().min_by_key(|(_, s)| s.used).unwrap().0;
                 self.cache.remove(&oldest);
