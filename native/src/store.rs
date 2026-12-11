@@ -24,6 +24,8 @@ pub enum Change {
     RemoveFolder(Folder),
     Locate(Folder, PathBuf),
     Edit(usize, PathBuf, Edits),
+    Cover(usize, PathBuf, Option<PathBuf>),
+    Downloads(bool),
     Import(Arc<Legacy>),
     UseLive,
 }
@@ -31,6 +33,7 @@ pub enum Change {
 pub enum Update {
     Scanned(Box<Library>),
     Edited(usize, Edits),
+    Cover(usize),
 }
 
 pub fn run(change: Change, saving: Sender<()>) -> std::result::Result<Update, String> {
@@ -56,6 +59,11 @@ pub fn run(change: Change, saving: Sender<()>) -> std::result::Result<Update, St
         db.save_edit(&path, &edits).map_err(|e| e.to_string())?;
         return Ok(Update::Edited(index, edits));
     }
+    if let Change::Cover(index, game, source) = change {
+        db.set_cover(&game, source.as_deref())
+            .map_err(|e| e.to_string())?;
+        return Ok(Update::Cover(index));
+    }
     db.change(change).map_err(|e| e.to_string())?;
     // Shutdown only waits for the transaction, never for filesystem discovery.
     drop(saving);
@@ -69,9 +77,12 @@ impl Store {
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(2))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        match version {
-            0 => {
-                let tx = db.transaction()?;
+        if !(0..=2).contains(&version) {
+            return Err(format!("Unsupported library version {version}").into());
+        }
+        if version < 2 {
+            let tx = db.transaction()?;
+            if version == 0 {
                 tx.execute_batch("
                     CREATE TABLE emulators (id TEXT PRIMARY KEY, path TEXT NOT NULL);
                     CREATE TABLE folders (emulator TEXT NOT NULL, id TEXT NOT NULL,
@@ -80,13 +91,51 @@ impl Store {
                     CREATE TABLE legacy (id INTEGER PRIMARY KEY CHECK(id=1), profile BLOB NOT NULL);
                     CREATE TABLE discs (id TEXT PRIMARY KEY, size INTEGER NOT NULL,
                         created INTEGER NOT NULL, modified INTEGER NOT NULL, system TEXT NOT NULL, code TEXT NOT NULL);
-                    PRAGMA user_version=1;")?;
-                tx.commit()?;
+                ")?;
             }
-            1 => (),
-            _ => return Err(format!("Unsupported library version {version}").into()),
+            tx.execute_batch("
+                CREATE TABLE covers (id TEXT PRIMARY KEY, png BLOB NOT NULL);
+                CREATE TABLE artwork_settings (id INTEGER PRIMARY KEY CHECK(id=1), downloads INTEGER NOT NULL);
+                INSERT INTO artwork_settings VALUES (1,1);
+                PRAGMA user_version=2;")?;
+            tx.commit()?;
         }
         Ok(Self(db))
+    }
+
+    pub fn artwork(&self) -> Result<(PathBuf, bool)> {
+        let file = self.0.path().ok_or("Missing library location")?;
+        let enabled = self.0.query_row(
+            "SELECT downloads FROM artwork_settings WHERE id=1",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok((PathBuf::from(file), enabled))
+    }
+
+    pub fn cover(&self, game: &Path) -> Option<Vec<u8>> {
+        self.0
+            .query_row(
+                "SELECT png FROM covers WHERE id=? AND length(png)<=1048576",
+                [key(game)],
+                |row| row.get(0),
+            )
+            .ok()
+    }
+
+    pub fn set_cover(&self, game: &Path, source: Option<&Path>) -> Result<()> {
+        if let Some(path) = source {
+            let png = crate::art::chosen_cover(path)
+                .ok_or("Choose a valid PNG or JPEG up to 12 MB and 4096 pixels per side.")?;
+            self.0.execute(
+                "INSERT OR REPLACE INTO covers VALUES (?,?)",
+                params![key(game), png],
+            )?;
+        } else {
+            self.0
+                .execute("DELETE FROM covers WHERE id=?", [key(game)])?;
+        }
+        Ok(())
     }
 
     pub fn sources(&self) -> Result<Sources> {
@@ -201,6 +250,8 @@ impl Store {
                 let replacement = format!("{}\\", target.trim_end_matches('\\'));
                 tx.execute("UPDATE edits SET id=?1 || substr(id,length(?2)+1) WHERE substr(id,1,length(?2))=?2",
                     params![replacement,prefix])?;
+                tx.execute("UPDATE covers SET id=?1 || substr(id,length(?2)+1) WHERE substr(id,1,length(?2))=?2",
+                    params![replacement,prefix])?;
             }
             Change::Import(profile) => {
                 tx.execute(
@@ -211,7 +262,13 @@ impl Store {
             Change::UseLive => {
                 tx.execute("DELETE FROM legacy", [])?;
             }
-            Change::Refresh | Change::Edit(..) => unreachable!(),
+            Change::Downloads(enabled) => {
+                tx.execute(
+                    "UPDATE artwork_settings SET downloads=? WHERE id=1",
+                    [enabled],
+                )?;
+            }
+            Change::Refresh | Change::Edit(..) | Change::Cover(..) => unreachable!(),
         }
         tx.commit()?;
         Ok(())

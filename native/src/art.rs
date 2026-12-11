@@ -1,10 +1,10 @@
-use crate::library::Game;
+use crate::{library::Game, providers::Lookup};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use eframe::egui::ColorImage;
 use std::{
     fs::{self, File},
     io::{Cursor, Read},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 fn header(path: &Path, size: u64) -> Option<Vec<u8>> {
@@ -25,9 +25,12 @@ fn code(bytes: &[u8], offset: usize, len: usize) -> Option<String> {
 }
 
 pub fn dolphin_header(path: &Path) -> (Option<&'static str>, Option<String>) {
-    let Some(head) = header(path, 65536) else {
+    let Some(mut head) = header(path, 65536) else {
         return (None, None);
     };
+    if head.starts_with(&0xb10bc001u32.to_le_bytes()) {
+        head = crate::identify::gcz(path, &head).unwrap_or_default();
+    }
     let word = |at: usize| {
         head.get(at..at + 4)
             .map(|s| u32::from_be_bytes(s.try_into().unwrap()) as usize)
@@ -59,10 +62,16 @@ fn cache_key(game: &Game) -> Option<String> {
     let path = &game.path;
     let system = game.system;
     let id = match system {
+        "ps1" | "psp" if path.extension()?.eq_ignore_ascii_case("pbp") => {
+            crate::identify::pbp(path)?
+        }
         "ps1" | "ps2" | "dreamcast" | "saturn" => crate::disc::serial(path, system)?,
         "gamecube" | "wii" | "dolphin" => {
             return game.disc_code.clone().or_else(|| dolphin_header(path).1);
         }
+        "n3ds" => return Some(format!("3ds-{}", crate::identify::n3ds(path)?)),
+        "wiiu" if path.extension()?.eq_ignore_ascii_case("rpx") => crate::identify::wii_u(path)?,
+        "ps3" => crate::identify::ps3(path)?,
         "nds" => return Some(format!("ds-{}", code(&header(path, 16)?, 12, 4)?)),
         "gba" => code(&header(path, 176)?, 172, 4)?,
         "n64" => {
@@ -96,7 +105,7 @@ fn cache_key(game: &Game) -> Option<String> {
     Some(format!("{system}-{id}"))
 }
 
-fn decode(bytes: &[u8]) -> Option<ColorImage> {
+fn thumbnail(bytes: &[u8], full: bool) -> Option<image::DynamicImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -105,44 +114,91 @@ fn decode(bytes: &[u8]) -> Option<ColorImage> {
     limits.max_image_height = Some(4096);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let img = reader.decode().ok()?.thumbnail(320, 440).to_rgba8();
+    if !matches!(
+        reader.format()?,
+        image::ImageFormat::Png | image::ImageFormat::Jpeg
+    ) {
+        return None;
+    }
+    let mut img = reader.decode().ok()?;
+    if full {
+        let front = (img.height() * 7 + 5) / 10;
+        if img.width() <= front || front == 0 {
+            return None;
+        }
+        img = img.crop_imm(img.width() - front, 0, front, img.height());
+    }
+    if img.width() > 320 || img.height() > 440 {
+        img = img.thumbnail(320, 440);
+    }
+    Some(img)
+}
+
+pub fn normalized(bytes: &[u8], full: bool) -> Option<Vec<u8>> {
+    let mut out = Cursor::new(Vec::new());
+    thumbnail(bytes, full)?
+        .write_to(&mut out, image::ImageFormat::Png)
+        .ok()?;
+    Some(out.into_inner())
+}
+
+pub fn chosen_cover(path: &Path) -> Option<Vec<u8>> {
+    normalized(&read_limited(path)?, false)
+}
+
+pub fn decode(bytes: &[u8]) -> Option<ColorImage> {
+    let img = thumbnail(bytes, false)?.to_rgba8();
     Some(ColorImage::from_rgba_unmultiplied(
         [img.width() as usize, img.height() as usize],
         &img,
     ))
 }
 
-fn load(path: &Path) -> Option<ColorImage> {
+fn read_limited(path: &Path) -> Option<Vec<u8>> {
     if fs::metadata(path).ok()?.len() > 12 * 1024 * 1024 {
         return None;
     }
-    decode(&header(path, 12 * 1024 * 1024)?)
+    header(path, 12 * 1024 * 1024)
 }
 
-pub fn cover(game: &Game, cache: &Path) -> Option<ColorImage> {
+pub fn load(path: &Path) -> Option<ColorImage> {
+    decode(&read_limited(path)?)
+}
+
+pub fn local(game: &Game, cache: &Path) -> (Option<ColorImage>, Option<Lookup>) {
     let beside = |ext: &str| game.path.with_extension(ext);
-    let named = || -> Option<PathBuf> {
-        let stem = game.path.file_stem()?.to_str()?.to_ascii_lowercase();
-        let words = stem
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        Some(cache.join(format!("{}-~{words}.jpg", game.system)))
-    };
-    game.custom
-        .iter()
-        .find_map(|file| load(file))
-        .or_else(|| {
-            ["png", "jpg", "jpeg"]
-                .iter()
-                .find_map(|ext| load(&beside(ext)))
-        })
-        .or_else(|| load(&cache.join(format!("{}.jpg", cache_key(game)?))))
-        .or_else(|| load(&named()?))
+    let image = game.custom.iter().find_map(|file| load(file)).or_else(|| {
+        ["png", "jpg", "jpeg"]
+            .iter()
+            .find_map(|ext| load(&beside(ext)))
+    });
+    if image.is_some() {
+        return (image, None);
+    }
+    let name =
+        crate::providers::words(&game.path.file_stem().unwrap_or_default().to_string_lossy());
+    let key = cache_key(game);
+    let image = key
+        .as_ref()
+        .and_then(|id| load(&cache.join(format!("{id}.jpg"))))
+        .or_else(|| load(&cache.join(format!("{}-~{name}.jpg", game.system))));
+    if image.is_some() {
+        return (image, None);
+    }
+    (
+        None,
+        Some(Lookup {
+            system: game.system,
+            key,
+            name,
+        }),
+    )
 }
 
 pub fn icon(game: &Game) -> Option<ColorImage> {
+    if let Some(icon) = crate::icons::game(&game.path, game.system) {
+        return Some(icon);
+    }
     let png = game.icon.strip_prefix("data:image/png;base64,")?;
     if png.len() > 512 * 1024 {
         return None;

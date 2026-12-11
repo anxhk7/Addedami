@@ -4,7 +4,10 @@ mod art;
 mod catalog;
 mod config;
 mod disc;
+mod icons;
+mod identify;
 mod library;
+mod providers;
 mod store;
 mod thumbnails;
 mod ui;
@@ -45,9 +48,18 @@ fn local_scan() {
     let covers = lib
         .games
         .iter()
-        .filter(|g| art::cover(g, &lib.covers).is_some())
+        .filter(|g| art::local(g, &lib.covers).0.is_some())
         .count();
-    let icons = lib.games.iter().filter(|g| art::icon(g).is_some()).count();
+    let emulators: Vec<_> = lib
+        .installs
+        .iter()
+        .map(|i| icons::executable(&i.path))
+        .collect();
+    let icons = lib
+        .games
+        .iter()
+        .filter(|g| art::icon(g).is_some() || emulators[g.install].is_some())
+        .count();
     let ready = (0..lib.games.len())
         .filter(|&i| lib.command(i).is_ok())
         .count();
