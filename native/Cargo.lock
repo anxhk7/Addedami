@@ -26,6 +26,7 @@ dependencies = [
  "crc32fast",
  "dirs",
  "eframe",
+ "find-msvc-tools",
  "flate2",
  "image",
  "rfd",

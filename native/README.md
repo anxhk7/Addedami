@@ -7,6 +7,23 @@ installer, updater and Electron app remain separate.
 
 ## Try it
 
+### Install the Windows preview
+
+Run `Addedami-Native-Preview-<version>-x64-Setup.exe` and open **Addedami
+Native Preview** from Start. Setup installs for the current user under
+`%LOCALAPPDATA%\Programs\Addedami Native Preview`. The package includes the
+runtime and app icon. Installed copies can run without the Rust toolchain.
+The preview installer is unsigned and Windows may show a warning.
+
+To update or repair the preview, close it and run the new installer. It
+uses the same Start menu entry. The 0.3.0 updater does not deliver preview
+updates. To remove the preview, open **Settings → Apps → Installed apps**
+and uninstall **Addedami Native Preview**. Uninstall keeps the native
+library, covers, games and emulator settings. It leaves the existing
+Electron installation and profile in place.
+
+### Run from source
+
 Use Windows x64, stable Rust (MSVC), the Visual Studio C++ build tools and a
 Windows SDK. From the repository root run
 
@@ -42,6 +59,28 @@ The Rust app saves its own changes in
   choices and edits. Reconnect the drive and choose **Scan again**.
 - Right-click a game and choose **Choose cover** to save a local PNG or
   JPEG. **Reset cover** removes that choice and restores automatic selection.
+
+## Build the Windows installer
+
+Install NSIS 3 alongside the Windows build tools listed above. In
+PowerShell, run this from the repository root.
+
+```powershell
+.\native\windows\Build-Installer.ps1 -Test
+```
+
+The script uses `makensis.exe` on PATH or in the default NSIS folder.
+For a custom location, pass `-MakeNsis 'C:\path\to\makensis.exe'`.
+It builds the locked x64 Rust release with a statically linked C runtime.
+The version comes from `native/Cargo.toml`. The installer and its SHA-256
+checksum go into `native/target/installer`. The script does not publish
+files or change the Electron release workflow.
+
+`-Test` also builds a disposable installer with a unique name. It checks
+the installed executable, shortcut, Installed apps registration, in-use
+file handling, reinstall and uninstall. It checks that an unrelated file
+survives removal and that setup refuses an occupied folder. Omit `-Test`
+to build only. Both setup and uninstall support silent mode with `/S`.
 
 ## Keyboard and controller navigation
 
@@ -231,6 +270,6 @@ throughout the run. Repeat on the same machine and compare medians.
    and PS3 identification. Mixed folders, per-game matching and save icons
    are available. Testing actual launches across consoles remains open.
 4. **Navigation and release (in progress).** Keyboard and XInput library
-   navigation and large-library profiling are available. Test physical
-   controllers, a separate Windows installer and an upgrade path from 0.3.0.
+   navigation, large-library profiling and a separate per-user installer
+   are available. Test physical controllers and the upgrade path from 0.3.0.
    Switch the release workflow only after migration and rollback tests pass.
