@@ -27,6 +27,7 @@ impl App {
                     self.run(ui.ctx(), Change::Backups);
                 }
                 if ui.button("Scan notes").clicked() {
+                    self.scan_notes = true;
                     self.settings = true;
                 }
             });
@@ -36,12 +37,13 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(MUTED, "Import paused. Could not read all 0.3.0 files.");
                 if ui.button("Scan notes").clicked() {
+                    self.scan_notes = true;
                     self.settings = true;
                 }
             });
             return;
         }
-        if !self.lib.first_run {
+        if !self.lib.first_run || (self.lib.games.is_empty() && self.lib.legacy.count() == 0) {
             return;
         }
         Frame::new()
@@ -72,6 +74,7 @@ impl App {
                     if live && ui.button("Review import…").clicked() {
                         self.review = true;
                     } else if !live && ui.button("Emulators & folders").clicked() {
+                        self.scan_notes = false;
                         self.settings = true;
                         self.lib.first_run = false;
                     }

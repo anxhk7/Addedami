@@ -7,6 +7,7 @@ use crate::{
 };
 use eframe::egui::{self, *};
 mod controls;
+mod header;
 mod launch;
 #[cfg(test)]
 mod profile;
@@ -61,6 +62,7 @@ pub struct App {
     cursor: Cursor,
     trust_selected: bool,
     settings: bool,
+    scan_notes: bool,
     message: Option<String>,
     confirm: Option<usize>,
     trusted: HashSet<PathBuf>,
@@ -116,6 +118,9 @@ impl App {
         style.visuals.extreme_bg_color = SURFACE;
         style.visuals.selection.bg_fill = Color32::from_rgb(31, 104, 120);
         style.visuals.window_fill = NAVY;
+        style.visuals.widgets.open.bg_fill = SURFACE;
+        style.visuals.widgets.open.weak_bg_fill = SURFACE;
+        style.visuals.window_stroke = Stroke::new(1_f32, Color32::from_rgb(48, 74, 100));
         style.spacing.button_padding = vec2(12., 8.);
         style.spacing.item_spacing = vec2(10., 8.);
         style
@@ -149,6 +154,7 @@ impl App {
             cursor: Cursor::default(),
             trust_selected: false,
             settings: false,
+            scan_notes: false,
             message: None,
             confirm: None,
             trusted: HashSet::new(),
@@ -332,7 +338,15 @@ impl App {
                 .extra_letter_spacing(1.5),
         );
         ScrollArea::vertical()
-            .max_height((ui.available_height() - 131.).max(55.))
+            .max_height(
+                (ui.available_height()
+                    - if self.lib.issues.is_empty() {
+                        123.
+                    } else {
+                        152.
+                    })
+                .max(55.),
+            )
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (&name, &count) in &self.counts {
@@ -351,68 +365,56 @@ impl App {
                 "Scanning folders…".into()
             } else {
                 format!(
-                    "{} emulators   /   {} ms",
+                    "{} {}   /   {} ms",
                     self.lib.installs.len(),
+                    if self.lib.installs.len() == 1 {
+                        "emulator"
+                    } else {
+                        "emulators"
+                    },
                     self.lib.elapsed.as_millis()
                 )
             };
             ui.label(RichText::new(status).size(12.).color(MUTED));
             let w = ui.available_width();
             if ui
-                .add_enabled(
-                    self.scan.is_none(),
-                    Button::new("Scan again").min_size(vec2(w, 35.)),
-                )
+                .add_enabled_ui(self.scan.is_none(), |ui| {
+                    ui.add_sized([w, 35.], Button::new("Scan again"))
+                })
+                .inner
                 .clicked()
             {
                 self.run(ui.ctx(), Change::Refresh);
             }
-            let settings = if self.lib.issues.is_empty() {
-                "Emulators & folders".to_string()
-            } else {
-                format!("Emulators & folders  • {}", self.lib.issues.len())
-            };
             if ui
-                .add_sized([w, 35.], Button::new(settings))
-                .on_hover_text("Emulator paths, game folders and scan notes")
+                .add_sized([w, 35.], Button::new("Emulators & folders"))
                 .clicked()
             {
+                self.scan_notes = false;
+                self.settings = true;
+            }
+            if !self.lib.issues.is_empty()
+                && ui
+                    .add_sized(
+                        [w, 23.],
+                        Button::new(
+                            RichText::new(format!("Scan notes ({})", self.lib.issues.len()))
+                                .size(13.)
+                                .color(MINT),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+            {
+                self.scan_notes = true;
                 self.settings = true;
             }
         });
     }
 
     fn library(&mut self, ui: &mut Ui) {
-        let can_search = self.confirm.is_none() && !self.obstructed(ui.ctx());
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.filter).size(29.).strong());
-            ui.label(
-                RichText::new(self.visible.len().to_string())
-                    .size(17.)
-                    .color(MINT),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let search = ui.add(
-                    TextEdit::singleline(&mut self.query)
-                        .id(Id::new(SEARCH))
-                        .hint_text("Search games    Ctrl+F")
-                        .desired_width(218.)
-                        .margin(Margin::symmetric(13, 10)),
-                );
-                if can_search && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::F)) {
-                    self.cursor.area = Area::Mouse;
-                    search.request_focus();
-                }
-                if search.changed() {
-                    self.filter_games();
-                }
-                if !self.query.is_empty() && ui.small_button("Clear").clicked() {
-                    self.query.clear();
-                    self.filter_games();
-                }
-            });
-        });
-        ui.add_space(9.);
+        self.library_header(ui);
+        ui.add_space(12.);
         self.library_status(ui);
         if let Some(startup) = &self.starting {
             ui.horizontal(|ui| {
@@ -452,11 +454,17 @@ impl App {
             if let Some(art) = &mut self.art {
                 art.set_view(&[]);
             }
-            ui.add_space(70.);
+            ui.add_space((ui.available_height() * 0.24).min(80.));
             ui.vertical_centered(|ui| {
                 if self.scan.is_some() {
                     ui.spinner();
                     ui.label("Looking for emulators and games…");
+                } else if !self.query.trim().is_empty() {
+                    ui.heading("No matching games");
+                    ui.colored_label(MUTED, format!("Try another title in {}.", self.filter));
+                    if ui.button("Clear search").clicked() {
+                        self.clear_search(ui.ctx());
+                    }
                 } else if self.lib.games.is_empty() {
                     ui.heading("Set up your game library");
                     ui.colored_label(
@@ -464,12 +472,33 @@ impl App {
                         "Choose an emulator and point it to your games folder.",
                     );
                     if ui.button("Emulators & folders").clicked() {
+                        self.scan_notes = false;
                         self.settings = true;
                     }
                 } else {
-                    ui.label("No games match this view.");
-                    if ui.button("Show all games").clicked() {
-                        self.filter = "All games";
+                    let (title, tip) = match self.filter {
+                        "Favorites" => (
+                            "No favorites yet",
+                            "Right-click a game or press F to add it here.",
+                        ),
+                        "Hidden" => ("No hidden games", "Games you hide will appear here."),
+                        _ => ("No visible games", "Check Hidden or add a games folder."),
+                    };
+                    ui.heading(title);
+                    ui.colored_label(MUTED, tip);
+                    if ui
+                        .button(if self.filter == "All games" {
+                            "Show hidden games"
+                        } else {
+                            "Show all games"
+                        })
+                        .clicked()
+                    {
+                        self.filter = if self.filter == "All games" {
+                            "Hidden"
+                        } else {
+                            "All games"
+                        };
                         self.query.clear();
                         self.filter_games();
                     }
@@ -645,162 +674,191 @@ impl App {
     fn setup(&mut self, ctx: &Context) {
         let mut open = self.settings;
         let mut action = None;
-        let lib = &self.lib;
         let window = Window::new("Emulators & folders")
             .open(&mut open)
             .min_width(400.)
+            .collapsible(false)
+            .default_height(420.)
+            .default_pos(ctx.content_rect().center() - vec2(270., 210.))
             .default_width(540.);
         window.show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.colored_label(
-                    MUTED,
-                    if lib.imported {
-                        "Using imported 0.3.0 data"
-                    } else {
-                        "Reading 0.3.0 data live"
-                    },
+                ui.selectable_value(&mut self.scan_notes, false, "Library");
+                ui.selectable_value(
+                    &mut self.scan_notes,
+                    true,
+                    format!("Scan notes ({})", self.lib.issues.len()),
                 );
-                if ui
-                    .add_enabled(
-                        self.scan.is_none() && lib.import_ready,
-                        Button::new(if lib.imported {
-                            "Review import"
-                        } else {
-                            "Review & import…"
-                        }),
-                    )
-                    .clicked()
-                {
-                    self.review = true;
-                }
-                if ui
-                    .add_enabled(self.scan.is_none(), Button::new("Backups…"))
-                    .clicked()
-                {
-                    self.backups = Some(Vec::new());
-                    action = Some(Change::Backups);
-                }
             });
-            if let Some(message) = &self.message {
-                ui.colored_label(Color32::LIGHT_RED, message);
-            }
-            ui.add_enabled_ui(self.scan.is_none(), |ui| {
-                let mut downloads = lib.downloads;
-                if ui
-                    .checkbox(&mut downloads, "Download missing covers automatically")
-                    .on_hover_text(
-                        "Check GameTDB and GitHub for games in view. \
-                        Local artwork works offline.",
-                    )
-                    .changed()
-                {
-                    action = Some(Change::Downloads(downloads));
-                }
-                if let Some(art) = &mut self.art {
-                    let count = art.missing_in_view().count();
-                    if count > 0
-                        && ui
-                            .button(format!("Retry missing covers in view ({count})"))
-                            .clicked()
-                    {
-                        art.retry_visible();
-                        ui.ctx().request_repaint();
-                    }
-                }
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Choose emulator…").clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Emulator", &["exe"])
-                            .pick_file()
-                    {
-                        if let Some(emu) = catalog::identify(&path) {
-                            action = Some(Change::Emulator(emu.id.into(), Some(path)));
-                        } else {
-                            self.message =
-                                Some("Choose an emulator with its original filename.".into());
+            ui.separator();
+            ScrollArea::vertical()
+                .id_salt(("setup", self.scan_notes))
+                .max_height((ctx.content_rect().height() - 142.).min(540.))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if self.scan_notes {
+                        let lib = &self.lib;
+                        ui.label(format!("Reused {} cached disc headers", lib.reused_headers));
+                        if lib.issues.is_empty() {
+                            ui.colored_label(MINT, "No problems found during the last scan.");
                         }
-                    }
-                    if ui
-                        .button("Add mixed folder…")
-                        .on_hover_text("Find games for all installed emulators in one folder")
-                        .clicked()
-                        && let Some(path) = rfd::FileDialog::new().pick_folder()
-                    {
-                        action = Some(Change::AddFolder(library::MIXED.into(), path));
-                    }
-                    if !lib.pending.is_empty()
-                        && ui
-                            .button(format!("Review matches ({})…", lib.pending.len()))
-                            .clicked()
-                    {
-                        self.matching = Some(MatchDialog::Pending(0));
-                    }
-                });
-                ScrollArea::vertical().max_height(355.).show(ui, |ui| {
-                    if !lib.sources.folders.is_empty() || !lib.sources.executables.is_empty() {
-                        ui.heading("Saved choices");
-                        ui.colored_label(MUTED, "Removing a choice leaves all files on disk.");
-                    }
-                    for (id, path) in &lib.sources.executables {
-                        ui.horizontal(|ui| {
-                            if ui.button("Use default").clicked() {
-                                action = Some(Change::Emulator(id.clone(), None));
-                            }
-                            ui.label(path.display().to_string());
-                        });
-                    }
-                    for folder in &lib.sources.folders {
-                        ui.horizontal(|ui| {
-                            let locate = ui
-                                .button("Locate…")
-                                .on_hover_text("Reconnect a moved folder");
-                            if locate.clicked()
-                                && let Some(path) = rfd::FileDialog::new().pick_folder()
-                            {
-                                action = Some(Change::Locate(folder.clone(), path));
-                            }
-                            if ui.button("Remove").clicked() {
-                                action = Some(Change::RemoveFolder(folder.clone()));
-                            }
-                            ui.label(format!("{}  /  {}", folder.emulator, folder.path.display()));
-                        });
-                    }
-                    for install in &lib.installs {
-                        ui.separator();
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(install.emu.name).strong());
-                            if install.automatic {
-                                ui.colored_label(MINT, "Detected");
-                            }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.button("Add games folder…").clicked()
-                                    && let Some(path) = rfd::FileDialog::new().pick_folder()
-                                {
-                                    action = Some(Change::AddFolder(install.emu.id.into(), path));
-                                }
-                            });
-                        });
-                        ui.label(
-                            RichText::new(install.path.display().to_string())
-                                .size(13.)
-                                .color(MUTED),
-                        );
-                    }
-                    ui.separator();
-                    ui.label(format!("Reused {} cached disc headers", lib.reused_headers));
-                    if !lib.issues.is_empty() {
-                        ui.heading("Scan notes");
                         for issue in &lib.issues {
-                            ui.label(issue);
+                            ui.separator();
+                            ui.add(Label::new(issue).wrap().selectable(true));
                         }
+                        return;
                     }
+                    action = self.setup_library(ui);
                 });
-            });
         });
         self.settings = open;
         if let Some(action) = action {
             self.run(ctx, action);
         }
+    }
+
+    fn setup_library(&mut self, ui: &mut Ui) -> Option<Change> {
+        let lib = &self.lib;
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(
+                MUTED,
+                if lib.imported {
+                    "Using imported 0.3.0 data"
+                } else {
+                    "Reading 0.3.0 data live"
+                },
+            );
+            if ui
+                .add_enabled(
+                    self.scan.is_none() && lib.import_ready,
+                    Button::new(if lib.imported {
+                        "Review import"
+                    } else {
+                        "Review & import…"
+                    }),
+                )
+                .clicked()
+            {
+                self.review = true;
+            }
+            if ui
+                .add_enabled(self.scan.is_none(), Button::new("Backups…"))
+                .clicked()
+            {
+                self.backups = Some(Vec::new());
+                action = Some(Change::Backups);
+            }
+        });
+        if let Some(message) = &self.message {
+            ui.colored_label(Color32::LIGHT_RED, message);
+        }
+        ui.add_enabled_ui(self.scan.is_none(), |ui| {
+            let mut downloads = lib.downloads;
+            if ui
+                .checkbox(&mut downloads, "Download missing covers automatically")
+                .on_hover_text(
+                    "Check GameTDB and GitHub for games in view. \
+                     Local artwork works offline.",
+                )
+                .changed()
+            {
+                action = Some(Change::Downloads(downloads));
+            }
+            if let Some(art) = &mut self.art {
+                let count = art.missing_in_view().count();
+                if count > 0
+                    && ui
+                        .button(format!("Retry missing covers in view ({count})"))
+                        .clicked()
+                {
+                    art.retry_visible();
+                    ui.ctx().request_repaint();
+                }
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Choose emulator…").clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Emulator", &["exe"])
+                        .pick_file()
+                {
+                    if let Some(emu) = catalog::identify(&path) {
+                        action = Some(Change::Emulator(emu.id.into(), Some(path)));
+                    } else {
+                        self.message =
+                            Some("Choose an emulator with its original filename.".into());
+                    }
+                }
+                if ui
+                    .button("Add mixed folder…")
+                    .on_hover_text("Find games for all installed emulators in one folder")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new().pick_folder()
+                {
+                    action = Some(Change::AddFolder(library::MIXED.into(), path));
+                }
+                if !lib.pending.is_empty()
+                    && ui
+                        .button(format!("Review matches ({})…", lib.pending.len()))
+                        .clicked()
+                {
+                    self.matching = Some(MatchDialog::Pending(0));
+                }
+            });
+            if !lib.sources.folders.is_empty() || !lib.sources.executables.is_empty() {
+                ui.heading("Saved choices");
+                ui.colored_label(MUTED, "Removing a choice leaves all files on disk.");
+            }
+            for (id, path) in &lib.sources.executables {
+                ui.horizontal(|ui| {
+                    if ui.button("Use default").clicked() {
+                        action = Some(Change::Emulator(id.clone(), None));
+                    }
+                    ui.add(Label::new(path.display().to_string()).wrap());
+                });
+            }
+            for folder in &lib.sources.folders {
+                ui.horizontal(|ui| {
+                    let locate = ui
+                        .button("Locate…")
+                        .on_hover_text("Reconnect a moved folder");
+                    if locate.clicked()
+                        && let Some(path) = rfd::FileDialog::new().pick_folder()
+                    {
+                        action = Some(Change::Locate(folder.clone(), path));
+                    }
+                    if ui.button("Remove").clicked() {
+                        action = Some(Change::RemoveFolder(folder.clone()));
+                    }
+                    ui.add(
+                        Label::new(format!("{}  /  {}", folder.emulator, folder.path.display()))
+                            .wrap(),
+                    );
+                });
+            }
+            for install in &lib.installs {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(install.emu.name).strong());
+                    if install.automatic {
+                        ui.colored_label(MINT, "Detected");
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Add games folder…").clicked()
+                            && let Some(path) = rfd::FileDialog::new().pick_folder()
+                        {
+                            action = Some(Change::AddFolder(install.emu.id.into(), path));
+                        }
+                    });
+                });
+                ui.label(
+                    RichText::new(install.path.display().to_string())
+                        .size(13.)
+                        .color(MUTED),
+                );
+            }
+        });
+        action
     }
 
     fn choose_match(&mut self, ctx: &Context) {
@@ -1129,19 +1187,19 @@ fn nav(ui: &mut Ui, name: &str, count: usize, active: bool, sidebar: bool, revea
             StrokeKind::Inside,
         );
     }
-    p.text(
-        r.left_center() + vec2(10., 0.),
-        Align2::LEFT_CENTER,
-        name,
-        FontId::proportional(15.),
-        color,
-    );
-    p.text(
+    let badge = p.text(
         r.right_center() - vec2(10., 0.),
         Align2::RIGHT_CENTER,
         count,
         FontId::proportional(13.),
         if active { CANVAS } else { MUTED },
+    );
+    header::title(
+        p,
+        r.shrink2(vec2(10., 0.)).with_max_x(badge.left() - 8.),
+        name,
+        color,
+        15.,
     );
     res.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }

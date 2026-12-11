@@ -9,7 +9,9 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+mod migration;
 mod recovery;
+pub use migration::check_migration;
 pub use recovery::BackupFile;
 const VERSION: i64 = 3;
 
@@ -48,10 +50,19 @@ pub fn run(change: Change, saving: Option<Sender<()>>) -> std::result::Result<Up
     let root = dirs::data_local_dir()
         .ok_or("Local AppData is unavailable")?
         .join("Addedami Native");
-    run_at(&root, change, saving).map_err(|e| e.to_string())
+    run_at(&root, change, saving, None).map_err(|e| e.to_string())
 }
 
-fn run_at(root: &Path, change: Change, saving: Option<Sender<()>>) -> Result<Update> {
+fn run_at(
+    root: &Path,
+    change: Change,
+    saving: Option<Sender<()>>,
+    isolated: Option<&Path>,
+) -> Result<Update> {
+    let scan = |store: Option<&mut Store>| match isolated {
+        Some(profile) => library::collect(profile, store, vec![], vec![]),
+        None => library::scan(store),
+    };
     let path = root.join("library.sqlite3");
     if matches!(change, Change::Backups) {
         return Ok(Update::Backups(recovery::list(root)?));
@@ -62,9 +73,12 @@ fn run_at(root: &Path, change: Change, saving: Option<Sender<()>>) -> Result<Upd
         recovery::restore(&path, name)?;
     }
     if matches!(change, Change::UseLive) {
-        let profile = dirs::data_dir()
-            .ok_or("Windows AppData is unavailable")?
-            .join("Addedami");
+        let profile = match isolated {
+            Some(profile) => profile.to_owned(),
+            None => dirs::data_dir()
+                .ok_or("Windows AppData is unavailable")?
+                .join("Addedami"),
+        };
         validate_live(&profile)?;
     }
     let mut db = match fs::create_dir_all(root)
@@ -73,7 +87,7 @@ fn run_at(root: &Path, change: Change, saving: Option<Sender<()>>) -> Result<Upd
     {
         Ok(db) => db,
         Err(err) if matches!(change, Change::Refresh) => {
-            let mut lib = library::scan(None);
+            let mut lib = scan(None);
             lib.recovery_needed = true;
             lib.issues.push(format!(
                 "Could not open the native library. Changes cannot be saved. {err}"
@@ -99,7 +113,7 @@ fn run_at(root: &Path, change: Change, saving: Option<Sender<()>>) -> Result<Upd
     }
     // Shutdown only waits for the transaction, never for filesystem discovery.
     drop(saving);
-    let mut lib = library::scan(Some(&mut db));
+    let mut lib = scan(Some(&mut db));
     lib.first_run = first_run;
     lib.restored = restoring;
     Ok(Update::Scanned(Box::new(lib)))

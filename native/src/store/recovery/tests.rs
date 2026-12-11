@@ -41,7 +41,7 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
     .unwrap();
     db.set_cover(&game, Some(&image)).unwrap();
     let cover = db.cover(&game).unwrap();
-    let Update::Backups(files) = run_at(root, Change::Backup, None).unwrap() else {
+    let Update::Backups(files) = run_at(root, Change::Backup, None, Some(root)).unwrap() else {
         panic!()
     };
     assert_eq!(files.len(), 1);
@@ -163,7 +163,7 @@ fn unreadable_library_keeps_original_bytes_and_can_list_recovery_points() {
     save(&db.0, "manual").unwrap();
     drop(db);
     fs::write(&path, b"broken file").unwrap();
-    let Update::Backups(files) = run_at(root, Change::Backups, None).unwrap() else {
+    let Update::Backups(files) = run_at(root, Change::Backups, None, Some(root)).unwrap() else {
         panic!()
     };
     assert!(Store::open(&path).is_err());

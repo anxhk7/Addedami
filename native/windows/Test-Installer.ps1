@@ -37,6 +37,9 @@ function Assert-PreviewInstalled {
     if ($link.TargetPath -ne $app -or $link.WorkingDirectory -ne $folder -or $link.Arguments) {
         throw 'Start menu shortcut is incorrect.'
     }
+    $check = Start-Process -FilePath $app -ArgumentList '--check-migration' -WindowStyle Hidden -PassThru
+    if (-not $check.WaitForExit(30000)) { throw 'Installed migration check timed out.' }
+    if ($check.ExitCode -ne 0) { throw "Installed migration check failed with exit code $($check.ExitCode)." }
 }
 
 if ((Get-Item -LiteralPath $Setup).VersionInfo.ProductName -ne $name) {
@@ -74,4 +77,4 @@ foreach ($item in @($app, $uninstall, $license, $shortcut, $key)) {
 if ((Get-Content -LiteralPath $marker) -ne $TestId) { throw 'Uninstall disturbed an unrelated file.' }
 Remove-Item -LiteralPath $marker
 [IO.Directory]::Delete($folder, $false)
-Write-Output 'Install, Start menu, Installed apps, file lock, reinstall, uninstall and folder conflict checks passed.'
+Write-Output 'Install, migration, rollback, Start menu, Installed apps, file lock, reinstall, uninstall and folder conflict checks passed.'
