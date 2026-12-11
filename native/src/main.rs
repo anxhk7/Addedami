@@ -7,6 +7,7 @@ mod disc;
 mod icons;
 mod identify;
 mod library;
+mod navigation;
 mod providers;
 mod saves;
 mod store;

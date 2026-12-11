@@ -1,10 +1,14 @@
 use crate::{
     catalog,
     library::{self, Library},
+    navigation::{Action, Area, Cursor, Input},
     store::{self, Change, Edits, GameMatch, Update},
     thumbnails::{Images, Thumbnails},
 };
 use eframe::egui::{self, *};
+mod controls;
+#[cfg(test)]
+mod tests;
 use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
@@ -18,6 +22,8 @@ const MUTED: Color32 = Color32::from_rgb(154, 178, 205);
 const MINT: Color32 = Color32::from_rgb(125, 231, 206);
 const SURFACE: Color32 = Color32::from_rgb(26, 48, 76);
 const CANVAS: Color32 = Color32::from_rgb(10, 23, 42);
+const SEARCH: &str = "library search";
+const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
 
 #[derive(Clone, Copy)]
 enum MatchDialog {
@@ -42,6 +48,9 @@ pub struct App {
     review: bool,
     visible: Vec<usize>,
     reset_scroll: bool,
+    input: Input,
+    cursor: Cursor,
+    trust_selected: bool,
     settings: bool,
     message: Option<String>,
     confirm: Option<usize>,
@@ -50,6 +59,12 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &Context) -> Self {
+        let mut app = Self::empty(ctx);
+        app.run(ctx, Change::Refresh);
+        app
+    }
+
+    fn empty(ctx: &Context) -> Self {
         let logo = image::load_from_memory(include_bytes!(
             "../../src/assets/branding/Addedami-Pearl.png"
         ))
@@ -78,7 +93,7 @@ impl App {
             .text_styles
             .insert(TextStyle::Button, FontId::proportional(15.));
         ctx.set_style(style);
-        let mut app = Self {
+        Self {
             logo: ctx.load_texture("Addedami", image, TextureOptions::LINEAR),
             lib: Box::default(),
             scan: None,
@@ -95,13 +110,14 @@ impl App {
             review: false,
             visible: vec![],
             reset_scroll: false,
+            input: Input::new(ctx.clone()),
+            cursor: Cursor::default(),
+            trust_selected: false,
             settings: false,
             message: None,
             confirm: None,
             trusted: HashSet::new(),
-        };
-        app.run(ctx, Change::Refresh);
-        app
+        }
     }
 
     fn run(&mut self, ctx: &Context, change: Change) {
@@ -127,6 +143,11 @@ impl App {
                 Ok(Ok(update)) => {
                     self.scan = None;
                     self.confirm = None;
+                    let selected = self
+                        .visible
+                        .get(self.cursor.pos)
+                        .map(|&index| self.lib.games[index].path.clone());
+                    let previous = self.cursor.pos;
                     let edited = matches!(update, Update::Edited(..));
                     match update {
                         Update::Scanned(lib) => {
@@ -173,6 +194,13 @@ impl App {
                         self.filter = "All games";
                     }
                     self.filter_games();
+                    if let Some(path) = selected {
+                        self.cursor.pos = self
+                            .visible
+                            .iter()
+                            .position(|&i| self.lib.games[i].path == path)
+                            .unwrap_or_else(|| previous.min(self.visible.len().saturating_sub(1)));
+                    }
                     if edited {
                         self.reset_scroll = false;
                     }
@@ -211,12 +239,15 @@ impl App {
             }
         }
         self.reset_scroll = true;
+        self.cursor.pos = 0;
+        self.cursor.reveal = true;
     }
 
     fn launch(&mut self, index: usize) {
         let game = &self.lib.games[index];
         let install = &self.lib.installs[game.install];
         if install.automatic && !self.trusted.contains(&install.path) {
+            self.trust_selected = false;
             self.confirm = Some(index);
             return;
         }
@@ -235,12 +266,14 @@ impl App {
         ui.image((self.logo.id(), vec2(153., 32.)));
         ui.add_space(21.);
         let mut selected = self.filter;
+        let sidebar = self.cursor.area == Area::Sidebar;
+        let reveal = std::mem::take(&mut self.cursor.reveal_filter);
         for (name, count) in [
             ("All games", self.lib.games.len() - self.hidden),
             ("Favorites", self.favorites),
             ("Hidden", self.hidden),
         ] {
-            if nav(ui, name, count, selected == name) {
+            if nav(ui, name, count, selected == name, sidebar, false) {
                 selected = name;
             }
         }
@@ -256,12 +289,13 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (&name, &count) in &self.counts {
-                    if nav(ui, name, count, selected == name) {
+                    if nav(ui, name, count, selected == name, sidebar, reveal) {
                         selected = name;
                     }
                 }
             });
         if selected != self.filter {
+            self.cursor.area = Area::Mouse;
             self.filter = selected;
             self.filter_games();
         }
@@ -302,6 +336,7 @@ impl App {
     }
 
     fn library(&mut self, ui: &mut Ui) {
+        let can_search = self.confirm.is_none() && !self.obstructed(ui.ctx());
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.filter).size(29.).strong());
             ui.label(
@@ -312,11 +347,13 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let search = ui.add(
                     TextEdit::singleline(&mut self.query)
+                        .id(Id::new(SEARCH))
                         .hint_text("Search games    Ctrl+F")
                         .desired_width(218.)
                         .margin(Margin::symmetric(13, 10)),
                 );
-                if ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::F)) {
+                if can_search && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::F)) {
+                    self.cursor.area = Area::Mouse;
                     search.request_focus();
                 }
                 if search.changed() {
@@ -396,13 +433,19 @@ impl App {
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
         let w = (width + gap) / columns as f32 - gap;
         let h = (w * ratio).round() + 72.;
-        let mut scroll = ScrollArea::vertical();
-        if std::mem::take(&mut self.reset_scroll) {
-            scroll = scroll.vertical_scroll_offset(0.);
+        let mut scroll = ScrollArea::vertical().id_salt("games");
+        if let Some(offset) = self.cursor.scroll(
+            columns,
+            h,
+            ui.spacing().item_spacing.y,
+            ui.available_height(),
+            std::mem::take(&mut self.reset_scroll),
+        ) {
+            scroll = scroll.vertical_scroll_offset(offset);
         }
         let mut clicked = None;
         let mut change = None;
-        scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
+        let result = scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
             for row in rows {
                 let (_, rect) = ui.allocate_space(vec2(width, h));
                 for col in 0..columns {
@@ -420,7 +463,19 @@ impl App {
                     let response = ui
                         .interact(card, ui.id().with(index), Sense::click())
                         .on_hover_cursor(CursorIcon::PointingHand);
-                    paint_card(ui, &response, game, art);
+                    let selected =
+                        self.cursor.area == Area::Grid && row * columns + col == self.cursor.pos;
+                    paint_card(
+                        ui,
+                        &response,
+                        game,
+                        art,
+                        selected,
+                        self.cursor.area == Area::Mouse,
+                    );
+                    if response.clicked() || response.secondary_clicked() {
+                        self.cursor.pos = row * columns + col;
+                    }
                     if response.clicked() {
                         clicked = Some(index);
                     }
@@ -481,15 +536,18 @@ impl App {
                             ui.close();
                         });
                     }
-                    response.on_hover_text(format!(
-                        "Play {} with {}\n{}\nRight-click to edit",
-                        game.name,
-                        install.emu.name,
-                        game.path.display()
-                    ));
+                    if self.cursor.area == Area::Mouse {
+                        response.on_hover_text(format!(
+                            "Play {} with {}\n{}\nRight-click to edit",
+                            game.name,
+                            install.emu.name,
+                            game.path.display()
+                        ));
+                    }
                 }
             }
         });
+        self.cursor.scrolled(result.state.offset.y);
         if let Some(change) = change {
             self.run(ui.ctx(), change);
         }
@@ -855,6 +913,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
+        self.read_controls(ctx, raw);
+    }
+
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(done) = self.saving.take() {
             let _ = done.recv();
@@ -862,12 +924,28 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.draw(ctx);
+    }
+}
+
+impl App {
+    fn draw(&mut self, ctx: &Context) {
+        self.navigate(ctx);
         self.refresh(ctx);
         SidePanel::left("navigation")
             .exact_width(215.)
             .resizable(false)
             .frame(Frame::new().fill(NAVY).inner_margin(18))
             .show(ctx, |ui| self.sidebar(ui));
+        if self.cursor.area != Area::Mouse {
+            TopBottomPanel::bottom("controls")
+                .frame(
+                    Frame::new()
+                        .fill(CANVAS)
+                        .inner_margin(Margin::symmetric(26, 10)),
+                )
+                .show(ctx, |ui| self.hints(ui));
+        }
         CentralPanel::default()
             .frame(Frame::new().fill(CANVAS).inner_margin(26))
             .show(ctx, |ui| self.library(ui));
@@ -889,10 +967,19 @@ impl eframe::App for App {
                 );
                 ui.colored_label(MINT, exe.display().to_string());
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui
+                        .add(Button::new("Cancel").selected(!self.trust_selected))
+                        .clicked()
+                    {
                         self.confirm = None;
                     }
-                    if ui.button("Trust for this session and play").clicked() {
+                    if ui
+                        .add(
+                            Button::new("Trust for this session and play")
+                                .selected(self.trust_selected),
+                        )
+                        .clicked()
+                    {
                         self.trusted.insert(exe.clone());
                         self.confirm = None;
                         return true;
@@ -911,12 +998,23 @@ impl eframe::App for App {
     }
 }
 
-fn nav(ui: &mut Ui, name: &str, count: usize, active: bool) -> bool {
+fn nav(ui: &mut Ui, name: &str, count: usize, active: bool, sidebar: bool, reveal: bool) -> bool {
     let (r, res) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
     let p = ui.painter();
     let color = if active { CANVAS } else { PEARL };
     if active || res.hovered() || res.has_focus() {
         p.rect_filled(r, 7, if active { MINT } else { SURFACE });
+    }
+    if active && reveal {
+        res.scroll_to_me(None);
+    }
+    if active && sidebar {
+        p.rect_stroke(
+            r.expand(3.),
+            9,
+            Stroke::new(1.5_f32, PEARL),
+            StrokeKind::Inside,
+        );
     }
     p.text(
         r.left_center() + vec2(10., 0.),
@@ -940,11 +1038,13 @@ fn paint_card(
     res: &Response,
     game: &library::Game,
     images: Option<&Images<TextureHandle>>,
+    selected: bool,
+    mouse: bool,
 ) {
     let p = ui.painter();
     let rect = res.rect;
     let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., 72.));
-    let hover = res.hovered() || res.has_focus();
+    let hover = selected || (mouse && (res.hovered() || res.has_focus()));
     p.rect_filled(poster, 8, SURFACE);
     let system = catalog::system_name(game.system);
     let icon = images.and_then(|a| a.icon.as_ref());
@@ -1012,7 +1112,12 @@ fn paint_card(
         );
     }
     if hover {
-        p.rect_stroke(poster, 8, Stroke::new(2_f32, MINT), StrokeKind::Inside);
+        p.rect_stroke(
+            poster,
+            8,
+            Stroke::new(if selected { 3_f32 } else { 2_f32 }, MINT),
+            StrokeKind::Inside,
+        );
         let c = poster.right_bottom() - vec2(26., 26.);
         p.circle_filled(c, 17., MINT);
         p.add(Shape::convex_polygon(
