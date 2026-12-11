@@ -66,14 +66,29 @@ pub fn identify(path: &Path) -> Option<&'static Emulator> {
         return None;
     }
     let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
-    EMULATORS.iter().find(|emu| {
+    let matched = EMULATORS.iter().find(|emu| {
         emu.executables
             .split_whitespace()
             .any(|pattern| match pattern.strip_suffix('*') {
                 Some(prefix) => stem.starts_with(prefix),
                 None => stem == pattern,
             })
-    })
+    })?;
+    // Versioned Windows builds share prefixes with installers and helpers.
+    if [
+        "setup",
+        "installer",
+        "uninstall",
+        "updater",
+        "crashpad",
+        "crashreporter",
+    ]
+    .iter()
+    .any(|part| stem.contains(part))
+    {
+        return None;
+    }
+    Some(matched)
 }
 
 pub fn system_name(id: &str) -> &'static str {

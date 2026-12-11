@@ -2,6 +2,7 @@ use super::*;
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
+mod launch;
 mod mixed;
 mod persistence;
 
@@ -31,6 +32,11 @@ fn recognizes_windows_builds_and_rejects_lookalikes() {
         "dolphin.exe.cmd",
         "mgba.bat",
         "snes9x-installer.exe",
+        "PPSSPPWindows64Setup.exe",
+        "duckstation-qt-x64-installer.exe",
+        "pcsx2-qt-updater.exe",
+        "gopher64-uninstall.exe",
+        "ymir-crashreporter.exe",
         "game.exe",
     ] {
         assert!(catalog::identify(Path::new(name)).is_none());

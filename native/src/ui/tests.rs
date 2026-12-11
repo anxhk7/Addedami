@@ -133,7 +133,30 @@ fn launch_needs_separate_trust_and_rechecks_missing_game() {
     fs::remove_file(&ui.app.lib.games[0].path).unwrap();
     ui.press(Key::Enter);
     assert_eq!(ui.app.trusted.len(), 1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while ui.app.starting.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        ui.frame(vec![]);
+    }
     assert!(ui.app.message.as_deref().unwrap().contains("moved"));
+}
+
+#[test]
+fn details_do_not_launch_or_grant_trust_and_keep_the_selected_game() {
+    let mut ui = Preview::new();
+    ui.press(Key::Home);
+    ui.press(Key::ArrowRight);
+    ui.press(Key::I);
+    assert!(ui.app.details.is_some());
+    ui.press(Key::PageDown);
+    assert_eq!(ui.app.filter, "All games");
+    ui.press(Key::Escape);
+    assert!(ui.app.details.is_none());
+    assert!(ui.app.confirm.is_none() && ui.app.starting.is_none());
+    assert!(ui.app.trusted.is_empty());
+    assert_eq!(ui.app.cursor.pos, 1);
+    ui.press(Key::Enter);
+    assert_eq!(ui.app.confirm, Some(1));
 }
 
 #[test]

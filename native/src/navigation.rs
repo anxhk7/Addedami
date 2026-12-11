@@ -16,6 +16,7 @@ pub enum Action {
     Accept,
     Back,
     Favorite,
+    Details,
 }
 
 impl Action {
@@ -32,6 +33,7 @@ impl Action {
             Key::Enter => Self::Accept,
             Key::Escape => Self::Back,
             Key::F => Self::Favorite,
+            Key::I => Self::Details,
             _ => return None,
         })
     }
