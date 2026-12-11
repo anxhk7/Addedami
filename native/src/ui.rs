@@ -8,6 +8,8 @@ use crate::{
 use eframe::egui::{self, *};
 mod controls;
 #[cfg(test)]
+mod profile;
+#[cfg(test)]
 mod tests;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -31,10 +33,12 @@ enum MatchDialog {
     Game(usize),
 }
 
+type Loaded = Result<(Update, Option<Thumbnails>), String>;
+
 pub struct App {
     logo: TextureHandle,
     lib: Box<Library>,
-    scan: Option<Receiver<Result<Update, String>>>,
+    scan: Option<Receiver<Loaded>>,
     saving: Option<Receiver<()>>,
     art: Option<Thumbnails>,
     query: String,
@@ -58,10 +62,31 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(ctx: &Context) -> Self {
-        let mut app = Self::empty(ctx);
-        app.run(ctx, Change::Refresh);
-        app
+    // Let discovery overlap Windows and renderer startup. If the scan finishes
+    // before the window exists, the first frame will already have its result.
+    pub fn prepare(
+        scan: impl FnOnce() -> Result<Update, String> + Send + 'static,
+    ) -> impl FnOnce(&Context) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let (ready, window) = mpsc::channel::<Context>();
+        thread::spawn(move || {
+            let _ = tx.send(scan().map(|update| {
+                let art = match &update {
+                    Update::Scanned(lib) => Some(Thumbnails::preload(lib)),
+                    _ => None,
+                };
+                (update, art)
+            }));
+            if let Ok(ctx) = window.recv() {
+                ctx.request_repaint();
+            }
+        });
+        move |ctx| {
+            let mut app = Self::empty(ctx);
+            app.scan = Some(rx);
+            let _ = ready.send(ctx.clone());
+            app
+        }
     }
 
     fn empty(ctx: &Context) -> Self {
@@ -132,7 +157,7 @@ impl App {
         self.confirm = None;
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let _ = tx.send(store::run(change, saving));
+            let _ = tx.send(store::run(change, Some(saving)).map(|update| (update, None)));
             ctx.request_repaint();
         });
     }
@@ -140,7 +165,7 @@ impl App {
     fn refresh(&mut self, ctx: &Context) {
         if let Some(rx) = &self.scan {
             match rx.try_recv() {
-                Ok(Ok(update)) => {
+                Ok(Ok((update, preloaded))) => {
                     self.scan = None;
                     self.confirm = None;
                     let selected = self
@@ -154,7 +179,8 @@ impl App {
                             self.matching = None;
                             self.lib = lib;
                             self.order = (0..self.lib.games.len()).collect();
-                            self.art = Some(Thumbnails::new(ctx.clone(), &self.lib));
+                            self.art =
+                                Some(preloaded.unwrap_or_else(|| Thumbnails::new(&self.lib)));
                         }
                         Update::Cover(index) => {
                             if let Some(art) = &mut self.art {
@@ -395,6 +421,9 @@ impl App {
             ui.add_space(8.);
         }
         if self.visible.is_empty() {
+            if let Some(art) = &mut self.art {
+                art.set_view(&[]);
+            }
             ui.add_space(70.);
             ui.vertical_centered(|ui| {
                 if self.scan.is_some() {
@@ -446,6 +475,12 @@ impl App {
         let mut clicked = None;
         let mut change = None;
         let result = scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
+            if let Some(art) = &mut self.art {
+                art.set_view(
+                    &self.visible
+                        [rows.start * columns..(rows.end * columns).min(self.visible.len())],
+                );
+            }
             for row in rows {
                 let (_, rect) = ui.allocate_space(vec2(width, h));
                 for col in 0..columns {
@@ -536,7 +571,7 @@ impl App {
                             ui.close();
                         });
                     }
-                    if self.cursor.area == Area::Mouse {
+                    if self.cursor.area == Area::Mouse && response.hovered() {
                         response.on_hover_text(format!(
                             "Play {} with {}\n{}\nRight-click to edit",
                             game.name,

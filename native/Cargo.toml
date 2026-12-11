@@ -33,5 +33,12 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Input_XboxController",
 ] }
 
+[dev-dependencies]
+winit = { version = "0.30", default-features = false }
+windows-sys = { version = "0.61", features = [
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+] }
+
 [profile.release]
 strip = true

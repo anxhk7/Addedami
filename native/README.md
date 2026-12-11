@@ -147,10 +147,20 @@ is missing, add it in **Emulators & folders** and scan again.
 
 ## Performance and checks
 
-A background scan builds a sorted library. Search uses precomputed lowercase
-titles. The grid draws visible rows and requests their artwork through
-bounded queues. A worker decodes thumbnails up to 320 × 440 pixels, and the
-UI retains up to 128 sets of textures. A background worker checks up to
+Discovery starts while the window opens. Once the library is sorted, the
+app starts reading local art for the first 15 non-hidden games. Search uses
+precomputed lowercase titles. Scrolling drops queued local reads and
+downloads for cards outside the grid's current rows. Work already running
+can finish. Revisited cards can request their artwork again.
+
+The app decodes thumbnails up to 320 × 440 pixels using two local workers
+when at least four logical processors are available and one otherwise.
+It evicts the least recently used off-screen textures to target 32 MiB and
+128 cards. The visible rows take priority if they exceed either limit.
+These limits apply only to retained cover and icon textures. Decoding,
+queued results, the renderer and the library also use memory.
+
+A background worker checks up to
 four XInput slots while the window has focus. It requests a redraw only
 when a controller action is ready. Disconnected slots are checked once
 per second.
@@ -176,9 +186,10 @@ cargo test --locked
 cargo test --release --locked large_scan -- --ignored --nocapture
 cargo test --release --locked local_scan -- --ignored --nocapture
 cargo test --release --locked live_providers -- --ignored --nocapture
+cargo test --release --locked profile_library -- --ignored --nocapture
 ```
 
-The last three checks are opt-in. `large_scan` measures discovery, sorting
+The last four checks are opt-in. `large_scan` measures discovery, sorting
 and a title lookup over 10,000 empty cartridge files in a temporary directory.
 It excludes file creation, Windows registry searches and artwork.
 `local_scan` reads your Windows profile twice with a temporary SQLite
@@ -187,6 +198,26 @@ commands without starting an emulator. Its timer covers discovery
 through sorting. Neither test measures time to the first rendered frame.
 `live_providers` checks all three artwork sources over the network with
 fixed public IDs and a temporary cache.
+
+### Profiling the Windows grid
+
+`profile_library` opens two temporary 1180 × 760 windows in separate
+processes. It uses a synthetic collection of 10,000 empty cartridge files
+with 960 × 1320 JPEGs along the scrolling path. The first pass creates a
+temporary SQLite database. The second reuses it. Both use the same files
+and leave Windows filesystem caching enabled. The test bypasses registry
+discovery, personal profiles and network access.
+
+The timer starts just before window setup and discovery. Grid time ends
+when the UI builds the first populated grid. Cover time ends when the
+first 15 textures are available to the UI. Both exclude process creation
+and physical display latency. After 120 scrolling updates the test jumps
+to the last game and times the wait for the last 15 covers.
+
+Compare the 95th percentile of UI draw time and frame intervals separately.
+Frame intervals also reflect rendering and display scheduling. The test
+reports retained cover bytes at the end and peak process working set
+throughout the run. Repeat on the same machine and compare medians.
 
 ## Roadmap
 
@@ -200,7 +231,6 @@ fixed public IDs and a temporary cache.
    and PS3 identification. Mixed folders, per-game matching and save icons
    are available. Testing actual launches across consoles remains open.
 4. **Navigation and release (in progress).** Keyboard and XInput library
-   navigation are available. Test physical controllers and measure cold
-   launch, warm launch, scrolling and memory on large libraries,
-   then test a separate Windows installer and an upgrade path from 0.3.0.
+   navigation and large-library profiling are available. Test physical
+   controllers, a separate Windows installer and an upgrade path from 0.3.0.
    Switch the release workflow only after migration and rollback tests pass.
