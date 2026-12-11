@@ -61,7 +61,7 @@ pub fn search_roots() -> Vec<PathBuf> {
     roots
 }
 
-fn settings(id: &str, dir: &Path) -> Option<PathBuf> {
+pub(crate) fn settings(id: &str, dir: &Path) -> Option<PathBuf> {
     let docs = |name: &str| dirs::document_dir().map(|d| d.join(name));
     let roaming = |name: &str| dirs::data_dir().map(|d| d.join(name));
     match id {

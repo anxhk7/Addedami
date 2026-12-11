@@ -1,7 +1,7 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
     config,
-    store::{Disc, Edits, Store},
+    store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -80,6 +80,7 @@ pub struct Install {
 
 #[derive(Clone)]
 pub struct Game {
+    pub manual: bool,
     pub install: usize,
     pub path: PathBuf,
     pub name: String,
@@ -106,6 +107,14 @@ impl Game {
     }
 }
 
+pub const MIXED: &str = "mixed";
+
+pub struct Pending {
+    pub path: PathBuf,
+    pub reason: String,
+    pub manual: bool,
+}
+
 #[derive(Default)]
 pub struct Library {
     pub database: Option<PathBuf>,
@@ -117,6 +126,7 @@ pub struct Library {
     pub reused_headers: usize,
     pub installs: Vec<Install>,
     pub games: Vec<Game>,
+    pub pending: Vec<Pending>,
     pub issues: Vec<String>,
     pub elapsed: Duration,
     pub covers: PathBuf,
@@ -142,7 +152,7 @@ fn read<T: serde::de::DeserializeOwned + Default>(file: PathBuf, issues: &mut Ve
 
 // Stop at junctions and symlinks. A large or inaccessible game folder must not
 // prevent a later folder from being scanned.
-fn walk(root: &Path, depth: u8, mut visit: impl FnMut(fs::DirEntry)) -> io::Result<()> {
+pub(crate) fn walk(root: &Path, depth: u8, mut visit: impl FnMut(fs::DirEntry)) -> io::Result<()> {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
     let mut todo = vec![(root.to_owned(), depth)];
@@ -292,6 +302,7 @@ pub(crate) fn collect(
         }
         lib.sources = db.sources().map_err(&mut report).unwrap_or_default();
         cache.edits = db.edits().map_err(&mut report).unwrap_or_default();
+        cache.matches = db.matches().map_err(&mut report).unwrap_or_default();
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()
     });
@@ -312,65 +323,95 @@ pub(crate) fn collect(
             seen.insert(key(&folder.path.join(removed)));
         }
     }
+    let mut profiles = HashMap::new();
     for entry in &legacy.entries {
         if entry.target.is_absolute()
             && let Some(index) = lib.installs.iter().position(|i| i.emu.id == entry.emulator)
             && let Ok(meta) = entry.target.metadata()
             && meta.is_file()
         {
-            lib.add(index, entry.clone(), meta, &mut seen, &mut cache);
+            let scope = profiles.entry(index).or_insert_with(|| {
+                let mut scope = Scope::default();
+                scope.include(index, lib.installs[index].emu);
+                scope
+            });
+            lib.add(scope, entry.clone(), meta, &mut seen, &mut cache);
         }
     }
-    for index in 0..lib.installs.len() {
-        let install = &lib.installs[index];
+
+    // Scan shared roots once. Keep top-level and recursive associations
+    // separate so a non-recursive source never claims games in subfolders.
+    let mut roots = HashMap::new();
+    for (index, install) in lib.installs.iter().enumerate() {
         let emu = install.emu;
-        let mut paths = config::folders(emu.id, install.path.parent().unwrap());
-        paths.extend(
-            folders
-                .iter()
-                .filter(|f| f.emulator == emu.id && f.path.is_absolute())
-                .map(|f| (f.path.clone(), f.recursive)),
-        );
-        paths.sort_by_key(|(_, recursive)| !*recursive);
-        let mut scanned = HashSet::new();
-        for (path, recursive) in paths {
-            if !scanned.insert(key(&path)) {
-                continue;
-            }
-            let mut files = vec![];
-            let result = walk(&path, if recursive { 3 } else { 0 }, |file| {
-                let name = file.file_name();
-                if emu
-                    .systems
-                    .iter()
-                    .any(|id| catalog::accepts(id, Path::new(&name)))
-                    && let Ok(meta) = file.metadata()
-                {
-                    // Windows supplies the file size with the directory entry.
-                    files.push((file.path(), meta));
-                }
+        let configured = config::folders(emu.id, install.path.parent().unwrap());
+        let saved = folders
+            .iter()
+            .filter(|f| (f.emulator == emu.id || f.emulator == MIXED) && f.path.is_absolute())
+            .map(|f| (f.path.clone(), f.recursive, f.emulator == MIXED));
+        for (path, recursive, mixed) in configured
+            .into_iter()
+            .map(|(p, r)| (p, r, false))
+            .chain(saved)
+        {
+            let root = roots.entry(key(&path)).or_insert_with(|| Root {
+                path,
+                top: Scope::default(),
+                nested: Scope::default(),
             });
-            if let Err(e) = result {
-                lib.issues.push(e.to_string());
-            }
-            for (file, _) in &files {
-                if let Some(tracks) = tracks(file) {
-                    seen.extend(tracks.iter().map(|track| key(track)));
-                }
-            }
-            for (target, meta) in files {
-                lib.add(
-                    index,
-                    Entry {
-                        target,
-                        ..Default::default()
-                    },
-                    meta,
-                    &mut seen,
-                    &mut cache,
-                );
+            root.top.include(index, emu);
+            root.top.mixed |= mixed;
+            if recursive {
+                root.nested.include(index, emu);
+                root.nested.mixed |= mixed;
             }
         }
+    }
+    let mut roots: Vec<_> = roots.into_values().collect();
+    roots.sort_by(|a, b| b.path.cmp(&a.path));
+    for root in roots {
+        let mut files = vec![];
+        let depth = if root.nested.formats.is_empty() { 0 } else { 3 };
+        let result = walk(&root.path, depth, |file| {
+            let path = file.path();
+            let scope = if path.parent() == Some(&root.path) {
+                &root.top
+            } else {
+                &root.nested
+            };
+            if scope.candidates(&path).is_some()
+                && let Ok(meta) = file.metadata()
+            {
+                files.push((path, meta, scope));
+            }
+        });
+        if let Err(e) = result {
+            lib.issues.push(e.to_string());
+        }
+        for (file, _, _) in &files {
+            if let Some(tracks) = tracks(file) {
+                seen.extend(tracks.iter().map(|track| key(track)));
+            }
+        }
+        for (target, meta, scope) in files {
+            lib.add(
+                scope,
+                Entry {
+                    target,
+                    ..Default::default()
+                },
+                meta,
+                &mut seen,
+                &mut cache,
+            );
+        }
+    }
+    if !lib.pending.is_empty() {
+        lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        lib.issues.push(format!(
+            "{} files need a console or emulator. Open Review matches to choose.",
+            lib.pending.len()
+        ));
     }
     if let Some(db) = store
         && let Err(err) = db.save_discs(cache.changed)
@@ -384,93 +425,59 @@ pub(crate) fn collect(
 
 #[derive(Default)]
 struct ScanCache {
+    matches: HashMap<String, GameMatch>,
     edits: HashMap<String, Edits>,
     discs: HashMap<String, Disc>,
     changed: Vec<(String, Disc)>,
 }
 
+mod matching;
+use matching::{Root, Scope, Selection};
+
 impl Library {
     fn add(
         &mut self,
-        install: usize,
+        scope: &Scope,
         entry: Entry,
         meta: fs::Metadata,
         seen: &mut HashSet<String>,
         cache: &mut ScanCache,
     ) {
-        use std::os::windows::fs::MetadataExt;
         let path = &entry.target;
-        let emu = self.installs[install].emu;
         let path_key = key(path);
         if !path.is_absolute() || seen.contains(&path_key) {
             return;
         }
-        let mut systems = emu
-            .systems
-            .iter()
-            .copied()
-            .filter(|id| catalog::accepts(id, path));
-        let Some(first) = systems.next() else { return };
-        if first == "ps1"
+        if matches!(meta.len(), 524288 | 4194304)
             && path
                 .extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("bin"))
-            && matches!(meta.len(), 524288 | 4194304)
+            && catalog::accepts("ps1", path)
         {
             return;
         }
-        let mut disc_code = None;
-        let system = if systems.next().is_none() {
-            first
-        } else {
-            // Only Dolphin's two systems share extensions within a single profile.
-            let saved = emu.systems.iter().copied().find(|&id| id == entry.system);
-            if let Some(hit) = cache.discs.get(&path_key).filter(|d| {
-                d.size == meta.len()
-                    && d.modified == meta.last_write_time()
-                    && d.created == meta.creation_time()
-                    && matches!(d.system.as_str(), "gamecube" | "wii")
-                    && matches!(d.code.len(), 4 | 6)
-                    && d.code.bytes().all(|b| b.is_ascii_alphanumeric())
-            }) {
-                self.reused_headers += 1;
-                disc_code = Some(hit.code.clone());
-                if hit.system == "wii" {
-                    "wii"
-                } else {
-                    "gamecube"
-                }
-            } else {
-                let (detected, code) = crate::art::dolphin_header(path);
-                if let (Some(system), Some(code)) = (detected, code.as_ref()) {
-                    cache.changed.push((
-                        path_key.clone(),
-                        Disc {
-                            size: meta.len(),
-                            created: meta.creation_time(),
-                            modified: meta.last_write_time(),
-                            system: system.into(),
-                            code: code.clone(),
-                        },
-                    ));
-                }
-                disc_code = code;
-                detected.or(saved).unwrap_or("dolphin")
+        let manual = cache.matches.contains_key(&path_key);
+        let Selection {
+            install,
+            system,
+            code: disc_code,
+        } = match self.select(scope, &entry, &path_key, &meta, cache) {
+            Ok(selection) => selection,
+            Err(reason) => {
+                seen.insert(path_key);
+                self.pending.push(Pending {
+                    path: entry.target,
+                    reason,
+                    manual,
+                });
+                return;
             }
         };
-        if system == "dolphin"
-            && path
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("iso"))
-        {
-            self.issues
-                .push(format!("Could not identify disc {}", path.display()));
-            return;
-        }
         let name = catalog::title(path, entry.name.trim());
         let edits = cache.edits.remove(&path_key);
         seen.insert(path_key);
         let mut game = Game {
+            manual,
             install,
             system,
             original: name.clone(),
@@ -484,7 +491,13 @@ impl Library {
             favorite: entry.favorite,
             custom: custom(&entry, &self.covers),
             path: entry.target,
-            icon: entry.icon,
+            icon: if entry.emulator == self.installs[install].emu.id
+                && (entry.system.is_empty() || entry.system == system)
+            {
+                entry.icon
+            } else {
+                String::new()
+            },
         };
         if let Some(edits) = edits {
             game.apply(edits);

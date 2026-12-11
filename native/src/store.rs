@@ -23,6 +23,7 @@ pub enum Change {
     AddFolder(String, PathBuf),
     RemoveFolder(Folder),
     Locate(Folder, PathBuf),
+    Match(PathBuf, Option<GameMatch>),
     Edit(usize, PathBuf, Edits),
     Cover(usize, PathBuf, Option<PathBuf>),
     Downloads(bool),
@@ -77,10 +78,10 @@ impl Store {
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(2))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=2).contains(&version) {
+        if !(0..=3).contains(&version) {
             return Err(format!("Unsupported library version {version}").into());
         }
-        if version < 2 {
+        if version < 3 {
             let tx = db.transaction()?;
             if version == 0 {
                 tx.execute_batch("
@@ -93,11 +94,17 @@ impl Store {
                         created INTEGER NOT NULL, modified INTEGER NOT NULL, system TEXT NOT NULL, code TEXT NOT NULL);
                 ")?;
             }
-            tx.execute_batch("
+            if version < 2 {
+                tx.execute_batch("
                 CREATE TABLE covers (id TEXT PRIMARY KEY, png BLOB NOT NULL);
                 CREATE TABLE artwork_settings (id INTEGER PRIMARY KEY CHECK(id=1), downloads INTEGER NOT NULL);
-                INSERT INTO artwork_settings VALUES (1,1);
-                PRAGMA user_version=2;")?;
+                INSERT INTO artwork_settings VALUES (1,1);")?;
+            }
+            tx.execute_batch(
+                "CREATE TABLE game_matches (id TEXT PRIMARY KEY,
+                emulator TEXT NOT NULL, system TEXT NOT NULL);
+                PRAGMA user_version=3;",
+            )?;
             tx.commit()?;
         }
         Ok(Self(db))
@@ -169,6 +176,23 @@ impl Store {
             .query_row("SELECT profile FROM legacy WHERE id=1", [], |r| r.get(0))
             .optional()?;
         Ok(bytes.map(|b| serde_json::from_slice(&b)).transpose()?)
+    }
+
+    pub fn matches(&self) -> Result<HashMap<String, GameMatch>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT id,emulator,system FROM game_matches")?;
+        Ok(stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    GameMatch {
+                        emulator: r.get(1)?,
+                        system: r.get(2)?,
+                    },
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn edits(&self) -> Result<HashMap<String, Edits>> {
@@ -252,6 +276,17 @@ impl Store {
                     params![replacement,prefix])?;
                 tx.execute("UPDATE covers SET id=?1 || substr(id,length(?2)+1) WHERE substr(id,1,length(?2))=?2",
                     params![replacement,prefix])?;
+                tx.execute("UPDATE game_matches SET id=?1 || substr(id,length(?2)+1) WHERE substr(id,1,length(?2))=?2",
+                    params![replacement,prefix])?;
+            }
+            Change::Match(path, Some(choice)) => {
+                tx.execute(
+                    "INSERT OR REPLACE INTO game_matches VALUES (?,?,?)",
+                    params![key(&path), choice.emulator, choice.system],
+                )?;
+            }
+            Change::Match(path, None) => {
+                tx.execute("DELETE FROM game_matches WHERE id=?", [key(&path)])?;
             }
             Change::Import(profile) => {
                 tx.execute(
@@ -273,6 +308,11 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+}
+
+pub struct GameMatch {
+    pub emulator: String,
+    pub system: String,
 }
 
 pub struct Disc {
