@@ -15,6 +15,7 @@ mod thumbnails;
 mod ui;
 
 fn main() -> eframe::Result {
+    let create = ui::App::prepare(|| store::run(store::Change::Refresh, None));
     let icon = image::load_from_memory(include_bytes!("../../src/assets/icons/Addedami-DD.ico"))
         .expect("bundled icon")
         .to_rgba8();
@@ -32,7 +33,7 @@ fn main() -> eframe::Result {
             viewport,
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(ui::App::new(&cc.egui_ctx)))),
+        Box::new(move |cc| Ok(Box::new(create(&cc.egui_ctx)))),
     )
 }
 

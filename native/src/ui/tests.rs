@@ -32,7 +32,7 @@ impl Preview {
         fs::write(path.join("roms/Final.sfc"), []).unwrap();
         let lib = library::collect(path, None, vec![], vec![path.into()]);
         let (tx, rx) = mpsc::channel();
-        tx.send(Ok(Update::Scanned(Box::new(lib)))).unwrap();
+        tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
         app.scan = Some(rx);
         let mut preview = Self {
             ctx,
@@ -161,12 +161,15 @@ fn favorite_edit_keeps_selection_after_filter_shrinks() {
     ui.press(Key::End);
     assert_eq!(ui.app.cursor.pos, 1);
     let (tx, rx) = mpsc::channel();
-    tx.send(Ok(Update::Edited(
-        1,
-        Edits {
-            favorite: Some(false),
-            ..Default::default()
-        },
+    tx.send(Ok((
+        Update::Edited(
+            1,
+            Edits {
+                favorite: Some(false),
+                ..Default::default()
+            },
+        ),
+        None,
     )))
     .unwrap();
     ui.app.scan = Some(rx);

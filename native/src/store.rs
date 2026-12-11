@@ -37,7 +37,7 @@ pub enum Update {
     Cover(usize),
 }
 
-pub fn run(change: Change, saving: Sender<()>) -> std::result::Result<Update, String> {
+pub fn run(change: Change, saving: Option<Sender<()>>) -> std::result::Result<Update, String> {
     let open = || -> Result<Store> {
         let root = dirs::data_local_dir()
             .ok_or("Local AppData is unavailable")?
