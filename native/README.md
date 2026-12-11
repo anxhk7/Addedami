@@ -36,15 +36,18 @@ icons and covers from `%APPDATA%\Addedami`. It leaves those files alone.
 The Rust app saves its own changes in
 `%LOCALAPPDATA%\Addedami Native\library.sqlite3`. SQLite is bundled.
 
-- Choose a console, or press **Ctrl+F** to search the current view.
+- Choose a console, or press **Ctrl+F** to search the current view. Clear
+  the search with **×** to keep the selected console or collection.
 - Right-click a card to rename, favorite or hide a game. **Hidden** lists
   games you can unhide. **Reset game edits** restores the title, visibility
   and favorite status from the source. Renaming leaves the filename intact.
 - Click a card to play. For an automatically detected executable, verify
   its path the first time you use it each session. A matching filename
   alone cannot establish that a file is trustworthy.
-- Open **Emulators & folders** to choose a recognized executable, attach a
-  games folder to it or review scan notes. These choices survive restarts.
+- Open **Emulators & folders** to choose a recognized executable or attach a
+  games folder to it. These choices survive restarts. The **Scan notes**
+  tab lists problems and cached disc header counts. When a scan finds an
+  issue, a shortcut in the sidebar opens that tab directly.
   **Use default** clears an executable override. **Remove** forgets a
   manually added folder. A game can still appear through another source.
 - Choose **Add mixed folder** to scan one folder for all installed emulators.
@@ -81,6 +84,15 @@ the installed executable, shortcut, Installed apps registration, in-use
 file handling, reinstall and uninstall. It checks that an unrelated file
 survives removal and that setup refuses an occupied folder. Omit `-Test`
 to build only. Both setup and uninstall support silent mode with `/S`.
+
+The installer test runs the installed executable with `--check-migration`
+after setup and repair. This headless check creates a temporary 0.3.0
+profile and native database, imports a snapshot, changes the source and
+saves a native favorite. It restores the pre-import backup, undoes that
+restore, then switches back to live data and checks that the favorite
+survives. It skips system discovery and uses no personal games or profiles.
+Exit code zero indicates success. The check covers the storage operations
+behind the dialogs. Interactive review of the installed UI is separate.
 
 ## Keyboard and controller navigation
 
@@ -337,13 +349,14 @@ throughout the run. Repeat on the same machine and compare medians.
    and PS3 identification. Mixed folders, per-game matching and save icons
    are available. All profiles have Windows process tests and in-app
    launch details. Automatic retries, manual retries and offline reuse of
-   downloaded 0.3.0 covers are available. Testing actual gameplay across
-   consoles remains open.
+   downloaded 0.3.0 covers are available. A generated GBA display test
+   booted in mGBA 0.10.3 on Windows. Gameplay across consoles remains open.
 4. **Navigation and release (in progress).** Keyboard and XInput library
    navigation, large-library profiling, a separate per-user installer and
-   native backup and recovery are available. Verify physical controllers
-   and the full migration and rollback flow on installed previews before
-   switching the release workflow.
+   native backup and recovery are available. Tests cover compact layouts
+   and migration and rollback in the installed executable. Verify physical
+   controllers and the interactive migration flow before switching the
+   release workflow.
 
 ### 0.4.0 release targets
 

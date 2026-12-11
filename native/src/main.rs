@@ -15,6 +15,13 @@ mod thumbnails;
 mod ui;
 
 fn main() -> eframe::Result {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-migration")) {
+        if let Err(error) = store::check_migration() {
+            eprintln!("Migration check failed. {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let create = ui::App::prepare(|| store::run(store::Change::Refresh, None));
     let icon = image::load_from_memory(include_bytes!("../../src/assets/icons/Addedami-DD.ico"))
         .expect("bundled icon")

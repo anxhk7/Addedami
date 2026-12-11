@@ -44,13 +44,32 @@ impl Preview {
     }
 
     fn frame(&mut self, events: Vec<Event>) {
+        self.frame_at(vec2(1180., 760.), events);
+    }
+
+    fn frame_at(&mut self, size: Vec2, events: Vec<Event>) -> FullOutput {
         let mut raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1180., 760.))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
             events,
             ..Default::default()
         };
         self.app.read_controls(&self.ctx, &mut raw);
-        let _ = self.ctx.run(raw, |ctx| self.app.draw(ctx));
+        self.ctx.run(raw, |ctx| self.app.draw(ctx))
+    }
+
+    fn click(&mut self, size: Vec2, pos: Pos2) {
+        self.frame_at(size, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame_at(
+                size,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
     }
 
     fn press(&mut self, button: Key) {
@@ -59,6 +78,93 @@ impl Preview {
             key(button, false, Modifiers::NONE),
         ]);
     }
+}
+
+fn text_positions(frame: &FullOutput, label: &str) -> Vec<Rect> {
+    frame
+        .shapes
+        .iter()
+        .filter_map(|item| {
+            let Shape::Text(text) = &item.shape else {
+                return None;
+            };
+            (text.galley.text() == label).then(|| text.galley.rect.translate(text.pos.to_vec2()))
+        })
+        .collect()
+}
+
+#[test]
+fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
+    let mut ui = Preview::new();
+    let console = "Game Boy Advance";
+    ui.app.filter = console;
+    ui.app.query = "Game".into();
+    ui.app.counts.insert(console, 10_000);
+    let sample = ui
+        .app
+        .lib
+        .games
+        .iter()
+        .find(|game| game.system == "gba")
+        .unwrap()
+        .clone();
+    // Include one SNES game outside the console filter.
+    ui.app.lib.games.resize(10_001, sample);
+    ui.app.order = (0..ui.app.lib.games.len()).collect();
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible.len(), 10_000);
+    for size in [vec2(800., 540.), vec2(1180., 760.)] {
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        let names = text_positions(&frame, console);
+        let counts = text_positions(&frame, "10000");
+        assert_eq!(counts.len(), 2);
+        for count in counts {
+            let name = names
+                .iter()
+                .find(|r| (r.center().y - count.center().y).abs() < 1. && r.left() < count.left())
+                .unwrap();
+            assert!(name.right() + 6. <= count.left());
+            if count.left() > 215. {
+                let input = ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect;
+                assert!(count.right() < input.left());
+                let clear = text_positions(&frame, "×")[0];
+                assert!(clear.left() > input.right() && clear.right() <= size.x);
+            }
+        }
+    }
+}
+
+#[test]
+fn clearing_no_results_keeps_the_console_and_restores_focus() {
+    let mut ui = Preview::new();
+    let size = vec2(800., 540.);
+    ui.app.filter = "Super Nintendo";
+    ui.app.query = "nothing matches".into();
+    ui.app.filter_games();
+    let frame = ui.frame_at(size, vec![]);
+    let pos = text_positions(&frame, "Clear search")[0].center();
+    ui.click(size, pos);
+    assert_eq!(ui.app.filter, "Super Nintendo");
+    assert!(ui.app.query.is_empty());
+    assert_eq!(ui.app.visible.len(), 1);
+    assert!(ui.ctx.memory(|m| m.has_focus(Id::new(SEARCH))));
+}
+
+#[test]
+fn scan_notes_shortcut_opens_the_issue_list_and_escape_returns_to_the_grid() {
+    let mut ui = Preview::new();
+    let size = vec2(800., 540.);
+    let issue = "Games folder has moved";
+    ui.app.lib.issues.push(issue.into());
+    let frame = ui.frame_at(size, vec![]);
+    let pos = text_positions(&frame, "Scan notes (1)")[0].center();
+    ui.click(size, pos);
+    assert!(ui.app.settings && ui.app.scan_notes);
+    let frame = ui.frame_at(size, vec![]);
+    assert_eq!(text_positions(&frame, issue).len(), 1);
+    ui.press(Key::Escape);
+    assert!(!ui.app.settings && ui.app.scan.is_none());
 }
 
 #[test]
