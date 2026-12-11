@@ -179,6 +179,9 @@ fn v2_upgrade_keeps_artwork_settings_and_rolls_back_conflicting_matches() {
         "CREATE TABLE folders (emulator TEXT NOT NULL, id TEXT NOT NULL,
         path TEXT NOT NULL, PRIMARY KEY(emulator,id));
         CREATE TABLE emulators (id TEXT PRIMARY KEY, path TEXT NOT NULL);
+         CREATE TABLE legacy (id INTEGER PRIMARY KEY CHECK(id=1), profile BLOB NOT NULL);
+         CREATE TABLE discs (id TEXT PRIMARY KEY, size INTEGER NOT NULL, created INTEGER NOT NULL,
+             modified INTEGER NOT NULL, system TEXT NOT NULL, code TEXT NOT NULL);
         CREATE TABLE edits (id TEXT PRIMARY KEY, title TEXT, favorite INTEGER, hidden INTEGER);
         CREATE TABLE covers (id TEXT PRIMARY KEY, png BLOB NOT NULL);
         CREATE TABLE artwork_settings (id INTEGER PRIMARY KEY, downloads INTEGER NOT NULL);

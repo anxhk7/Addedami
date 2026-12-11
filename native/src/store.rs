@@ -9,6 +9,9 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+mod recovery;
+pub use recovery::BackupFile;
+const VERSION: i64 = 3;
 
 #[derive(Clone, Default)]
 pub struct Edits {
@@ -19,6 +22,9 @@ pub struct Edits {
 
 pub enum Change {
     Refresh,
+    Backups,
+    Backup,
+    Restore(String),
     Emulator(String, Option<PathBuf>),
     AddFolder(String, PathBuf),
     RemoveFolder(Folder),
@@ -32,56 +38,113 @@ pub enum Change {
 }
 
 pub enum Update {
+    Backups(Vec<BackupFile>),
     Scanned(Box<Library>),
     Edited(usize, Edits),
     Cover(usize),
 }
 
 pub fn run(change: Change, saving: Option<Sender<()>>) -> std::result::Result<Update, String> {
-    let open = || -> Result<Store> {
-        let root = dirs::data_local_dir()
-            .ok_or("Local AppData is unavailable")?
-            .join("Addedami Native");
-        fs::create_dir_all(&root)?;
-        Store::open(&root.join("library.sqlite3"))
-    };
-    let mut db = match open() {
+    let root = dirs::data_local_dir()
+        .ok_or("Local AppData is unavailable")?
+        .join("Addedami Native");
+    run_at(&root, change, saving).map_err(|e| e.to_string())
+}
+
+fn run_at(root: &Path, change: Change, saving: Option<Sender<()>>) -> Result<Update> {
+    let path = root.join("library.sqlite3");
+    if matches!(change, Change::Backups) {
+        return Ok(Update::Backups(recovery::list(root)?));
+    }
+    let restoring = matches!(change, Change::Restore(_));
+    let first_run = matches!(change, Change::Refresh) && matches!(path.try_exists(), Ok(false));
+    if let Change::Restore(name) = &change {
+        recovery::restore(&path, name)?;
+    }
+    if matches!(change, Change::UseLive) {
+        let profile = dirs::data_dir()
+            .ok_or("Windows AppData is unavailable")?
+            .join("Addedami");
+        validate_live(&profile)?;
+    }
+    let mut db = match fs::create_dir_all(root)
+        .map_err(Into::into)
+        .and_then(|_| Store::open(&path))
+    {
         Ok(db) => db,
         Err(err) if matches!(change, Change::Refresh) => {
             let mut lib = library::scan(None);
+            lib.recovery_needed = true;
             lib.issues.push(format!(
                 "Could not open the native library. Changes cannot be saved. {err}"
             ));
             return Ok(Update::Scanned(Box::new(lib)));
         }
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(e),
     };
+    if matches!(change, Change::Backup) {
+        recovery::save(&db.0, "manual")?;
+        return Ok(Update::Backups(recovery::list(root)?));
+    }
     if let Change::Edit(index, path, edits) = change {
-        db.save_edit(&path, &edits).map_err(|e| e.to_string())?;
+        db.save_edit(&path, &edits)?;
         return Ok(Update::Edited(index, edits));
     }
     if let Change::Cover(index, game, source) = change {
-        db.set_cover(&game, source.as_deref())
-            .map_err(|e| e.to_string())?;
+        db.set_cover(&game, source.as_deref())?;
         return Ok(Update::Cover(index));
     }
-    db.change(change).map_err(|e| e.to_string())?;
+    if !restoring {
+        db.change(change)?;
+    }
     // Shutdown only waits for the transaction, never for filesystem discovery.
     drop(saving);
-    Ok(Update::Scanned(Box::new(library::scan(Some(&mut db)))))
+    let mut lib = library::scan(Some(&mut db));
+    lib.first_run = first_run;
+    lib.restored = restoring;
+    Ok(Update::Scanned(Box::new(lib)))
 }
 
 pub struct Store(Connection);
 
+fn validate_live(profile: &Path) -> Result<()> {
+    let mut issues = Vec::new();
+    Legacy::read(profile, &mut issues);
+    if let Some(issue) = issues.first() {
+        return Err(format!("Kept the snapshot. Could not read 0.3.0 data. {issue}").into());
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let mut db = Connection::open(path)?;
+        Self::initialize(Connection::open(path)?, true)
+    }
+
+    pub fn reader(path: &Path) -> Result<Self> {
+        Ok(Self(Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?))
+    }
+
+    fn initialize(mut db: Connection, live: bool) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(2))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=3).contains(&version) {
+        if !(0..=VERSION).contains(&version) {
             return Err(format!("Unsupported library version {version}").into());
         }
-        if version < 3 {
+        if version == 0
+            && db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
+                r.get::<_, bool>(0)
+            })?
+        {
+            return Err("Unrecognized native library. The file was left unchanged.".into());
+        }
+        if version < VERSION {
+            if live && version > 0 {
+                recovery::save(&db, "before-upgrade")?;
+            }
             let tx = db.transaction()?;
             if version == 0 {
                 tx.execute_batch("
@@ -228,8 +291,19 @@ impl Store {
     }
 
     pub fn change(&mut self, change: Change) -> Result<()> {
-        if matches!(change, Change::Refresh) {
-            return Ok(());
+        match &change {
+            Change::Refresh => return Ok(()),
+            Change::Import(profile) => {
+                profile.validate()?;
+                recovery::save(&self.0, "before-import")?;
+            }
+            Change::UseLive => {
+                recovery::save(&self.0, "before-live")?;
+            }
+            Change::Locate(..) => {
+                recovery::save(&self.0, "before-move")?;
+            }
+            _ => {}
         }
         let tx = self.0.transaction()?;
         match change {
@@ -303,7 +377,12 @@ impl Store {
                     [enabled],
                 )?;
             }
-            Change::Refresh | Change::Edit(..) | Change::Cover(..) => unreachable!(),
+            Change::Backups
+            | Change::Backup
+            | Change::Restore(..)
+            | Change::Refresh
+            | Change::Edit(..)
+            | Change::Cover(..) => unreachable!(),
         }
         tx.commit()?;
         Ok(())

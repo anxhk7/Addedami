@@ -44,30 +44,75 @@ pub struct Entry {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Legacy {
+    #[serde(skip)]
+    pub skipped: usize,
     pub executables: HashMap<String, PathBuf>,
     pub folders: Vec<Folder>,
     pub entries: Vec<Entry>,
 }
 
 impl Legacy {
-    fn read(profile: &Path, issues: &mut Vec<String>) -> Self {
+    fn executable(id: &str, path: &Path) -> bool {
+        path.is_absolute() && catalog::identify(path).is_some_and(|e| e.id == id)
+    }
+
+    fn folder(folder: &Folder) -> bool {
+        folder.path.is_absolute() && EMULATORS.iter().any(|e| e.id == folder.emulator)
+    }
+
+    fn exclusion(path: &Path) -> bool {
+        !path.as_os_str().is_empty()
+            && path
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+    }
+
+    fn game(entry: &Entry) -> bool {
+        entry.target.is_absolute()
+            && EMULATORS.iter().any(|e| {
+                e.id == entry.emulator
+                    && e.systems.iter().any(|s| catalog::accepts(s, &entry.target))
+            })
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !self
+            .executables
+            .iter()
+            .all(|(id, p)| Self::executable(id, p))
+            || !self
+                .folders
+                .iter()
+                .all(|f| Self::folder(f) && f.removed.iter().all(|p| Self::exclusion(p)))
+            || !self.entries.iter().all(Self::game)
+        {
+            return Err("Invalid emulator, game or folder in the saved profile.".into());
+        }
+        Ok(())
+    }
+
+    pub fn count(&self) -> usize {
+        self.executables.len() + self.folders.len() + self.entries.len()
+    }
+
+    pub(crate) fn read(profile: &Path, issues: &mut Vec<String>) -> Self {
         let mut data = Self {
             executables: read(profile.join("emulators.json"), issues),
             folders: read(profile.join("gamefolders.json"), issues),
             entries: read(profile.join("library.json"), issues),
+            skipped: 0,
         };
-        data.executables.retain(|id, path| {
-            path.is_absolute() && catalog::identify(path).is_some_and(|e| e.id == id)
-        });
-        data.folders
-            .retain(|f| f.path.is_absolute() && EMULATORS.iter().any(|e| e.id == f.emulator));
-        data.entries.retain(|entry| {
-            entry.target.is_absolute()
-                && EMULATORS.iter().any(|e| {
-                    e.id == entry.emulator
-                        && e.systems.iter().any(|s| catalog::accepts(s, &entry.target))
-                })
-        });
+        let total = data.count();
+        data.executables
+            .retain(|id, path| Self::executable(id, path));
+        data.folders.retain(Self::folder);
+        for folder in &mut data.folders {
+            let before = folder.removed.len();
+            folder.removed.retain(|p| Self::exclusion(p));
+            data.skipped += before - folder.removed.len();
+        }
+        data.entries.retain(Self::game);
+        data.skipped += total - data.count();
         data
     }
 }
@@ -117,6 +162,9 @@ pub struct Pending {
 
 #[derive(Default)]
 pub struct Library {
+    pub first_run: bool,
+    pub restored: bool,
+    pub recovery_needed: bool,
     pub database: Option<PathBuf>,
     pub downloads: bool,
     pub sources: Sources,
@@ -306,6 +354,7 @@ pub(crate) fn collect(
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()
     });
+    lib.recovery_needed = !lib.issues.is_empty();
     lib.imported = snapshot.is_some();
     let legacy = Arc::new(snapshot.unwrap_or_else(|| Legacy::read(profile, &mut lib.issues)));
     lib.import_ready = lib.imported || (lib.issues.is_empty() && store.is_some());

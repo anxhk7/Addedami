@@ -143,17 +143,55 @@ unavailable, the app tries the imported icon and then the emulator icon.
 
 ## Bringing over a 0.3.0 library
 
-By default each scan reads the current 0.3.0 profile. To keep a fixed copy
-of those settings, open **Emulators & folders**, select **Review & import**
-and check the paths. **Import snapshot** saves the reviewed emulator paths,
+By default each scan reads the current 0.3.0 profile. When Addedami creates
+your native library, choose **Keep reading live** to see future changes or
+**Review import** to check the paths for a fixed copy. You can also open
+**Emulators & folders** and select **Review & import** later.
+
+**Import snapshot** saves the reviewed emulator paths,
 game folders, exclusions and emulator entries with their titles, favorites,
 visibility and icons. Desktop apps, store entries and raw launch arguments
-are excluded. Games and cover images stay at their original locations.
+are excluded. Review shows the number of unsupported entries and invalid
+paths skipped, including folder exclusions that point outside the folder.
+Games and cover images stay at their original locations.
 
 The snapshot replaces the live profile as an input to discovery. Scans
 still check the filesystem and emulator settings for new games. To undo the
 import, choose **Review import** and **Switch back to live data**.
 This removes the snapshot and keeps native edits and saved paths.
+If a profile file cannot be read or parsed, check **Scan notes** and fix it
+before importing or switching back to live data.
+
+## Backups and recovery
+
+Choose **Emulators & folders → Backups → Back up now** to save your native
+library. Addedami also makes a backup before upgrading an existing database,
+importing a snapshot, switching back to live data, reconnecting a folder
+with **Locate** or restoring over a healthy library. If the backup fails,
+the operation stops. Individual edits do not trigger automatic backups.
+
+Backups include native paths, game edits, matches, chosen covers, the cover
+download setting and any imported snapshot. Games, emulators, downloaded
+artwork and the original 0.3.0 profile stay separate. Restoring a backup
+made in live mode reads the **current** 0.3.0 profile again.
+
+1. Close other copies of the preview. Open **Backups** or choose
+   **Review backups** if Addedami reports a library error.
+2. Check the local date, time, reason and size. Select **Restore** and
+   confirm with **Restore library**. Only use backups you trust because
+   they can change emulator executable paths.
+3. To undo a restore, select the corresponding **Before restore** backup.
+   If the original database was corrupt, Addedami preserves the damaged
+   file as `damaged-*.bin` instead. Recovery stops if SQLite side files
+   are present beside a corrupt database.
+
+Addedami keeps backups in `%LOCALAPPDATA%\Addedami Native\backups` until
+you remove them. To keep an off-device copy, copy a completed `.sqlite3`
+backup to another drive. Put it back in this folder to restore it.
+
+This preview uses SQLite schema version 3. It upgrades older backups on a
+working copy and leaves the selected file unchanged. Older previews cannot
+open version 3. This preview refuses to replace a newer library.
 
 ## Discovery and launch
 
@@ -211,11 +249,6 @@ invalidate the result when the file metadata changes. The scanner rechecks
 CUE tracks on every scan. Changing a match triggers a background scan.
 Title, favorite and visibility edits update the current view immediately.
 
-This preview upgrades the native SQLite schema to version 3 on first use.
-Older Rust previews cannot open that version. To try an older preview later,
-close the app and back up the native database before running this build.
-The 0.3.0 Electron profile remains separate.
-
 Run from `native` on Windows
 
 ```powershell
@@ -270,6 +303,7 @@ throughout the run. Repeat on the same machine and compare medians.
    and PS3 identification. Mixed folders, per-game matching and save icons
    are available. Testing actual launches across consoles remains open.
 4. **Navigation and release (in progress).** Keyboard and XInput library
-   navigation, large-library profiling and a separate per-user installer
-   are available. Test physical controllers and the upgrade path from 0.3.0.
-   Switch the release workflow only after migration and rollback tests pass.
+   navigation, large-library profiling, a separate per-user installer and
+   native backup and recovery are available. Verify physical controllers
+   and the full migration and rollback flow on installed previews before
+   switching the release workflow.

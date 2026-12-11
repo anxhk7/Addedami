@@ -141,7 +141,7 @@ impl Thumbnails {
             );
             let (sender, repaint) = (sender.clone(), repaint.clone());
             thread::spawn(move || {
-                let db = database.and_then(|path| Store::open(&path).ok());
+                let db = database.and_then(|path| Store::reader(&path).ok());
                 let mut icons = HashMap::new();
                 let mut saves = crate::saves::Icons::default();
                 for (ticket, game) in queue {
