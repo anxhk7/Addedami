@@ -3,6 +3,7 @@ use super::*;
 impl App {
     pub(super) fn obstructed(&self, ctx: &Context) -> bool {
         self.settings
+            || self.backups.is_some()
             || self.review
             || self.rename.is_some()
             || self.matching.is_some()
@@ -18,6 +19,7 @@ impl App {
         self.input.read(raw, &mut self.cursor, keyboard);
         if blocked {
             let settings_only = self.settings
+                && self.backups.is_none()
                 && !self.review
                 && self.matching.is_none()
                 && self.rename.is_none()
@@ -43,6 +45,10 @@ impl App {
             if close {
                 if Popup::is_any_open(ctx) {
                     Popup::close_all(ctx);
+                } else if self.backups.is_some() {
+                    if self.scan.is_none() && self.restore.take().is_none() {
+                        self.backups = None;
+                    }
                 } else if self.matching.is_some() {
                     self.matching = None;
                 } else if self.rename.is_some() {

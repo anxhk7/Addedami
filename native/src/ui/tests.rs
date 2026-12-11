@@ -152,6 +152,23 @@ fn library_shortcuts_do_not_reach_through_settings_or_rename() {
 }
 
 #[test]
+fn escape_cancels_restore_before_closing_the_backup_list() {
+    let mut ui = Preview::new();
+    ui.app.settings = true;
+    ui.app.backups = Some(vec![store::BackupFile {
+        name: "manual.sqlite3".into(),
+        bytes: 4096,
+    }]);
+    ui.app.restore = Some(0);
+    ui.frame(vec![]);
+    ui.press(Key::Escape);
+    assert!(ui.app.restore.is_none() && ui.app.backups.is_some());
+    assert!(ui.app.scan.is_none());
+    ui.press(Key::Escape);
+    assert!(ui.app.backups.is_none() && ui.app.settings);
+}
+
+#[test]
 fn favorite_edit_keeps_selection_after_filter_shrinks() {
     let mut ui = Preview::new();
     ui.app.lib.games[0].favorite = true;

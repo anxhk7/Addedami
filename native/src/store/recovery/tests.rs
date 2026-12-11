@@ -1,0 +1,249 @@
+use super::*;
+use crate::{
+    library::{Legacy, key},
+    store::{Change, Edits, GameMatch, Update, run_at, validate_live},
+};
+use std::sync::Arc;
+use tempfile::tempdir;
+
+#[test]
+fn restore_recovers_committed_wal_data_and_can_be_undone() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let file = root.join("library.sqlite3");
+    let game = root.join("Puzzle.gba");
+    let mut db = Store::open(&file).unwrap();
+    db.0.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+        .unwrap();
+    db.change(Change::Downloads(false)).unwrap();
+    db.change(Change::Match(
+        game.clone(),
+        Some(GameMatch {
+            emulator: "mgba".into(),
+            system: "gba".into(),
+        }),
+    ))
+    .unwrap();
+    db.save_edit(
+        &game,
+        &Edits {
+            title: Some("First".into()),
+            favorite: Some(true),
+            hidden: None,
+        },
+    )
+    .unwrap();
+    let image = root.join("image.png");
+    fs::write(
+        &image,
+        include_bytes!("../../../../src/assets/branding/Addedami-Pearl.png"),
+    )
+    .unwrap();
+    db.set_cover(&game, Some(&image)).unwrap();
+    let cover = db.cover(&game).unwrap();
+    let Update::Backups(files) = run_at(root, Change::Backup, None).unwrap() else {
+        panic!()
+    };
+    assert_eq!(files.len(), 1);
+    let original = &files[0].name;
+    let bytes = fs::read(root.join("backups").join(original)).unwrap();
+    db.change(Change::Downloads(true)).unwrap();
+    db.change(Change::Match(game.clone(), None)).unwrap();
+    db.save_edit(&game, &Edits::default()).unwrap();
+    db.set_cover(&game, None).unwrap();
+    let reader = Store::reader(&file).unwrap();
+    restore(&file, original).unwrap();
+    assert!(!db.artwork().unwrap().1);
+    assert_eq!(
+        db.edits().unwrap()[&key(&game)].title.as_deref(),
+        Some("First")
+    );
+    assert_eq!(db.matches().unwrap()[&key(&game)].emulator, "mgba");
+    assert_eq!(reader.cover(&game).as_ref(), Some(&cover));
+    assert_eq!(
+        fs::read(root.join("backups").join(original)).unwrap(),
+        bytes
+    );
+    let undo = list(root)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.name.contains("before-restore"))
+        .unwrap();
+    restore(&file, &undo.name).unwrap();
+    assert!(db.artwork().unwrap().1);
+    assert!(db.edits().unwrap().is_empty());
+    assert!(reader.cover(&game).is_none());
+}
+
+#[test]
+fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let db = Store::open(&path).unwrap();
+    db.0.execute_batch(
+        "DROP TABLE game_matches; UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
+    )
+    .unwrap();
+    drop(db);
+    let mut upgraded = Store::open(&path).unwrap();
+    let files = list(root).unwrap();
+    assert_eq!(files.len(), 1);
+    let name = &files[0].name;
+    assert!(name.contains("before-upgrade"));
+    let backup = root.join("backups").join(name);
+    let before = fs::read(&backup).unwrap();
+    let raw = Store::reader(&backup).unwrap();
+    assert_eq!(
+        raw.0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    upgraded.change(Change::Downloads(true)).unwrap();
+    drop(upgraded);
+    restore(&path, name).unwrap();
+    assert_eq!(fs::read(&backup).unwrap(), before);
+    let restored = Store::open(&path).unwrap();
+    assert!(!restored.artwork().unwrap().1);
+    assert!(restored.matches().unwrap().is_empty());
+}
+
+#[test]
+fn invalid_backup_and_future_versions_leave_current_data_alone() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let db = Store::open(&path).unwrap();
+    save(&db.0, "manual").unwrap();
+    let good = list(root).unwrap().remove(0).name;
+    let folder = root.join("backups");
+    fs::write(folder.join("broken.sqlite3"), b"broken").unwrap();
+    Connection::open(folder.join("newer.sqlite3"))
+        .unwrap()
+        .execute_batch("PRAGMA user_version=999")
+        .unwrap();
+    Connection::open(folder.join("other.sqlite3"))
+        .unwrap()
+        .execute_batch("CREATE TABLE unrelated (id); PRAGMA user_version=3")
+        .unwrap();
+    let bad = Store::open(&folder.join("bad-profile.sqlite3")).unwrap();
+    bad.0
+        .execute("INSERT INTO legacy VALUES(1,?)", [b"invalid"])
+        .unwrap();
+    drop(bad);
+    let before = fs::read(&path).unwrap();
+    for file in [
+        "broken.sqlite3",
+        "newer.sqlite3",
+        "other.sqlite3",
+        "bad-profile.sqlite3",
+        r"..\library.sqlite3",
+        "missing.sqlite3",
+    ] {
+        assert!(restore(&path, file).is_err(), "{file}");
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    db.0.execute_batch("PRAGMA user_version=999").unwrap();
+    assert!(restore(&path, &good).is_err());
+    assert_eq!(
+        db.0.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        999
+    );
+}
+
+#[test]
+fn unreadable_library_keeps_original_bytes_and_can_list_recovery_points() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    db.change(Change::Downloads(false)).unwrap();
+    save(&db.0, "manual").unwrap();
+    drop(db);
+    fs::write(&path, b"broken file").unwrap();
+    let Update::Backups(files) = run_at(root, Change::Backups, None).unwrap() else {
+        panic!()
+    };
+    assert!(Store::open(&path).is_err());
+    restore(&path, &files[0].name).unwrap();
+    assert!(!Store::open(&path).unwrap().artwork().unwrap().1);
+    let saved = fs::read_dir(root.join("backups"))
+        .unwrap()
+        .flatten()
+        .find(|f| f.path().extension().is_some_and(|e| e == "bin"))
+        .unwrap();
+    assert_eq!(fs::read(saved.path()).unwrap(), b"broken file");
+}
+
+#[test]
+fn backup_failure_prevents_import_and_schema_changes() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    fs::write(root.join("backups"), b"occupied").unwrap();
+    assert!(
+        db.change(Change::Import(Arc::new(Legacy::default())))
+            .is_err()
+    );
+    assert!(db.snapshot().unwrap().is_none());
+    db.0.execute_batch("DROP TABLE game_matches; PRAGMA user_version=2;")
+        .unwrap();
+    drop(db);
+    assert!(Store::open(&path).is_err());
+    assert_eq!(
+        Store::reader(&path)
+            .unwrap()
+            .0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+}
+
+#[test]
+fn import_and_return_to_live_create_distinct_recovery_points() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    let mut profile = Legacy::default();
+    profile
+        .executables
+        .insert("mgba".into(), root.join("unrelated.exe"));
+    assert!(db.change(Change::Import(Arc::new(profile))).is_err());
+    assert!(list(root).unwrap().is_empty());
+    db.change(Change::Import(Arc::new(Legacy::default())))
+        .unwrap();
+    fs::write(root.join("library.json"), b"bad").unwrap();
+    assert!(validate_live(root).is_err());
+    assert!(db.snapshot().unwrap().is_some());
+    fs::write(root.join("library.json"), b"[]").unwrap();
+    validate_live(root).unwrap();
+    db.change(Change::UseLive).unwrap();
+    let files = list(root).unwrap();
+    assert_eq!(files.len(), 2);
+    for file in files {
+        let copy = Store::reader(&root.join("backups").join(&file.name)).unwrap();
+        assert_eq!(
+            copy.snapshot().unwrap().is_some(),
+            file.name.contains("before-live")
+        );
+    }
+}
+
+#[test]
+fn locked_writer_cannot_be_replaced_by_restore() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("library.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    save(&db.0, "manual").unwrap();
+    let name = list(dir.path()).unwrap().remove(0).name;
+    db.change(Change::Downloads(false)).unwrap();
+    db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert!(restore(&path, &name).is_err());
+    db.0.execute_batch("COMMIT").unwrap();
+    assert!(!db.artwork().unwrap().1);
+}

@@ -136,6 +136,7 @@ fn snapshot_is_exactly_the_reviewed_emulator_data_and_can_be_undone() {
     assert!(preview.import_ready && !preview.imported);
     assert_eq!(preview.legacy.entries.len(), 1);
     assert_eq!(preview.legacy.executables.len(), 1);
+    assert_eq!(preview.legacy.skipped, 2);
     let live = json!([{"emulator":"mgba","target":target,"name":"After"}]).to_string();
     fs::write(&original, &live).unwrap();
     let mut db = reopen(&dir);
@@ -161,6 +162,28 @@ fn snapshot_is_exactly_the_reviewed_emulator_data_and_can_be_undone() {
     assert_eq!(fs::read_to_string(&original).unwrap(), live);
     fs::write(original, b"broken").unwrap();
     assert!(!restart(&dir).import_ready);
+}
+
+#[test]
+fn import_exclusions_stay_inside_the_reviewed_folder() {
+    let dir = tempdir().unwrap();
+    let profile = dir.path();
+    let outside = file(profile, "other/Game.gba", []);
+    let original = json!([{
+        "emulator":"mgba", "path":profile.join("games"), "recursive":true,
+        "removed":["nested/game.gba","../other/Game.gba",outside]
+    }])
+    .to_string();
+    let path = file(profile, "gamefolders.json", &original);
+    let lib = restart(&dir);
+    assert_eq!(lib.legacy.skipped, 2);
+    assert_eq!(
+        lib.legacy.folders[0].removed,
+        vec![PathBuf::from("nested/game.gba")]
+    );
+    reopen(&dir).change(Change::Import(lib.legacy)).unwrap();
+    assert_eq!(restart(&dir).legacy.folders[0].removed.len(), 1);
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
 }
 
 #[test]

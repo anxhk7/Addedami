@@ -9,6 +9,7 @@ use eframe::egui::{self, *};
 mod controls;
 #[cfg(test)]
 mod profile;
+mod recovery;
 #[cfg(test)]
 mod tests;
 use std::{
@@ -50,6 +51,9 @@ pub struct App {
     rename: Option<(usize, String)>,
     matching: Option<MatchDialog>,
     review: bool,
+    backups: Option<Vec<store::BackupFile>>,
+    restore: Option<usize>,
+    notice: Option<String>,
     visible: Vec<usize>,
     reset_scroll: bool,
     input: Input,
@@ -133,6 +137,9 @@ impl App {
             rename: None,
             matching: None,
             review: false,
+            backups: None,
+            restore: None,
+            notice: None,
             visible: vec![],
             reset_scroll: false,
             input: Input::new(ctx.clone()),
@@ -154,6 +161,7 @@ impl App {
         self.saving = (!matches!(change, Change::Refresh)).then_some(done);
         self.scan = Some(rx);
         self.message = None;
+        self.notice = None;
         self.confirm = None;
         let ctx = ctx.clone();
         thread::spawn(move || {
@@ -175,7 +183,32 @@ impl App {
                     let previous = self.cursor.pos;
                     let edited = matches!(update, Update::Edited(..));
                     match update {
+                        Update::Backups(files) => {
+                            if self.backups.is_some() {
+                                self.backups = Some(files);
+                            }
+                            return;
+                        }
                         Update::Scanned(lib) => {
+                            if lib.restored {
+                                self.backups = None;
+                                self.restore = None;
+                                self.trusted.clear();
+                                self.query.clear();
+                                self.filter = "All games";
+                                self.settings = false;
+                                self.notice = Some("Library restored.".into());
+                            } else if self.lib.imported != lib.imported
+                                && self.lib.database.is_some()
+                                && !lib.recovery_needed
+                            {
+                                self.settings = false;
+                                self.notice = Some(if lib.imported {
+                                    "Snapshot imported. The previous library is backed up."
+                                } else {
+                                    "Reading 0.3.0 live again. Your previous snapshot is backed up."
+                                }.into());
+                            }
                             self.matching = None;
                             self.lib = lib;
                             self.order = (0..self.lib.games.len()).collect();
@@ -233,7 +266,7 @@ impl App {
                 }
                 Ok(Err(err)) => {
                     self.scan = None;
-                    self.message = Some(format!("Could not save the library change. {err}"));
+                    self.message = Some(format!("Library operation failed. {err}"));
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.scan = None;
@@ -392,6 +425,7 @@ impl App {
             });
         });
         ui.add_space(9.);
+        self.library_status(ui);
         if let Some(message) = self.message.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(Color32::LIGHT_RED, message);
@@ -621,6 +655,13 @@ impl App {
                     .clicked()
                 {
                     self.review = true;
+                }
+                if ui
+                    .add_enabled(self.scan.is_none(), Button::new("Backups…"))
+                    .clicked()
+                {
+                    self.backups = Some(Vec::new());
+                    action = Some(Change::Backups);
                 }
             });
             if let Some(message) = &self.message {
@@ -858,6 +899,16 @@ impl App {
                     Future edits in 0.3.0 will stop syncing. Games and covers stay in place.",
                 );
             }
+            if profile.skipped > 0 {
+                ui.colored_label(
+                    MUTED,
+                    format!(
+                        "Skipped {} unsupported entries or invalid paths.",
+                        profile.skipped
+                    ),
+                );
+            }
+            ui.label("Addedami will back up the native library before changing it.");
             ui.separator();
             ScrollArea::vertical()
                 .max_height(216.)
@@ -990,6 +1041,7 @@ impl App {
         if self.review {
             self.review_import(ctx);
         }
+        self.backup_dialog(ctx);
         self.rename_game(ctx);
         self.choose_match(ctx);
         if let Some(index) = self.confirm {
