@@ -123,7 +123,22 @@ per side. **Locate** carries these choices to a reconnected folder.
 **Download missing covers automatically** is on by default. Turn it off in
 **Emulators & folders** to use local images and cached downloads only.
 Downloads run separately from scanning and local image decoding as rows
-come into view. **Scan again** retries missing artwork.
+come into view. When a game first appears, Addedami can also copy a resized
+thumbnail from the 0.3.0 download cache into the native cache. This works
+offline and leaves the original file alone. Chosen covers and images beside
+games keep priority over both caches.
+
+If a high-resolution GameTDB request times out, Addedami tries a smaller
+front cover and prefers that size for five minutes. A temporary outage
+pauses requests to the affected host for 30 seconds. Visible cards retry
+temporary failures after 30 seconds and then after another two minutes.
+Scrolling away defers retries until the card comes back into view.
+
+Hover over a card for the reason its cover is missing. Right-click and
+choose **Retry cover download** for one game, or open **Emulators & folders**
+and choose **Retry missing covers in view**. These actions respect the
+host pause and leave other covers alone. A confirmed miss waits for a
+manual retry or **Scan again**.
 
 The downloader uses GameTDB, xlenore's PlayStation collections and Libretro
 thumbnails. HTTPS requests go to `art.gametdb.com` and
@@ -321,9 +336,23 @@ throughout the run. Repeat on the same machine and compare medians.
    are available, along with GCZ, 3DS, PlayStation PBP and extracted Wii U
    and PS3 identification. Mixed folders, per-game matching and save icons
    are available. All profiles have Windows process tests and in-app
-   launch details. Testing actual gameplay across consoles remains open.
+   launch details. Automatic retries, manual retries and offline reuse of
+   downloaded 0.3.0 covers are available. Testing actual gameplay across
+   consoles remains open.
 4. **Navigation and release (in progress).** Keyboard and XInput library
    navigation, large-library profiling, a separate per-user installer and
    native backup and recovery are available. Verify physical controllers
    and the full migration and rollback flow on installed previews before
    switching the release workflow.
+
+### 0.4.0 release targets
+
+These dates are provisional. Keep 0.3.0 available while testing the native
+Windows build.
+
+| Target       | Milestone      | Remaining work                                                                                        |
+| ------------ | -------------- | ----------------------------------------------------------------------------------------------------- |
+| Dec 14, 2026 | Feature freeze | Finish UI polish and check game launches, controller input and migration on installed builds.         |
+| Dec 16, 2026 | 0.4.0-beta.1   | Set the native version, prepare prerelease automation and update the download and setup instructions. |
+| Dec 21, 2026 | 0.4.0-rc.1     | Address beta findings and verify upgrades and rollback.                                               |
+| Dec 28, 2026 | 0.4.0          | Publish after the release candidate passes compatibility and migration checks.                        |

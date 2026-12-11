@@ -30,7 +30,7 @@ fn catalog_and_cover_are_reusable_offline_and_links_stay_in_repo() {
     let mut dl = Downloader::new(root.clone(), legacy.clone());
     let lookup = game("snes", "snes-1234ABCD");
     let png = dl
-        .download(&lookup, &|url, limit| {
+        .download(&lookup, false, &|url, limit| {
             assert!(url.starts_with(RAW));
             if url.ends_with(".dat") {
                 assert_eq!(limit, DAT_LIMIT);
@@ -50,7 +50,7 @@ fn catalog_and_cover_are_reusable_offline_and_links_stay_in_repo() {
     let mut offline = Downloader::new(root.clone(), legacy);
     assert!(
         offline
-            .download(&lookup, &|_, _| panic!("unexpected network request"))
+            .download(&lookup, false, &|_, _| panic!("unexpected network request"))
             .unwrap()
             .is_some()
     );
@@ -64,7 +64,7 @@ fn unsafe_or_invalid_responses_never_create_a_cover() {
     let mut dl = Downloader::new(dir.path().into(), dir.path().into());
     let lookup = game("snes", "snes-1234ABCD");
     let result = dl
-        .download(&lookup, &|url, _| {
+        .download(&lookup, false, &|url, _| {
             assert!(!url.contains("outside"));
             Ok(Some(if url.ends_with(".dat") {
                 DAT.as_bytes().to_vec()
@@ -76,7 +76,7 @@ fn unsafe_or_invalid_responses_never_create_a_cover() {
     assert!(result.is_none());
     assert!(!lookup.file(dir.path()).unwrap().exists());
     assert!(
-        dl.download(&lookup, &|_, _| panic!("repeated miss"))
+        dl.download(&lookup, false, &|_, _| panic!("repeated miss"))
             .unwrap()
             .is_none()
     );
@@ -89,6 +89,135 @@ fn unsafe_or_invalid_responses_never_create_a_cover() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn slow_full_case_uses_front_cover_then_prefers_small_requests() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    let requests = std::cell::RefCell::new(Vec::new());
+    let slow = |url: &str, _: u64| {
+        requests.borrow_mut().push(url.to_owned());
+        assert!(url.starts_with(TDB));
+        if url.contains("/coverfullHQ/") {
+            Err(Failure::Timeout)
+        } else {
+            Ok(Some(SAMPLE.to_vec()))
+        }
+    };
+    for key in ["GALE01", "GAMJ02"] {
+        let lookup = game("gamecube", key);
+        let png = dl.download(&lookup, false, &slow).unwrap().unwrap();
+        assert!(art::decode(&png).is_some());
+        assert!(lookup.file(dir.path()).unwrap().is_file());
+    }
+    assert_eq!(
+        requests.into_inner(),
+        [
+            format!("{TDB}wii/coverfullHQ/US/GALE01.png"),
+            format!("{TDB}wii/cover/US/GALE01.png"),
+            format!("{TDB}wii/cover/JA/GAMJ02.png"),
+        ]
+    );
+}
+
+#[test]
+fn outages_are_isolated_and_never_turn_into_cached_misses() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    let cube = game("gamecube", "GALE01");
+    let ps = game("ps1", "ps1-SCUS-94163");
+    let offline = |url: &str, _: u64| {
+        if url.starts_with(TDB) {
+            Err(Failure::Temporary("offline".into()))
+        } else {
+            assert!(url.ends_with(".dat"));
+            Ok(Some(DAT.as_bytes().to_vec()))
+        }
+    };
+    assert!(dl.download(&cube, false, &offline).is_err());
+    assert!(
+        dl.download(&cube, false, &|_, _| panic!("paused host"))
+            .is_err()
+    );
+    assert!(dl.missed.is_empty());
+    assert!(
+        dl.download(&ps, false, &|url, _| {
+            assert!(url.starts_with(RAW));
+            Ok(Some(SAMPLE.to_vec()))
+        })
+        .unwrap()
+        .is_some()
+    );
+    dl.tdb_retry = None;
+    dl.github_retry = Some(Instant::now() + Duration::from_secs(30));
+    assert!(
+        dl.download(&cube, false, &|url, _| {
+            assert!(url.starts_with(TDB));
+            Ok(Some(SAMPLE.to_vec()))
+        })
+        .unwrap()
+        .is_some()
+    );
+}
+
+#[test]
+fn manual_retry_rechecks_only_the_requested_miss() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    let a = game("ps1", "ps1-SCUS-94163");
+    let b = game("ps1", "ps1-SCUS-94164");
+    for lookup in [&a, &b] {
+        assert!(
+            dl.download(lookup, false, &|url, _| {
+                Ok(url.ends_with(".dat").then(|| DAT.as_bytes().to_vec()))
+            })
+            .unwrap()
+            .is_none()
+        );
+    }
+    assert!(
+        dl.download(&a, true, &|_, _| Ok(Some(SAMPLE.to_vec())))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        dl.download(&b, false, &|_, _| panic!("retried another game"))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn stale_catalog_survives_invalid_refresh_and_unwritable_cover_cache() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    let dat = dir.path().join("dats/snes.dat");
+    fs::create_dir(dat.parent().unwrap()).unwrap();
+    fs::write(&dat, DAT).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&dat)
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    fs::write(dir.path().join("covers"), b"occupied").unwrap();
+    let fetched = std::cell::Cell::new(false);
+    let result = dl
+        .download(&game("snes", "snes-1234ABCD"), false, &|url, _| {
+            if url.ends_with(".dat") {
+                fetched.set(true);
+                Ok(Some(b"\ngame (\ncorrupt".to_vec()))
+            } else {
+                assert!(url.contains("Title%2C"));
+                Ok(Some(SAMPLE.to_vec()))
+            }
+        })
+        .unwrap()
+        .unwrap();
+    assert!(fetched.get());
+    assert!(art::decode(&result).is_some());
+    assert_eq!(fs::read_to_string(dat).unwrap(), DAT);
 }
 
 #[test]
@@ -136,7 +265,7 @@ fn live_providers() {
         game("ps1", "ps1-SCUS-94163"),
     ] {
         let mut downloader = Downloader::new(dir.path().into(), dir.path().into());
-        let result = downloader.download(&lookup, &|url, limit| {
+        let result = downloader.download(&lookup, false, &|url, limit| {
             println!("GET {url}");
             fetch(&agent, url, limit)
         });

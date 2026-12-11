@@ -502,6 +502,7 @@ impl App {
         }
         let mut clicked = None;
         let mut inspect = None;
+        let mut retry = None;
         let mut change = None;
         let result = scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
             if let Some(art) = &mut self.art {
@@ -543,6 +544,7 @@ impl App {
                     if response.clicked() {
                         clicked = Some(index);
                     }
+                    let problem = self.art.as_ref().and_then(|art| art.problem(index));
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
                             if ui.button("Launch details…").clicked() {
@@ -556,6 +558,11 @@ impl App {
                                 return;
                             }
                             ui.separator();
+                            if problem.is_some() && ui.button("Retry cover download").clicked() {
+                                retry = Some(index);
+                                ui.close();
+                                return;
+                            }
                             if ui.button("Choose cover…").clicked() {
                                 if let Some(path) = rfd::FileDialog::new()
                                     .add_filter("Cover image", &["png", "jpg", "jpeg"])
@@ -606,17 +613,25 @@ impl App {
                         });
                     }
                     if self.cursor.area == Area::Mouse && response.hovered() {
-                        response.on_hover_text(format!(
-                            "Play {} with {}\n{}\nRight-click to edit",
-                            game.name,
-                            install.emu.name,
-                            game.path.display()
-                        ));
+                        response.on_hover_ui(|ui| {
+                            ui.label(format!("Play {} with {}", game.name, install.emu.name));
+                            ui.label(game.path.display().to_string());
+                            if let Some(problem) = problem {
+                                ui.label(problem);
+                                ui.label("Right-click to retry or choose a cover");
+                            } else {
+                                ui.label("Right-click to edit");
+                            }
+                        });
                     }
                 }
             }
         });
         self.cursor.scrolled(result.state.offset.y);
+        if let (Some(art), Some(index)) = (&mut self.art, retry) {
+            art.retry(index);
+            ui.ctx().request_repaint();
+        }
         if let Some(change) = change {
             self.run(ui.ctx(), change);
         }
@@ -681,9 +696,16 @@ impl App {
                 {
                     action = Some(Change::Downloads(downloads));
                 }
-                if let Some(error) = self.art.as_ref().and_then(|a| a.error.as_ref()) {
-                    let message = format!("Artwork unavailable. Scan again to retry. {error}");
-                    ui.colored_label(MUTED, message);
+                if let Some(art) = &mut self.art {
+                    let count = art.missing_in_view().count();
+                    if count > 0
+                        && ui
+                            .button(format!("Retry missing covers in view ({count})"))
+                            .clicked()
+                    {
+                        art.retry_visible();
+                        ui.ctx().request_repaint();
+                    }
                 }
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Choose emulator…").clicked()

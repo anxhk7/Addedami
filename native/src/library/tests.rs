@@ -166,6 +166,37 @@ fn skips_bios_and_tracks_then_rechecks_before_launch() {
 }
 
 #[test]
+fn downloaded_legacy_covers_repair_the_native_cache_and_survive_offline() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    file(root, "mGBA.exe", []);
+    let mut bytes = [0; 176];
+    bytes[172..].copy_from_slice(b"TEST");
+    let game = file(root, "roms/Game.gba", bytes);
+    let lib = scan_root(&dir);
+    let sample = include_bytes!("../../../src/assets/branding/Addedami-Pearl.png");
+    let legacy = file(root, "covers/gba-TEST.jpg", sample);
+    let native = root.join("native");
+    let cached = file(&native, "covers/gba-TEST.png", b"incomplete");
+    let read = || crate::art::local(&lib.games[0], &lib.covers, Some(&native));
+    assert!(read().0.is_some());
+    assert_eq!(fs::read(&legacy).unwrap(), sample);
+    let saved = fs::read(&cached).unwrap();
+    assert!(crate::art::decode(&saved).is_some());
+    fs::remove_file(legacy).unwrap();
+    let (cover, lookup) = read();
+    assert!(cover.is_some() && lookup.is_none());
+    let adjacent = game.with_extension("png");
+    image::RgbImage::new(7, 9).save(&adjacent).unwrap();
+    assert_eq!(read().0.unwrap().size, [7, 9]);
+    assert_eq!(fs::read(&cached).unwrap(), saved);
+    fs::remove_file(cached).unwrap();
+    assert_eq!(read().0.unwrap().size, [7, 9]);
+    fs::remove_file(adjacent).unwrap();
+    assert!(read().1.is_some());
+}
+
+#[test]
 fn classifies_dolphin_discs_and_loads_cached_cover() {
     let dir = tempdir().unwrap();
     let root = dir.path();
@@ -185,7 +216,11 @@ fn classifies_dolphin_discs_and_loads_cached_cover() {
     assert_eq!(lib.games.len(), 1);
     assert_eq!(lib.games[0].system, "gamecube");
     assert_eq!(lib.issues.len(), 1);
-    assert!(crate::art::local(&lib.games[0], &lib.covers).0.is_some());
+    assert!(
+        crate::art::local(&lib.games[0], &lib.covers, None)
+            .0
+            .is_some()
+    );
 }
 
 #[test]
