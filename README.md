@@ -15,6 +15,9 @@
   <a href="#development">Development</a>
 </p>
 
+Development is moving to an [emulator-only Rust preview](native/README.md).
+The download and instructions below are for Addedami 0.3.0.
+
 ![Cover flow of GameCube and Wii games on a shallow arch, with Super Mario Sunshine in the center and Play under it](docs/readme/coverflow.webp)
 
 Add a program, a desktop shortcut or a game file, and Addedami fills in the

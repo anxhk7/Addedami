@@ -1,0 +1,222 @@
+use super::*;
+use serde_json::json;
+use tempfile::{TempDir, tempdir};
+
+fn file(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
+    let path = root.join(relative);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn scan_root(dir: &TempDir) -> Library {
+    collect(
+        dir.path(),
+        Sources::default(),
+        vec![],
+        vec![dir.path().to_owned()],
+    )
+}
+
+#[test]
+fn recognizes_windows_builds_and_rejects_lookalikes() {
+    for (name, id) in [
+        ("DOLPHIN.EXE", "dolphin"),
+        ("duckstation-qt-x64-ReleaseLTCG.exe", "duckstation"),
+        ("PCSX2-qt.exe", "pcsx2"),
+        ("snes9x-x64.exe", "snes9x"),
+        ("xenia_canary.exe", "xeniacanary"),
+    ] {
+        assert_eq!(catalog::identify(Path::new(name)).unwrap().id, id);
+    }
+    for name in [
+        "dolphin.exe.cmd",
+        "mgba.bat",
+        "snes9x-installer.exe",
+        "game.exe",
+    ] {
+        assert!(catalog::identify(Path::new(name)).is_none());
+    }
+    let systems: HashSet<_> = EMULATORS.iter().flat_map(|e| e.systems).collect();
+    assert_eq!(systems.len(), 24);
+    assert!(systems.iter().all(|s| catalog::system_name(s) != "Other"));
+    assert_eq!(EMULATORS.len(), 32);
+}
+
+#[test]
+fn disc_numbers_survive_renaming() {
+    let path = Path::new("Game (USA) (Disc 2) [v2].cue");
+    assert_eq!(catalog::title(path, ""), "Game (Disc 2)");
+    assert_eq!(catalog::title(path, "Renamed"), "Renamed (Disc 2)");
+    assert_eq!(catalog::title(path, "My Disc 2"), "My Disc 2");
+}
+
+#[test]
+fn respects_recursion_and_xml_entities() {
+    assert_eq!(
+        config::parse(
+            "dolphin",
+            "[General]\nISOPath0=One\nISOPaths=2\nISOPath1=Two\nRecursiveISOPaths=True\n[Other]\nISOPath2=Bad"
+        ),
+        vec![(PathBuf::from("One"), true), (PathBuf::from("Two"), true)]
+    );
+    for name in ["duckstation", "pcsx2"] {
+        assert_eq!(
+            config::parse(name, "[GameList]\nPaths=A\nPaths=B\nRecursivePaths=C"),
+            vec![
+                (PathBuf::from("A"), false),
+                (PathBuf::from("B"), false),
+                (PathBuf::from("C"), true)
+            ]
+        );
+    }
+    assert_eq!(
+        config::parse(
+            "cemu",
+            "<root><GamePaths><Entry>A &amp; B</Entry></GamePaths><Entry>Bad</Entry></root>"
+        ),
+        vec![(PathBuf::from("A & B"), true)]
+    );
+}
+
+#[test]
+fn finds_portable_emulator_and_keeps_launch_arguments_separate() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let exe = file(root, "Emu folder/Dolphin.exe", []);
+    file(root, "Emu folder/portable.txt", []);
+    let game = file(root, r"My games\Space & stars (USA).wbfs", []);
+    file(root, "My games/Nested/Omitted.wbfs", []);
+    file(root, "My games/Omitted.sfc", []);
+    file(
+        root,
+        "Emu folder/User/Config/Dolphin.ini",
+        format!(
+            "[General]\nISOPath0={}\nISOPath1=relative\n",
+            game.parent().unwrap().display()
+        ),
+    );
+    let lib = scan_root(&dir);
+    assert_eq!(lib.games.len(), 1);
+    assert!(lib.installs[0].automatic);
+    assert_eq!(lib.games[0].name, "Space & stars");
+    let cmd = lib.command(0).unwrap();
+    assert_eq!(cmd.get_program(), exe);
+    assert_eq!(cmd.get_current_dir(), exe.parent());
+    assert_eq!(
+        cmd.get_args().collect::<Vec<_>>(),
+        ["-b", "-e", game.to_str().unwrap()]
+    );
+    fs::remove_file(game).unwrap();
+    assert!(lib.command(0).is_err());
+    assert!(lib.command(1).is_err());
+}
+
+#[test]
+fn imports_only_games_and_preserves_user_choices_without_writes() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    file(root, "first/Snes9x.exe", []);
+    let chosen = file(root, "second/Snes9x.exe", []);
+    let game = file(root, "second/roms/game.sfc", []);
+    let hidden = file(root, "second/roms/hidden.sfc", []);
+    file(root, "second/roms/removed.smc", []);
+    file(root, "emulators.json", json!({"snes9x":chosen}).to_string());
+    let json = json!([
+        {"name":"Renamed game","target":game,"emulator":"snes9x","args":"--ignore","favorite":true,"id":"../bad","cover":"1"},
+        {"target":hidden,"emulator":"snes9x","hidden":true},
+        {"target":chosen,"name":"Desktop program"}
+    ]).to_string();
+    let library = file(root, "library.json", &json);
+    file(root,"gamefolders.json",json!([{"emulator":"snes9x","path":game.parent().unwrap(),"recursive":true,"removed":["removed.smc"]}]).to_string());
+    let lib = scan_root(&dir);
+    assert_eq!(lib.games.len(), 1);
+    assert_eq!(lib.games[0].name, "Renamed game");
+    assert!(lib.games[0].favorite);
+    assert!(lib.games[0].custom.is_empty());
+    assert!(!lib.installs[0].automatic);
+    assert_eq!(lib.command(0).unwrap().get_program(), chosen);
+    assert_eq!(lib.command(0).unwrap().get_args().count(), 1);
+    assert_eq!(fs::read_to_string(library).unwrap(), json);
+}
+
+#[test]
+fn skips_bios_and_tracks_then_rechecks_before_launch() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    file(root, "duckstation-qt.exe", []);
+    file(root, "settings.ini", "[GameList]");
+    file(root, "roms/BIOS.bin", vec![0; 512 * 1024]);
+    let track = file(root, "roms/Game (Track 1).bin", []);
+    let sheet = file(root, "roms/Game.cue", "FILE \"Game (Track 1).bin\" BINARY");
+    let lib = scan_root(&dir);
+    assert_eq!(lib.games.len(), 1);
+    assert_eq!(lib.games[0].path, sheet);
+    assert!(lib.command(0).is_ok());
+    fs::remove_file(track).unwrap();
+    assert!(lib.command(0).is_err());
+    fs::write(sheet, "FILE \"../outside.bin\" BINARY").unwrap();
+    assert!(lib.command(0).is_err());
+}
+
+#[test]
+fn classifies_dolphin_discs_and_loads_cached_cover() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    file(root, "Dolphin.exe", []);
+    file(root, "portable.txt", []);
+    let mut bytes = [0u8; 32];
+    bytes[..6].copy_from_slice(b"TEST01");
+    bytes[28..].copy_from_slice(&0xc2339f3du32.to_be_bytes());
+    file(root, "roms/Disc.iso", bytes);
+    file(root, "roms/Unidentified.iso", []);
+    file(
+        root,
+        "covers/TEST01.jpg",
+        include_bytes!("../../../src/assets/branding/Addedami-Pearl.png"),
+    );
+    let lib = scan_root(&dir);
+    assert_eq!(lib.games.len(), 1);
+    assert_eq!(lib.games[0].system, "gamecube");
+    assert_eq!(lib.issues.len(), 1);
+    assert!(crate::art::cover(&lib.games[0], &lib.covers).is_some());
+}
+
+#[test]
+fn folder_limits_and_unreadable_profile_do_not_block_other_games() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    file(root, "library.json", "bad");
+    file(root, "mGBA.exe", []);
+    file(root, "games/1/2/3/Visible.GBA", []);
+    file(root, "games/1/2/3/4/Too deep.gb", []);
+    let lib = scan_root(&dir);
+    assert_eq!(lib.issues.len(), 1);
+    assert_eq!(lib.games.len(), 1);
+    assert_eq!(lib.games[0].system, "gba");
+}
+
+#[test]
+#[ignore = "creates 10,000 temporary game files for a local performance check"]
+fn large_scan() {
+    let dir = tempdir().unwrap();
+    file(dir.path(), "mGBA.exe", []);
+    let games = dir.path().join("roms");
+    fs::create_dir(&games).unwrap();
+    for index in 0..10_000 {
+        fs::write(games.join(format!("Game {index} (USA).gba")), []).unwrap();
+    }
+    let start = Instant::now();
+    let lib = scan_root(&dir);
+    let scan = start.elapsed();
+    assert_eq!(lib.games.len(), 10_000);
+    let start = Instant::now();
+    let count = lib
+        .games
+        .iter()
+        .filter(|g| g.search.contains("game 99"))
+        .count();
+    let search = start.elapsed();
+    assert_eq!(count, 111);
+    println!("10,000 cartridge files, scan {scan:?}, title lookup {search:?}");
+}
