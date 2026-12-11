@@ -133,6 +133,23 @@ pub fn executable(path: &Path) -> Option<ColorImage> {
 }
 
 #[test]
+#[cfg(target_env = "msvc")]
+fn windows_executable_embeds_the_preview_icon() {
+    let icon = executable(&std::env::current_exe().unwrap()).unwrap();
+    let expected =
+        image::load_from_memory(include_bytes!("../../src/assets/icons/Addedami-DD.ico"))
+            .unwrap()
+            .into_rgba8();
+    assert_eq!(
+        icon,
+        ColorImage::from_rgba_unmultiplied(
+            [expected.width() as usize, expected.height() as usize],
+            &expected
+        )
+    );
+}
+
+#[test]
 fn ds_banner_has_transparent_background_and_tiled_pixels() {
     let mut bytes = [0u8; 0x240];
     assert!(banner(&bytes).is_none());

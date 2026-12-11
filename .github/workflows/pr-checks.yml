@@ -24,6 +24,17 @@ jobs:
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
       - run: cargo +stable build --locked
+      - name: Build and test the per-user preview installer
+        shell: pwsh
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NSIS\makensis.exe'
+          if (-not (Test-Path -LiteralPath $compiler)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Could not install NSIS.' }
+          }
+          ./windows/Build-Installer.ps1 -MakeNsis $compiler -Test
 
   validate:
     name: Windows validation
