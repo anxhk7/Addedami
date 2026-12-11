@@ -10,6 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  native:
+    name: Rust emulator preview
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - run: cargo +stable test --locked
+      - run: cargo +stable build --locked
+
   validate:
     name: Windows validation
     runs-on: windows-latest
