@@ -30,11 +30,11 @@
     "@types/electron-squirrel-startup": "^1.0.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "electron": "45.6.0",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
+    "electron": "45.6.1",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   },
   "dependencies": {
     "electron-squirrel-startup": "^1.0.1",
