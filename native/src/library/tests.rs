@@ -2,6 +2,8 @@ use super::*;
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
+mod persistence;
+
 fn file(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
     let path = root.join(relative);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -10,12 +12,7 @@ fn file(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
 }
 
 fn scan_root(dir: &TempDir) -> Library {
-    collect(
-        dir.path(),
-        Sources::default(),
-        vec![],
-        vec![dir.path().to_owned()],
-    )
+    collect(dir.path(), None, vec![], vec![dir.path().to_owned()])
 }
 
 #[test]
@@ -130,10 +127,12 @@ fn imports_only_games_and_preserves_user_choices_without_writes() {
     let library = file(root, "library.json", &json);
     file(root,"gamefolders.json",json!([{"emulator":"snes9x","path":game.parent().unwrap(),"recursive":true,"removed":["removed.smc"]}]).to_string());
     let lib = scan_root(&dir);
-    assert_eq!(lib.games.len(), 1);
-    assert_eq!(lib.games[0].name, "Renamed game");
-    assert!(lib.games[0].favorite);
-    assert!(lib.games[0].custom.is_empty());
+    assert_eq!(lib.games.len(), 2);
+    assert_eq!(lib.games.iter().filter(|g| g.hidden).count(), 1);
+    let visible = lib.games.iter().find(|g| !g.hidden).unwrap();
+    assert_eq!(visible.name, "Renamed game");
+    assert!(visible.favorite);
+    assert!(visible.custom.is_empty());
     assert!(!lib.installs[0].automatic);
     assert_eq!(lib.command(0).unwrap().get_program(), chosen);
     assert_eq!(lib.command(0).unwrap().get_args().count(), 1);

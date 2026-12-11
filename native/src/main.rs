@@ -5,6 +5,7 @@ mod catalog;
 mod config;
 mod disc;
 mod library;
+mod store;
 mod thumbnails;
 mod ui;
 
@@ -33,7 +34,14 @@ fn main() -> eframe::Result {
 #[test]
 #[ignore = "reads the local Windows library"]
 fn local_scan() {
-    let lib = library::scan(Default::default());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("native.sqlite3");
+    let first = library::scan(Some(&mut store::Store::open(&path).unwrap()));
+    let lib = library::scan(Some(&mut store::Store::open(&path).unwrap()));
+    println!(
+        "Fresh database scan {:?}, {} cached headers on second scan",
+        first.elapsed, lib.reused_headers
+    );
     let covers = lib
         .games
         .iter()

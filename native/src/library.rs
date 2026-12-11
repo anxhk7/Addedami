@@ -1,13 +1,15 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
     config,
+    store::{Disc, Edits, Store},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -17,7 +19,7 @@ pub struct Sources {
     pub folders: Vec<Folder>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Folder {
     pub emulator: String,
     pub path: PathBuf,
@@ -26,11 +28,11 @@ pub struct Folder {
     pub removed: Vec<PathBuf>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Clone, Deserialize, Serialize)]
 #[serde(default)]
-struct Entry {
-    emulator: String,
-    target: PathBuf,
+pub struct Entry {
+    pub emulator: String,
+    pub target: PathBuf,
     name: String,
     system: String,
     id: String,
@@ -40,12 +42,43 @@ struct Entry {
     favorite: bool,
 }
 
+#[derive(Default, Serialize, Deserialize)]
+pub struct Legacy {
+    pub executables: HashMap<String, PathBuf>,
+    pub folders: Vec<Folder>,
+    pub entries: Vec<Entry>,
+}
+
+impl Legacy {
+    fn read(profile: &Path, issues: &mut Vec<String>) -> Self {
+        let mut data = Self {
+            executables: read(profile.join("emulators.json"), issues),
+            folders: read(profile.join("gamefolders.json"), issues),
+            entries: read(profile.join("library.json"), issues),
+        };
+        data.executables.retain(|id, path| {
+            path.is_absolute() && catalog::identify(path).is_some_and(|e| e.id == id)
+        });
+        data.folders
+            .retain(|f| f.path.is_absolute() && EMULATORS.iter().any(|e| e.id == f.emulator));
+        data.entries.retain(|entry| {
+            entry.target.is_absolute()
+                && EMULATORS.iter().any(|e| {
+                    e.id == entry.emulator
+                        && e.systems.iter().any(|s| catalog::accepts(s, &entry.target))
+                })
+        });
+        data
+    }
+}
+
 pub struct Install {
     pub emu: &'static Emulator,
     pub path: PathBuf,
     pub automatic: bool,
 }
 
+#[derive(Clone)]
 pub struct Game {
     pub install: usize,
     pub path: PathBuf,
@@ -53,12 +86,33 @@ pub struct Game {
     pub search: String,
     pub system: &'static str,
     pub favorite: bool,
+    pub hidden: bool,
+    pub edits: Edits,
+    pub disc_code: Option<String>,
+    original: String,
+    default_favorite: bool,
+    default_hidden: bool,
     pub custom: Vec<PathBuf>,
     pub icon: String,
 }
 
+impl Game {
+    pub fn apply(&mut self, edits: Edits) {
+        self.favorite = edits.favorite.unwrap_or(self.default_favorite);
+        self.hidden = edits.hidden.unwrap_or(self.default_hidden);
+        self.name = edits.title.as_ref().unwrap_or(&self.original).clone();
+        self.search = self.name.to_lowercase();
+        self.edits = edits;
+    }
+}
+
 #[derive(Default)]
 pub struct Library {
+    pub sources: Sources,
+    pub legacy: Arc<Legacy>,
+    pub imported: bool,
+    pub import_ready: bool,
+    pub reused_headers: usize,
     pub installs: Vec<Install>,
     pub games: Vec<Game>,
     pub issues: Vec<String>,
@@ -66,7 +120,7 @@ pub struct Library {
     pub covers: PathBuf,
 }
 
-fn key(path: &Path) -> String {
+pub fn key(path: &Path) -> String {
     path.to_string_lossy().replace('/', "\\").to_lowercase()
 }
 
@@ -123,15 +177,9 @@ fn walk(root: &Path, depth: u8, mut visit: impl FnMut(fs::DirEntry)) -> io::Resu
     problem
 }
 
-fn discover(
-    profile: &Path,
-    sources: &Sources,
-    lib: &mut Library,
-    installed: Vec<PathBuf>,
-    roots: Vec<PathBuf>,
-) {
-    let mut saved: HashMap<String, PathBuf> = read(profile.join("emulators.json"), &mut lib.issues);
-    saved.extend(sources.executables.clone());
+fn discover(lib: &mut Library, installed: Vec<PathBuf>, roots: Vec<PathBuf>) {
+    let mut saved = lib.legacy.executables.clone();
+    saved.extend(lib.sources.executables.clone());
     let mut found = HashMap::new();
     let mut remember = |file: PathBuf| {
         if file.is_absolute()
@@ -201,7 +249,7 @@ fn custom(entry: &Entry, covers: &Path) -> Vec<PathBuf> {
     ]
 }
 
-pub fn scan(sources: Sources) -> Library {
+pub fn scan(store: Option<&mut Store>) -> Library {
     let start = Instant::now();
     let Some(base) = dirs::data_dir() else {
         return Library {
@@ -211,7 +259,7 @@ pub fn scan(sources: Sources) -> Library {
     };
     let mut lib = collect(
         &base.join("Addedami"),
-        sources,
+        store,
         config::installed(),
         config::search_roots(),
     );
@@ -221,7 +269,7 @@ pub fn scan(sources: Sources) -> Library {
 
 fn collect(
     profile: &Path,
-    sources: Sources,
+    store: Option<&mut Store>,
     installed: Vec<PathBuf>,
     roots: Vec<PathBuf>,
 ) -> Library {
@@ -229,27 +277,42 @@ fn collect(
         covers: profile.join("covers"),
         ..Default::default()
     };
-    discover(profile, &sources, &mut lib, installed, roots);
-    let entries: Vec<Entry> = read(profile.join("library.json"), &mut lib.issues);
-    let mut folders: Vec<Folder> = read(profile.join("gamefolders.json"), &mut lib.issues);
-    folders.extend(sources.folders);
+    let mut cache = ScanCache::default();
+    // A damaged cache must not discard the user's choices or snapshot.
+    let snapshot = store.as_ref().and_then(|db| {
+        let mut report = |err| {
+            lib.issues
+                .push(format!("Could not load native library data. {err}"))
+        };
+        lib.sources = db.sources().map_err(&mut report).unwrap_or_default();
+        cache.edits = db.edits().map_err(&mut report).unwrap_or_default();
+        cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
+        db.snapshot().map_err(report).unwrap_or_default()
+    });
+    lib.imported = snapshot.is_some();
+    let legacy = Arc::new(snapshot.unwrap_or_else(|| Legacy::read(profile, &mut lib.issues)));
+    lib.import_ready = lib.imported || (lib.issues.is_empty() && store.is_some());
+    lib.legacy = legacy.clone();
+    discover(&mut lib, installed, roots);
+    let folders: Vec<_> = legacy
+        .folders
+        .iter()
+        .chain(&lib.sources.folders)
+        .cloned()
+        .collect();
     let mut seen = HashSet::new();
     for folder in &folders {
         for removed in &folder.removed {
             seen.insert(key(&folder.path.join(removed)));
         }
     }
-    for entry in entries {
-        if entry.hidden {
-            seen.insert(key(&entry.target));
-            continue;
-        }
+    for entry in &legacy.entries {
         if entry.target.is_absolute()
             && let Some(index) = lib.installs.iter().position(|i| i.emu.id == entry.emulator)
             && let Ok(meta) = entry.target.metadata()
             && meta.is_file()
         {
-            lib.add(index, entry, meta.len(), &mut seen);
+            lib.add(index, entry.clone(), meta, &mut seen, &mut cache);
         }
     }
     for index in 0..lib.installs.len() {
@@ -278,7 +341,7 @@ fn collect(
                     && let Ok(meta) = file.metadata()
                 {
                     // Windows supplies the file size with the directory entry.
-                    files.push((file.path(), meta.len()));
+                    files.push((file.path(), meta));
                 }
             });
             if let Err(e) = result {
@@ -289,26 +352,47 @@ fn collect(
                     seen.extend(tracks.iter().map(|track| key(track)));
                 }
             }
-            for (target, size) in files {
+            for (target, meta) in files {
                 lib.add(
                     index,
                     Entry {
                         target,
                         ..Default::default()
                     },
-                    size,
+                    meta,
                     &mut seen,
+                    &mut cache,
                 );
             }
         }
+    }
+    if let Some(db) = store
+        && let Err(err) = db.save_discs(cache.changed)
+    {
+        lib.issues.push(format!("Could not save disc cache. {err}"));
     }
     lib.games
         .sort_unstable_by(|a, b| a.search.cmp(&b.search).then_with(|| a.path.cmp(&b.path)));
     lib
 }
 
+#[derive(Default)]
+struct ScanCache {
+    edits: HashMap<String, Edits>,
+    discs: HashMap<String, Disc>,
+    changed: Vec<(String, Disc)>,
+}
+
 impl Library {
-    fn add(&mut self, install: usize, entry: Entry, size: u64, seen: &mut HashSet<String>) {
+    fn add(
+        &mut self,
+        install: usize,
+        entry: Entry,
+        meta: fs::Metadata,
+        seen: &mut HashSet<String>,
+        cache: &mut ScanCache,
+    ) {
+        use std::os::windows::fs::MetadataExt;
         let path = &entry.target;
         let emu = self.installs[install].emu;
         let path_key = key(path);
@@ -325,16 +409,48 @@ impl Library {
             && path
                 .extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("bin"))
-            && matches!(size, 524288 | 4194304)
+            && matches!(meta.len(), 524288 | 4194304)
         {
             return;
         }
+        let mut disc_code = None;
         let system = if systems.next().is_none() {
             first
-        } else if let Some(&id) = emu.systems.iter().find(|&&id| id == entry.system) {
-            id
         } else {
-            crate::art::dolphin_header(path).0.unwrap_or("dolphin")
+            // Only Dolphin's two systems share extensions within a single profile.
+            let saved = emu.systems.iter().copied().find(|&id| id == entry.system);
+            if let Some(hit) = cache.discs.get(&path_key).filter(|d| {
+                d.size == meta.len()
+                    && d.modified == meta.last_write_time()
+                    && d.created == meta.creation_time()
+                    && matches!(d.system.as_str(), "gamecube" | "wii")
+                    && matches!(d.code.len(), 4 | 6)
+                    && d.code.bytes().all(|b| b.is_ascii_alphanumeric())
+            }) {
+                self.reused_headers += 1;
+                disc_code = Some(hit.code.clone());
+                if hit.system == "wii" {
+                    "wii"
+                } else {
+                    "gamecube"
+                }
+            } else {
+                let (detected, code) = crate::art::dolphin_header(path);
+                if let (Some(system), Some(code)) = (detected, code.as_ref()) {
+                    cache.changed.push((
+                        path_key.clone(),
+                        Disc {
+                            size: meta.len(),
+                            created: meta.creation_time(),
+                            modified: meta.last_write_time(),
+                            system: system.into(),
+                            code: code.clone(),
+                        },
+                    ));
+                }
+                disc_code = code;
+                detected.or(saved).unwrap_or("dolphin")
+            }
         };
         if system == "dolphin"
             && path
@@ -346,17 +462,28 @@ impl Library {
             return;
         }
         let name = catalog::title(path, entry.name.trim());
+        let edits = cache.edits.remove(&path_key);
         seen.insert(path_key);
-        self.games.push(Game {
+        let mut game = Game {
             install,
             system,
+            original: name.clone(),
+            default_favorite: entry.favorite,
+            default_hidden: entry.hidden,
+            hidden: entry.hidden,
+            edits: Edits::default(),
+            disc_code,
             search: name.to_lowercase(),
             name,
             favorite: entry.favorite,
             custom: custom(&entry, &self.covers),
             path: entry.target,
             icon: entry.icon,
-        });
+        };
+        if let Some(edits) = edits {
+            game.apply(edits);
+        }
+        self.games.push(game);
     }
 
     pub fn command(&self, index: usize) -> Result<Command, String> {

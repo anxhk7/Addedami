@@ -16,24 +16,47 @@ cargo run --manifest-path native/Cargo.toml --release --locked
 
 The app reads emulator entries, folder exclusions, favorites, custom titles,
 icons and covers from `%APPDATA%\Addedami`. It leaves those files alone.
-General programs and store entries are outside the new library.
+The Rust app saves its own changes in
+`%LOCALAPPDATA%\Addedami Native\library.sqlite3`. SQLite is bundled.
 
 - Choose a console, or press **Ctrl+F** to search the current view.
+- Right-click a card to rename, favorite or hide a game. **Hidden** lists
+  games you can unhide. **Reset game edits** restores the title, visibility
+  and favorite status from the source. Renaming leaves the filename intact.
 - Click a card to play. For an automatically detected executable, verify
   its path the first time you use it each session. A matching filename
   alone cannot establish that a file is trustworthy.
 - Open **Emulators & folders** to choose a recognized executable, attach a
-  games folder to it or review scan notes. Added paths last for this session.
-  **Scan again** picks up files that moved or changed.
+  games folder to it or review scan notes. These choices survive restarts.
+  **Use default** clears an executable override. **Remove** forgets a
+  manually added folder. A game can still appear through another source.
+- After moving a manually added folder, choose **Locate** beside the saved
+  path. Native game edits follow the relative paths under that folder.
+  A conflict cancels the change. If a drive is offline, the app keeps its
+  choices and edits. Reconnect the drive and choose **Scan again**.
 - Place a PNG or JPEG with the same stem beside a game to supply local art.
   For example, `Race.png` goes beside `Race.sfc`. Custom covers saved by
   0.3.0 take priority, followed by local images and the existing art cache.
 
+## Bringing over a 0.3.0 library
+
+By default each scan reads the current 0.3.0 profile. To keep a fixed copy
+of those settings, open **Emulators & folders**, select **Review & import**
+and check the paths. **Import snapshot** saves the reviewed emulator paths,
+game folders, exclusions and emulator entries with their titles, favorites,
+visibility and icons. Desktop apps, store entries and raw launch arguments
+are excluded. Games and cover images stay at their original locations.
+
+The snapshot replaces the live profile as an input to discovery. Scans
+still check the filesystem and emulator settings for new games. To undo the
+import, choose **Review import** and **Switch back to live data**.
+This removes the snapshot and keeps native edits and saved paths.
+
 ## Discovery and launch
 
 The catalog lists 32 emulator profiles and 24 consoles. Each profile defines
-executable names, compatible systems and fixed launch arguments. Saved paths
-and session choices take precedence over Windows uninstall records and
+executable names, compatible systems and fixed launch arguments. Native
+overrides take precedence over 0.3.0 paths, Windows uninstall records and
 common install folders. The scanner checks Program Files, local Programs,
 and `Emulators` and `Games\Emulators` under the user profile and on fixed
 drive roots.
@@ -58,6 +81,12 @@ titles. The grid draws visible rows and requests their artwork through
 bounded queues. A worker decodes thumbnails up to 320 × 440 pixels, and the
 UI retains up to 128 sets of textures.
 
+Scans still enumerate directories. For ambiguous GameCube and Wii images,
+the scanner reuses the console and cover ID when the Windows path, size,
+creation time and modification time match the saved record. Header changes
+invalidate the result when the file metadata changes. Card edits update the
+current view without rescanning folders or reloading the artwork.
+
 Run from `native` on Windows
 
 ```powershell
@@ -71,19 +100,18 @@ cargo test --release --locked local_scan -- --ignored --nocapture
 The last two checks are opt-in. `large_scan` measures discovery, sorting
 and a title lookup over 10,000 empty cartridge files in a temporary directory.
 It excludes file creation, Windows registry searches and artwork.
-`local_scan` reads your Windows profile, counts available art and validates
-launch commands without starting an emulator. Its timer covers discovery
+`local_scan` reads your Windows profile twice with a temporary SQLite
+database, reports header reuse, counts available art and validates launch
+commands without starting an emulator. Its timer covers discovery
 through sorting. Neither test measures time to the first rendered frame.
 
 ## Roadmap
 
-1. **Playable preview (here).** Verify the scan, grid and direct launch on
-   real libraries. Keep the stable release available during the rewrite.
-2. **Persistent library.** Store emulator overrides, roots, hidden games,
-   favorites and corrections in a separate SQLite database. Add a
-   reviewable import from 0.3.0. Test restart, moved folders, unplugged
-   drives and rollback. Cache file identity and modification times so
-   unchanged games can skip repeated header reads.
+1. **Playable preview (complete).** Scan, browse and launch games in the
+   native app while keeping the stable release available.
+2. **Persistent library (here).** Save choices and game edits in SQLite,
+   review and undo legacy imports, reconnect moved folders and cache
+   GameCube and Wii disc identification.
 3. **Compatibility and artwork.** Port the remaining disc identification,
    compressed formats, save icons and allow-listed cover providers. Add
    selection for ambiguous matches and editing for missing art. Verify

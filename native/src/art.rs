@@ -60,7 +60,9 @@ fn cache_key(game: &Game) -> Option<String> {
     let system = game.system;
     let id = match system {
         "ps1" | "ps2" | "dreamcast" | "saturn" => crate::disc::serial(path, system)?,
-        "gamecube" | "wii" | "dolphin" => return dolphin_header(path).1,
+        "gamecube" | "wii" | "dolphin" => {
+            return game.disc_code.clone().or_else(|| dolphin_header(path).1);
+        }
         "nds" => return Some(format!("ds-{}", code(&header(path, 16)?, 12, 4)?)),
         "gba" => code(&header(path, 176)?, 172, 4)?,
         "n64" => {
