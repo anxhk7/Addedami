@@ -43,6 +43,35 @@ The Rust app saves its own changes in
 - Right-click a game and choose **Choose cover** to save a local PNG or
   JPEG. **Reset cover** removes that choice and restores automatic selection.
 
+## Keyboard and controller navigation
+
+Press an arrow key or move the D-pad or left stick to highlight a game.
+The bottom bar shows shortcuts for the current input device. Moving the
+mouse returns to pointer controls.
+
+| Action                                        | Keyboard            | XInput controller   |
+| --------------------------------------------- | ------------------- | ------------------- |
+| Browse games or sidebar entries               | Arrow keys          | D-pad or left stick |
+| Play the highlighted game or enter the grid   | Enter               | A                   |
+| Clear search, return to the sidebar or cancel | Esc                 | B                   |
+| Toggle a favorite                             | F                   | X                   |
+| Cycle through consoles and All games          | Page Up / Page Down | LB / RB             |
+| Jump to the first or last item                | Home / End          |                     |
+
+Move left from the first column to reach the sidebar. Choose a view with
+up or down, then move right to browse its games. Press **Ctrl+F** to
+search. **Enter** or **Down** leaves the search field and selects a
+result. Press **Enter** again to play.
+
+The first launch through an automatically detected emulator starts with
+**Cancel** selected. Check the executable path, then move right and press
+**Enter** or **A** to trust it for this session.
+
+The Windows preview uses XInput. Controllers that only expose DirectInput
+need an XInput mapping. Controller navigation covers browsing, favorites
+and launching. Use the keyboard or mouse for text entry and configuration.
+When returning from a game, release any held buttons before navigating.
+
 ## Covers and icons
 
 Addedami checks for your chosen cover first, then a 0.3.0 custom cover,
@@ -121,7 +150,10 @@ is missing, add it in **Emulators & folders** and scan again.
 A background scan builds a sorted library. Search uses precomputed lowercase
 titles. The grid draws visible rows and requests their artwork through
 bounded queues. A worker decodes thumbnails up to 320 × 440 pixels, and the
-UI retains up to 128 sets of textures.
+UI retains up to 128 sets of textures. A background worker checks up to
+four XInput slots while the window has focus. It requests a redraw only
+when a controller action is ready. Disconnected slots are checked once
+per second.
 
 Scans still enumerate directories. For identified single-file disc images,
 the scanner reuses the console and available cover ID when the Windows path, size,
@@ -167,7 +199,8 @@ fixed public IDs and a temporary cache.
    are available, along with GCZ, 3DS, PlayStation PBP and extracted Wii U
    and PS3 identification. Mixed folders, per-game matching and save icons
    are available. Testing actual launches across consoles remains open.
-4. **Navigation and release.** Restore controller and keyboard navigation,
-   measure cold launch, warm launch, scrolling and memory on large libraries,
+4. **Navigation and release (in progress).** Keyboard and XInput library
+   navigation are available. Test physical controllers and measure cold
+   launch, warm launch, scrolling and memory on large libraries,
    then test a separate Windows installer and an upgrade path from 0.3.0.
    Switch the release workflow only after migration and rollback tests pass.

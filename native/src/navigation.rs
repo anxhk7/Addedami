@@ -1,0 +1,273 @@
+mod pad;
+
+use eframe::egui::{Context, Event, Key, RawInput};
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Up,
+    Down,
+    Left,
+    Right,
+    First,
+    Last,
+    Next,
+    Previous,
+    Accept,
+    Back,
+    Favorite,
+}
+
+impl Action {
+    fn key(key: Key) -> Option<Self> {
+        Some(match key {
+            Key::ArrowUp => Self::Up,
+            Key::ArrowDown => Self::Down,
+            Key::ArrowLeft => Self::Left,
+            Key::ArrowRight => Self::Right,
+            Key::Home => Self::First,
+            Key::End => Self::Last,
+            Key::PageUp => Self::Previous,
+            Key::PageDown => Self::Next,
+            Key::Enter => Self::Accept,
+            Key::Escape => Self::Back,
+            Key::F => Self::Favorite,
+            _ => return None,
+        })
+    }
+
+    fn repeats(self) -> bool {
+        matches!(self, Self::Left | Self::Right | Self::Up | Self::Down)
+    }
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    #[default]
+    Mouse,
+    Sidebar,
+    Grid,
+}
+
+#[derive(Default)]
+pub struct Cursor {
+    pub area: Area,
+    pub pos: usize,
+    pub gamepad: bool,
+    pub reveal: bool,
+    pub reveal_filter: bool,
+    columns: usize,
+    row_height: f32,
+    viewport: f32,
+    offset: f32,
+}
+
+impl Cursor {
+    pub fn grid(&mut self) {
+        self.area = Area::Grid;
+        self.reveal = true;
+    }
+
+    pub fn sidebar(&mut self) {
+        self.area = Area::Sidebar;
+        self.reveal_filter = true;
+    }
+
+    pub fn step(&mut self, action: Action, len: usize) {
+        use Action::*;
+        if len == 0 {
+            self.sidebar();
+            return;
+        }
+        if self.area == Area::Mouse && !matches!(action, First | Last) {
+            self.grid();
+            return;
+        }
+        let cols = self.columns.max(1);
+        let last = len - 1;
+        self.pos = self.pos.min(last);
+        self.pos = match action {
+            First => 0,
+            Last => last,
+            Left if self.pos.is_multiple_of(cols) => {
+                self.sidebar();
+                return;
+            }
+            Left => self.pos - 1,
+            Right if !(self.pos + 1).is_multiple_of(cols) => (self.pos + 1).min(last),
+            Up if self.pos >= cols => self.pos - cols,
+            Down if self.pos / cols < last / cols => (self.pos + cols).min(last),
+            _ => self.pos,
+        };
+        self.grid();
+    }
+
+    // Off-screen rows have no widgets, so calculate the target before show_rows.
+    pub fn scroll(
+        &mut self,
+        columns: usize,
+        height: f32,
+        spacing: f32,
+        view: f32,
+        reset: bool,
+    ) -> Option<f32> {
+        let resized = self.columns != columns || self.row_height != height || self.viewport != view;
+        self.columns = columns;
+        self.row_height = height;
+        self.viewport = view;
+        let reveal = std::mem::take(&mut self.reveal) || resized;
+        if self.area == Area::Grid && reveal {
+            let top = (self.pos / columns) as f32 * (height + spacing);
+            let offset = if reset { 0. } else { self.offset };
+            return Some(offset.clamp((top + height - view).min(top).max(0.), top));
+        }
+        reset.then_some(0.)
+    }
+
+    pub fn scrolled(&mut self, offset: f32) {
+        self.offset = offset;
+    }
+}
+
+pub struct Input {
+    pad: pad::Controller,
+    held: HashSet<Key>,
+    pub pending: Option<Action>,
+}
+
+impl Input {
+    pub fn new(ctx: Context) -> Self {
+        Self {
+            pad: pad::Controller::new(ctx),
+            held: HashSet::new(),
+            pending: None,
+        }
+    }
+
+    // Handle library shortcuts before egui assigns directional focus to a
+    // currently visible widget. Leave text edits, popups and Tab focus alone.
+    pub fn read(&mut self, raw: &mut RawInput, cursor: &mut Cursor, keyboard: bool) {
+        self.pending = None;
+        let pad = self.pad.take(raw.focused);
+        if !raw.focused {
+            self.held.clear();
+            return;
+        }
+        // winit leaves repeat detection to egui, which runs after this hook.
+        // Track releases even when a text field or dialog owns the key.
+        for event in &mut raw.events {
+            if let Event::Key {
+                key,
+                pressed,
+                repeat,
+                ..
+            } = event
+            {
+                if *pressed {
+                    *repeat |= !self.held.insert(*key);
+                } else {
+                    self.held.remove(key);
+                }
+            }
+        }
+        for event in &raw.events {
+            if matches!(event, Event::PointerMoved(_)) {
+                cursor.area = Area::Mouse;
+            }
+            if matches!(
+                event,
+                Event::PointerButton { pressed: true, .. }
+                    | Event::MouseWheel { .. }
+                    | Event::Key {
+                        key: Key::Tab,
+                        pressed: true,
+                        ..
+                    }
+            ) {
+                cursor.area = Area::Mouse;
+                return;
+            }
+        }
+        if keyboard {
+            raw.events.retain(|event| {
+                let Event::Key {
+                    key,
+                    pressed: true,
+                    repeat,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                if !modifiers.is_none() {
+                    return true;
+                }
+                let Some(action) = Action::key(*key) else {
+                    return true;
+                };
+                if !repeat || action.repeats() {
+                    self.pending.get_or_insert(action);
+                    cursor.gamepad = false;
+                }
+                false
+            });
+        }
+        if self.pending.is_none()
+            && let Some(action) = pad
+        {
+            cursor.gamepad = true;
+            self.pending = Some(action);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Action::*;
+
+    #[test]
+    fn grid_stays_in_bounds_and_reaches_a_short_final_row() {
+        let mut cursor = Cursor {
+            columns: 4,
+            ..Default::default()
+        };
+        for (action, expected) in [
+            (Right, 0),
+            (Right, 1),
+            (Down, 5),
+            (Right, 6),
+            (Right, 7),
+            (Right, 7),
+            (Down, 9),
+            (Down, 9),
+            (Up, 5),
+            (First, 0),
+            (Last, 9),
+        ] {
+            cursor.step(action, 10);
+            assert_eq!(cursor.pos, expected);
+        }
+        cursor.step(Left, 10);
+        cursor.step(Left, 10);
+        assert_eq!(cursor.area, Area::Sidebar);
+        cursor.step(Last, 0);
+        assert_eq!(cursor.area, Area::Sidebar);
+    }
+
+    #[test]
+    fn scroll_tracks_virtual_rows_and_reflow() {
+        let mut cursor = Cursor::default();
+        cursor.step(Last, 10000);
+        assert_eq!(
+            cursor.scroll(5, 300., 8., 650., false),
+            Some(1999. * 308. + 300. - 650.)
+        );
+        cursor.scrolled(1999. * 308. + 300. - 650.);
+        assert_eq!(cursor.scroll(5, 300., 8., 650., false), None);
+        assert_eq!(cursor.scroll(10, 300., 8., 650., false), Some(999. * 308.));
+        cursor.step(First, 10000);
+        assert_eq!(cursor.scroll(10, 300., 8., 650., false), Some(0.));
+    }
+}

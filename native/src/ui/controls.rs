@@ -1,0 +1,249 @@
+use super::*;
+
+impl App {
+    pub(super) fn obstructed(&self, ctx: &Context) -> bool {
+        self.settings
+            || self.review
+            || self.rename.is_some()
+            || self.matching.is_some()
+            || Popup::is_any_open(ctx)
+    }
+
+    pub(super) fn read_controls(&mut self, ctx: &Context, raw: &mut RawInput) {
+        let blocked = self.obstructed(ctx);
+        let focused = ctx.memory(|m| m.focused());
+        let search = focused == Some(Id::new(SEARCH));
+        let trust = self.confirm.is_some();
+        let keyboard = !blocked && (trust || focused.is_none());
+        self.input.read(raw, &mut self.cursor, keyboard);
+        if blocked {
+            let settings_only = self.settings
+                && !self.review
+                && self.matching.is_none()
+                && self.rename.is_none()
+                && !Popup::is_any_open(ctx);
+            let mut close = self.input.pending.take() == Some(Action::Back);
+            if settings_only && raw.focused {
+                raw.events.retain(|event| {
+                    if matches!(
+                        event,
+                        Event::Key {
+                            key: Key::Escape,
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    ) {
+                        close = true;
+                        return false;
+                    }
+                    true
+                });
+            }
+            if close {
+                if Popup::is_any_open(ctx) {
+                    Popup::close_all(ctx);
+                } else if self.matching.is_some() {
+                    self.matching = None;
+                } else if self.rename.is_some() {
+                    self.rename = None;
+                } else if self.review {
+                    self.review = false;
+                } else {
+                    self.settings = false;
+                }
+            }
+            return;
+        }
+        if search && raw.focused && !trust {
+            let mut leave = None;
+            raw.events.retain(|event| {
+                if let Event::Key {
+                    key: key @ (Key::Enter | Key::ArrowDown | Key::Escape),
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                    && modifiers.is_none()
+                {
+                    leave = Some(*key == Key::Escape);
+                    return false;
+                }
+                true
+            });
+            if leave.is_some() || self.input.pending.is_some() {
+                let cancel = leave == Some(true) || self.input.pending == Some(Action::Back);
+                self.input.pending = None;
+                ctx.memory_mut(|m| m.surrender_focus(Id::new(SEARCH)));
+                if cancel {
+                    self.query.clear();
+                    self.filter_games();
+                }
+                if leave.is_some() {
+                    self.cursor.gamepad = false;
+                }
+                self.cursor.grid();
+            }
+        } else if self.input.pending.is_some()
+            && let Some(id) = focused
+        {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+    }
+
+    fn switch_view(&mut self, action: Action) {
+        use Action::*;
+        let views: Vec<_> = VIEWS
+            .into_iter()
+            .chain(self.counts.keys().copied())
+            .collect();
+        let at = views
+            .iter()
+            .position(|&view| view == self.filter)
+            .unwrap_or(0);
+        let last = views.len() - 1;
+        let target = match action {
+            Up => at.saturating_sub(1),
+            Down => (at + 1).min(last),
+            First => 0,
+            Last => last,
+            // Shoulder buttons skip Favorites and Hidden. Both remain
+            // available through the sidebar even when they are empty.
+            Next if at == last || last < 3 => 0,
+            Next => (at + 1).max(3),
+            Previous if at == 0 && last >= 3 => last,
+            Previous if at <= 3 => 0,
+            Previous => at - 1,
+            _ => return,
+        };
+        if at != target {
+            self.filter = views[target];
+            self.filter_games();
+        }
+        self.cursor.reveal_filter = true;
+    }
+
+    pub(super) fn navigate(&mut self, ctx: &Context) {
+        use Action::*;
+        let Some(action) = self.input.pending.take() else {
+            return;
+        };
+        if let Some(index) = self.confirm {
+            match action {
+                Back => self.confirm = None,
+                Left | Up => self.trust_selected = false,
+                Right | Down => self.trust_selected = true,
+                Accept => {
+                    self.confirm = None;
+                    if self.trust_selected {
+                        let game = &self.lib.games[index];
+                        self.trusted
+                            .insert(self.lib.installs[game.install].path.clone());
+                        self.launch(index);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        if matches!(action, Next | Previous) {
+            self.switch_view(action);
+            self.cursor.grid();
+            return;
+        }
+        if action == Back {
+            if !self.query.is_empty() {
+                self.query.clear();
+                self.filter_games();
+                self.cursor.grid();
+            } else if self.cursor.area == Area::Sidebar {
+                self.filter = "All games";
+                self.filter_games();
+                self.cursor.grid();
+            } else {
+                self.cursor.sidebar();
+            }
+            return;
+        }
+        if self.cursor.area == Area::Sidebar {
+            match action {
+                Right | Accept => self.cursor.grid(),
+                _ => self.switch_view(action),
+            }
+            return;
+        }
+        if self.cursor.area == Area::Grid && matches!(action, Accept | Favorite) {
+            let Some(&index) = self.visible.get(self.cursor.pos) else {
+                self.cursor.sidebar();
+                return;
+            };
+            if self.scan.is_some() {
+                return;
+            }
+            if action == Accept {
+                self.launch(index);
+            } else {
+                let game = &self.lib.games[index];
+                let mut edits = game.edits.clone();
+                edits.favorite = Some(!game.favorite);
+                // Saving a favorite uses the same worker and filter refresh as the card menu.
+                self.run(ctx, Change::Edit(index, game.path.clone(), edits));
+            }
+            return;
+        }
+        self.cursor.step(action, self.visible.len());
+    }
+
+    pub(super) fn hints(&self, ui: &mut Ui) {
+        let sidebar = self.cursor.area == Area::Sidebar;
+        let gamepad = self.cursor.gamepad;
+        let key = |keyboard, pad| if gamepad { pad } else { keyboard };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.;
+            let mut hint = |button: &str, description: &str| {
+                Frame::new()
+                    .fill(SURFACE)
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(7, 3))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(button).size(12.).color(MINT).strong());
+                    });
+                ui.label(RichText::new(description).size(13.).color(MUTED));
+                ui.add_space(6.);
+            };
+            if sidebar {
+                hint(key("↑ ↓", "D-pad"), "Browse");
+                hint(key("Enter", "A"), "Games");
+                hint(
+                    key("Esc", "B"),
+                    if self.query.is_empty() {
+                        "All games"
+                    } else {
+                        "Clear search"
+                    },
+                );
+            } else {
+                if !self.visible.is_empty() {
+                    hint(key("Enter", "A"), "Play");
+                    let favorite = self
+                        .visible
+                        .get(self.cursor.pos)
+                        .is_some_and(|&i| self.lib.games[i].favorite);
+                    hint(
+                        key("F", "X"),
+                        if favorite { "Unfavorite" } else { "Favorite" },
+                    );
+                }
+                hint(key("PgUp / PgDn", "LB / RB"), "Console");
+                hint(
+                    key("Esc", "B"),
+                    if self.query.is_empty() {
+                        "Sidebar"
+                    } else {
+                        "Clear search"
+                    },
+                );
+            }
+        });
+    }
+}
