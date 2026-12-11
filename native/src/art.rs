@@ -48,14 +48,21 @@ pub fn dolphin_header(path: &Path) -> (Option<&'static str>, Option<String>) {
         }
         _ => 0,
     };
-    let system = if word(offset + 0x18) == Some(0x5d1c9ea3) {
+    dolphin_disc(head.get(offset..).unwrap_or_default())
+}
+
+pub fn dolphin_disc(head: &[u8]) -> (Option<&'static str>, Option<String>) {
+    if head.len() < 32 {
+        return (None, None);
+    }
+    let system = if head[24..28] == [0x5d, 0x1c, 0x9e, 0xa3] {
         "wii"
-    } else if word(offset + 0x1c) == Some(0xc2339f3d) {
+    } else if head[28..32] == [0xc2, 0x33, 0x9f, 0x3d] {
         "gamecube"
     } else {
         return (None, None);
     };
-    (Some(system), code(&head, offset, 6))
+    (Some(system), code(head, 0, 6))
 }
 
 fn cache_key(game: &Game) -> Option<String> {
@@ -65,7 +72,10 @@ fn cache_key(game: &Game) -> Option<String> {
         "ps1" | "psp" if path.extension()?.eq_ignore_ascii_case("pbp") => {
             crate::identify::pbp(path)?
         }
-        "ps1" | "ps2" | "dreamcast" | "saturn" => crate::disc::serial(path, system)?,
+        "ps1" | "ps2" | "dreamcast" | "saturn" => game
+            .disc_code
+            .clone()
+            .or_else(|| crate::disc::serial(path, system))?,
         "gamecube" | "wii" | "dolphin" => {
             return game.disc_code.clone().or_else(|| dolphin_header(path).1);
         }
@@ -195,8 +205,9 @@ pub fn local(game: &Game, cache: &Path) -> (Option<ColorImage>, Option<Lookup>) 
     )
 }
 
-pub fn icon(game: &Game) -> Option<ColorImage> {
-    if let Some(icon) = crate::icons::game(&game.path, game.system) {
+pub fn icon(game: &Game, exe: &Path, saves: &mut crate::saves::Icons) -> Option<ColorImage> {
+    if let Some(icon) = crate::icons::game(&game.path, game.system).or_else(|| saves.get(game, exe))
+    {
         return Some(icon);
     }
     let png = game.icon.strip_prefix("data:image/png;base64,")?;

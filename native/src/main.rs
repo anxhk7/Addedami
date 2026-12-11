@@ -8,6 +8,7 @@ mod icons;
 mod identify;
 mod library;
 mod providers;
+mod saves;
 mod store;
 mod thumbnails;
 mod ui;
@@ -55,10 +56,14 @@ fn local_scan() {
         .iter()
         .map(|i| icons::executable(&i.path))
         .collect();
+    let mut saves = saves::Icons::default();
     let icons = lib
         .games
         .iter()
-        .filter(|g| art::icon(g).is_some() || emulators[g.install].is_some())
+        .filter(|g| {
+            art::icon(g, &lib.installs[g.install].path, &mut saves).is_some()
+                || emulators[g.install].is_some()
+        })
         .count();
     let ready = (0..lib.games.len())
         .filter(|&i| lib.command(i).is_ok())

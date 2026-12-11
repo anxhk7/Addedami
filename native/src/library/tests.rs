@@ -2,6 +2,7 @@ use super::*;
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
+mod mixed;
 mod persistence;
 
 fn file(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) -> PathBuf {

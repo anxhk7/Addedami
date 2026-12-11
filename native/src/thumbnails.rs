@@ -88,6 +88,7 @@ impl Thumbnails {
         thread::spawn(move || {
             let db = database.and_then(|path| Store::open(&path).ok());
             let mut icons = HashMap::new();
+            let mut saves = crate::saves::Icons::default();
             for (ticket, game) in queue {
                 let selected = db
                     .as_ref()
@@ -106,7 +107,7 @@ impl Thumbnails {
                     cover = Some(image);
                     lookup = None;
                 }
-                let icon = art::icon(&game).or_else(|| {
+                let icon = art::icon(&game, &paths[game.install], &mut saves).or_else(|| {
                     icons
                         .entry(game.install)
                         .or_insert_with(|| icons::executable(&paths[game.install]))

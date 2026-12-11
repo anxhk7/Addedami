@@ -1,7 +1,7 @@
 use crate::{
     catalog,
     library::{self, Library},
-    store::{self, Change, Edits, Update},
+    store::{self, Change, Edits, GameMatch, Update},
     thumbnails::{Images, Thumbnails},
 };
 use eframe::egui::{self, *};
@@ -19,6 +19,12 @@ const MINT: Color32 = Color32::from_rgb(125, 231, 206);
 const SURFACE: Color32 = Color32::from_rgb(26, 48, 76);
 const CANVAS: Color32 = Color32::from_rgb(10, 23, 42);
 
+#[derive(Clone, Copy)]
+enum MatchDialog {
+    Pending(usize),
+    Game(usize),
+}
+
 pub struct App {
     logo: TextureHandle,
     lib: Box<Library>,
@@ -32,6 +38,7 @@ pub struct App {
     hidden: usize,
     order: Vec<usize>,
     rename: Option<(usize, String)>,
+    matching: Option<MatchDialog>,
     review: bool,
     visible: Vec<usize>,
     reset_scroll: bool,
@@ -84,6 +91,7 @@ impl App {
             hidden: 0,
             order: Vec::new(),
             rename: None,
+            matching: None,
             review: false,
             visible: vec![],
             reset_scroll: false,
@@ -122,6 +130,7 @@ impl App {
                     let edited = matches!(update, Update::Edited(..));
                     match update {
                         Update::Scanned(lib) => {
+                            self.matching = None;
                             self.lib = lib;
                             self.order = (0..self.lib.games.len()).collect();
                             self.art = Some(Thumbnails::new(ctx.clone(), &self.lib));
@@ -328,6 +337,26 @@ impl App {
                 }
             });
         }
+        if !self.lib.pending.is_empty() {
+            ui.horizontal(|ui| {
+                let count = self.lib.pending.len();
+                ui.colored_label(
+                    MINT,
+                    if count == 1 {
+                        "1 file needs a match".into()
+                    } else {
+                        format!("{count} files need matches")
+                    },
+                );
+                if ui
+                    .add_enabled(self.scan.is_none(), Button::new("Review matches…"))
+                    .clicked()
+                {
+                    self.matching = Some(MatchDialog::Pending(0));
+                }
+            });
+            ui.add_space(8.);
+        }
         if self.visible.is_empty() {
             ui.add_space(70.);
             ui.vertical_centered(|ui| {
@@ -397,6 +426,12 @@ impl App {
                     }
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
+                            if ui.button("Choose console & emulator…").clicked() {
+                                self.matching = Some(MatchDialog::Game(index));
+                                ui.close();
+                                return;
+                            }
+                            ui.separator();
                             if ui.button("Choose cover…").clicked() {
                                 if let Some(path) = rfd::FileDialog::new()
                                     .add_filter("Cover image", &["png", "jpg", "jpeg"])
@@ -514,18 +549,35 @@ impl App {
                     let message = format!("Artwork unavailable. Scan again to retry. {error}");
                     ui.colored_label(MUTED, message);
                 }
-                if ui.button("Choose emulator…").clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Emulator", &["exe"])
-                        .pick_file()
-                {
-                    if let Some(emu) = catalog::identify(&path) {
-                        action = Some(Change::Emulator(emu.id.into(), Some(path)));
-                    } else {
-                        self.message =
-                            Some("Choose an emulator with its original filename.".into());
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Choose emulator…").clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Emulator", &["exe"])
+                            .pick_file()
+                    {
+                        if let Some(emu) = catalog::identify(&path) {
+                            action = Some(Change::Emulator(emu.id.into(), Some(path)));
+                        } else {
+                            self.message =
+                                Some("Choose an emulator with its original filename.".into());
+                        }
                     }
-                }
+                    if ui
+                        .button("Add mixed folder…")
+                        .on_hover_text("Find games for all installed emulators in one folder")
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new().pick_folder()
+                    {
+                        action = Some(Change::AddFolder(library::MIXED.into(), path));
+                    }
+                    if !lib.pending.is_empty()
+                        && ui
+                            .button(format!("Review matches ({})…", lib.pending.len()))
+                            .clicked()
+                    {
+                        self.matching = Some(MatchDialog::Pending(0));
+                    }
+                });
                 ScrollArea::vertical().max_height(355.).show(ui, |ui| {
                     if !lib.sources.folders.is_empty() || !lib.sources.executables.is_empty() {
                         ui.heading("Saved choices");
@@ -590,6 +642,95 @@ impl App {
         self.settings = open;
         if let Some(action) = action {
             self.run(ctx, action);
+        }
+    }
+
+    fn choose_match(&mut self, ctx: &Context) {
+        let Some(dialog) = self.matching else { return };
+        let lib = &self.lib;
+        let mut action = None;
+        let modal = Modal::new(Id::new("match")).show(ctx, |ui| {
+            ui.set_width(440.);
+            ui.heading("Choose console & emulator");
+            let (path, manual, current) = match dialog {
+                MatchDialog::Game(i) => {
+                    let game = &lib.games[i];
+                    (&game.path, game.manual, Some((game.install, game.system)))
+                }
+                MatchDialog::Pending(i) => {
+                    let item = &lib.pending[i];
+                    let count = lib.pending.len();
+                    if count > 1 {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("File {} of {count}", i + 1));
+                            if ui.add_enabled(i > 0, Button::new("Previous")).clicked() {
+                                self.matching = Some(MatchDialog::Pending(i - 1));
+                            }
+                            if ui.add_enabled(i + 1 < count, Button::new("Next")).clicked() {
+                                self.matching = Some(MatchDialog::Pending(i + 1));
+                            }
+                        });
+                    }
+                    ui.colored_label(MINT, &item.reason);
+                    (&item.path, item.manual, None)
+                }
+            };
+            ui.add_space(6.);
+            ui.label(
+                RichText::new(path.file_name().unwrap_or_default().to_string_lossy()).strong(),
+            );
+            if let Some(parent) = path.parent() {
+                ui.colored_label(MUTED, parent.display().to_string());
+            }
+            ui.separator();
+            ui.label("Select a match to save it for this file.");
+            ScrollArea::vertical().max_height(230.).show(ui, |ui| {
+                for (index, system) in lib.choices(path) {
+                    let install = &lib.installs[index];
+                    let selected = current == Some((index, system));
+                    let status = match (selected, manual) {
+                        (true, true) => "   •   Saved",
+                        (true, false) => "   •   Automatic",
+                        _ => "",
+                    };
+                    let label = format!(
+                        "{}    /    {}{status}",
+                        catalog::system_name(system),
+                        install.emu.name
+                    );
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 32.],
+                            Button::new(label).selected(selected),
+                        )
+                        .on_hover_text(install.path.display().to_string())
+                        .clicked()
+                    {
+                        action = Some(Change::Match(
+                            path.clone(),
+                            Some(GameMatch {
+                                emulator: install.emu.id.into(),
+                                system: system.into(),
+                            }),
+                        ));
+                    }
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if manual && ui.button("Use automatic matching").clicked() {
+                    action = Some(Change::Match(path.clone(), None));
+                }
+                if ui.button("Cancel").clicked() {
+                    self.matching = None;
+                }
+            });
+        });
+        if let Some(action) = action {
+            self.matching = None;
+            self.run(ctx, action);
+        } else if modal.should_close() {
+            self.matching = None;
         }
     }
 
@@ -737,6 +878,7 @@ impl eframe::App for App {
             self.review_import(ctx);
         }
         self.rename_game(ctx);
+        self.choose_match(ctx);
         if let Some(index) = self.confirm {
             let exe = &self.lib.installs[self.lib.games[index].install].path;
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {

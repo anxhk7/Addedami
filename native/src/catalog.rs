@@ -111,19 +111,27 @@ fn system(id: &str) -> (&'static str, &'static str) {
     }
 }
 
-pub fn accepts(id: &str, path: &Path) -> bool {
+pub fn formats(id: &str) -> impl Iterator<Item = &'static str> {
+    let formats = if id == "ps3" {
+        "eboot.bin"
+    } else {
+        system(id).1
+    };
+    formats.split_whitespace()
+}
+
+pub fn format(path: &Path) -> Option<&str> {
     if path
         .file_name()
         .is_some_and(|n| n.eq_ignore_ascii_case("eboot.bin"))
     {
-        return id == "ps3";
+        return Some("eboot.bin");
     }
-    path.extension().is_some_and(|ext| {
-        system(id)
-            .1
-            .split_whitespace()
-            .any(|s| ext.eq_ignore_ascii_case(s))
-    })
+    path.extension()?.to_str()
+}
+
+pub fn accepts(id: &str, path: &Path) -> bool {
+    format(path).is_some_and(|ext| formats(id).any(|s| ext.eq_ignore_ascii_case(s)))
 }
 
 pub fn title(path: &Path, saved: &str) -> String {

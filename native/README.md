@@ -30,8 +30,14 @@ The Rust app saves its own changes in
   games folder to it or review scan notes. These choices survive restarts.
   **Use default** clears an executable override. **Remove** forgets a
   manually added folder. A game can still appear through another source.
+- Choose **Add mixed folder** to scan one folder for all installed emulators.
+  Open **Review matches** to assign a console and emulator to an uncertain
+  file. These files stay out of the playable grid until resolved.
+- Right-click a card and choose **Choose console & emulator** to change
+  the match for that file. **Use automatic matching** clears the override
+  and keeps your game edits and chosen cover.
 - After moving a manually added folder, choose **Locate** beside the saved
-  path. Native game edits follow the relative paths under that folder.
+  path. Game edits and manual matches follow the relative paths under that folder.
   A conflict cancels the change. If a drive is offline, the app keeps its
   choices and edits. Reconnect the drive and choose **Scan again**.
 - Right-click a game and choose **Choose cover** to save a local PNG or
@@ -58,9 +64,14 @@ custom titles and game contents stay local. Libretro checksums and title
 matches are resolved locally using console catalogs. Cached thumbnails and
 catalogs live under `%LOCALAPPDATA%\Addedami Native\covers` and `dats`.
 
-The app can read game icons from Nintendo DS banners, extracted PS3 games
-and PlayStation PBP packages. It falls back to saved icons and then to the
-icon embedded in the emulator executable.
+The app reads icons from Nintendo DS banners, extracted PS3 games and
+PlayStation PBP packages. It can also display the first icon frame from
+DuckStation memory cards (`.mcd`), Dolphin GameCube saves (`.gci` and
+`.raw`) and Wii saves (`banner.bin`). Save files are read locally and
+left unchanged. The artwork worker indexes memory cards on first use.
+Choose **Scan again** after adding saves. For raw GameCube cards, the
+icon and palette must fit in the first block of the save. If an icon is
+unavailable, the app tries the imported icon and then the emulator icon.
 
 ## Bringing over a 0.3.0 library
 
@@ -95,8 +106,15 @@ Use a more specific games folder for deeper collections.
 A card selects a game by index in the current library. The launcher
 rechecks the files, verifies disc tracks, sets the emulator's working
 directory and passes the game path as a separate argument. It ignores
-legacy command lines. Several consoles share disc extensions, so keep
-mixed disc collections in separate emulator folders for now.
+legacy command lines.
+
+Shared folders are scanned once. The scanner checks GameCube and Wii
+headers, PlayStation boot records, PSP images and packages, Sega boot
+signatures and Xbox disc directories. It follows the first data file in
+a CUE sheet. Files without a recognizable signature, including CHD and
+CSO images, can use a single compatible folder association. In a mixed
+folder, shared formats without a clear match go to review. If an emulator
+is missing, add it in **Emulators & folders** and scan again.
 
 ## Performance and checks
 
@@ -105,11 +123,17 @@ titles. The grid draws visible rows and requests their artwork through
 bounded queues. A worker decodes thumbnails up to 320 × 440 pixels, and the
 UI retains up to 128 sets of textures.
 
-Scans still enumerate directories. For ambiguous GameCube and Wii images,
-the scanner reuses the console and cover ID when the Windows path, size,
+Scans still enumerate directories. For identified single-file disc images,
+the scanner reuses the console and available cover ID when the Windows path, size,
 creation time and modification time match the saved record. Header changes
-invalidate the result when the file metadata changes. Card edits update the
-current view without rescanning folders or reloading the artwork.
+invalidate the result when the file metadata changes. The scanner rechecks
+CUE tracks on every scan. Changing a match triggers a background scan.
+Title, favorite and visibility edits update the current view immediately.
+
+This preview upgrades the native SQLite schema to version 3 on first use.
+Older Rust previews cannot open that version. To try an older preview later,
+close the app and back up the native database before running this build.
+The 0.3.0 Electron profile remains separate.
 
 Run from `native` on Windows
 
@@ -141,8 +165,8 @@ fixed public IDs and a temporary cache.
    GameCube and Wii disc identification.
 3. **Compatibility and artwork (in progress).** Automatic and custom covers
    are available, along with GCZ, 3DS, PlayStation PBP and extracted Wii U
-   and PS3 identification. Remaining work includes mixed disc collections,
-   ambiguous matches, save icons and testing actual launches across consoles.
+   and PS3 identification. Mixed folders, per-game matching and save icons
+   are available. Testing actual launches across consoles remains open.
 4. **Navigation and release.** Restore controller and keyboard navigation,
    measure cold launch, warm launch, scrolling and memory on large libraries,
    then test a separate Windows installer and an upgrade path from 0.3.0.
