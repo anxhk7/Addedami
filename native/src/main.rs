@@ -51,7 +51,7 @@ fn local_scan() {
     let covers = lib
         .games
         .iter()
-        .filter(|g| art::local(g, &lib.covers).0.is_some())
+        .filter(|g| art::local(g, &lib.covers, None).0.is_some())
         .count();
     let emulators: Vec<_> = lib
         .installs

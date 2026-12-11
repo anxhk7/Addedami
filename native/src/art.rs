@@ -145,10 +145,12 @@ fn thumbnail(bytes: &[u8], full: bool) -> Option<image::DynamicImage> {
 }
 
 pub fn normalized(bytes: &[u8], full: bool) -> Option<Vec<u8>> {
+    png(&thumbnail(bytes, full)?)
+}
+
+fn png(image: &image::DynamicImage) -> Option<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
-    thumbnail(bytes, full)?
-        .write_to(&mut out, image::ImageFormat::Png)
-        .ok()?;
+    image.write_to(&mut out, image::ImageFormat::Png).ok()?;
     Some(out.into_inner())
 }
 
@@ -157,11 +159,12 @@ pub fn chosen_cover(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub fn decode(bytes: &[u8]) -> Option<ColorImage> {
-    let img = thumbnail(bytes, false)?.to_rgba8();
-    Some(ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize],
-        &img,
-    ))
+    Some(color_image(thumbnail(bytes, false)?))
+}
+
+fn color_image(image: image::DynamicImage) -> ColorImage {
+    let img = image.into_rgba8();
+    ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img)
 }
 
 fn read_limited(path: &Path) -> Option<Vec<u8>> {
@@ -175,34 +178,48 @@ pub fn load(path: &Path) -> Option<ColorImage> {
     decode(&read_limited(path)?)
 }
 
-pub fn local(game: &Game, cache: &Path) -> (Option<ColorImage>, Option<Lookup>) {
+pub fn local(
+    game: &Game,
+    legacy: &Path,
+    native: Option<&Path>,
+) -> (Option<ColorImage>, Option<Lookup>) {
     let beside = |ext: &str| game.path.with_extension(ext);
-    let image = game.custom.iter().find_map(|file| load(file)).or_else(|| {
+    let selected = game.custom.iter().find_map(|file| load(file)).or_else(|| {
         ["png", "jpg", "jpeg"]
             .iter()
             .find_map(|ext| load(&beside(ext)))
     });
-    if image.is_some() {
-        return (image, None);
+    if selected.is_some() {
+        return (selected, None);
     }
-    let name =
-        crate::providers::words(&game.path.file_stem().unwrap_or_default().to_string_lossy());
-    let key = cache_key(game);
-    let image = key
+    let lookup = Lookup {
+        system: game.system,
+        key: cache_key(game),
+        name: crate::providers::words(&game.path.file_stem().unwrap_or_default().to_string_lossy()),
+    };
+    let cached = native.and_then(|root| lookup.file(root));
+    if let Some(image) = cached.as_deref().and_then(load) {
+        return (Some(image), None);
+    }
+    // Only migrate downloaded art. A custom or adjacent file can be removed
+    // intentionally and must never reappear as an automatic download.
+    let legacy_thumbnail = |path: &Path| thumbnail(&read_limited(path)?, false);
+    let legacy_image = lookup
+        .key
         .as_ref()
-        .and_then(|id| load(&cache.join(format!("{id}.jpg"))))
-        .or_else(|| load(&cache.join(format!("{}-~{name}.jpg", game.system))));
-    if image.is_some() {
-        return (image, None);
+        .and_then(|id| legacy_thumbnail(&legacy.join(format!("{id}.jpg"))))
+        .or_else(|| {
+            legacy_thumbnail(&legacy.join(format!("{}-~{}.jpg", game.system, lookup.name)))
+        });
+    if let Some(image) = legacy_image {
+        if let Some(path) = cached
+            && let Some(bytes) = png(&image)
+        {
+            let _ = crate::providers::save(&path, &bytes);
+        }
+        return (Some(color_image(image)), None);
     }
-    (
-        None,
-        Some(Lookup {
-            system: game.system,
-            key,
-            name,
-        }),
-    )
+    (None, Some(lookup))
 }
 
 pub fn icon(game: &Game, exe: &Path, saves: &mut crate::saves::Icons) -> Option<ColorImage> {

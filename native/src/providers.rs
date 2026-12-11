@@ -249,7 +249,7 @@ fn titles<'a>(map: &'a Index, lookup: &Lookup) -> Vec<&'a str> {
     results
 }
 
-fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap();
     fs::create_dir_all(dir)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
@@ -258,7 +258,41 @@ fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-type Fetch = Result<Option<Vec<u8>>, String>;
+#[derive(Debug)]
+pub enum Failure {
+    Timeout,
+    Temporary(String),
+    Permanent(String),
+}
+
+impl Failure {
+    pub fn retryable(&self) -> bool {
+        !matches!(self, Self::Permanent(_))
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Timeout => "Artwork request timed out.",
+            Self::Temporary(s) | Self::Permanent(s) => s,
+        })
+    }
+}
+
+impl From<ureq::Error> for Failure {
+    fn from(error: ureq::Error) -> Self {
+        match error {
+            ureq::Error::Timeout(_) => Self::Timeout,
+            ureq::Error::BodyExceedsLimit(_) => {
+                Self::Permanent("Artwork response too large.".into())
+            }
+            e => Self::Temporary(e.to_string()),
+        }
+    }
+}
+
+type Fetch = Result<Option<Vec<u8>>, Failure>;
 fn client() -> Agent {
     Agent::config_builder()
         .https_only(true)
@@ -277,9 +311,19 @@ fn client() -> Agent {
 
 fn fetch(client: &Agent, url: &str, limit: u64) -> Fetch {
     if !url.starts_with(TDB) && !url.starts_with(RAW) {
-        return Err("Unsupported artwork host".into());
+        return Err(Failure::Permanent("Unsupported artwork host".into()));
     }
-    let mut response = client.get(url).call().map_err(|e| e.to_string())?;
+    // Give a slow GameTDB transfer more of the two-request budget for
+    // the small front cover. Other providers retain the default timeout.
+    let mut request = client.get(url);
+    if url.starts_with(TDB) {
+        let seconds = if url.contains("/cover/") { 20 } else { 10 };
+        request = request
+            .config()
+            .timeout_global(Some(Duration::from_secs(seconds)))
+            .build();
+    }
+    let mut response = request.call()?;
     match response.status().as_u16() {
         200 => response
             .body_mut()
@@ -287,9 +331,15 @@ fn fetch(client: &Agent, url: &str, limit: u64) -> Fetch {
             .limit(limit)
             .read_to_vec()
             .map(Some)
-            .map_err(|e| e.to_string()),
+            .map_err(Failure::from),
         404 | 410 => Ok(None),
-        status => Err(format!("Artwork request returned HTTP {status}")),
+        status => {
+            let message = format!("Artwork request returned HTTP {status}.");
+            Err(match status {
+                408 | 429 | 500..=599 => Failure::Temporary(message),
+                _ => Failure::Permanent(message),
+            })
+        }
     }
 }
 
@@ -298,7 +348,9 @@ pub struct Downloader {
     legacy: PathBuf,
     dat: Option<(&'static str, Index)>,
     missed: HashSet<PathBuf>,
-    retry: Option<Instant>,
+    tdb_retry: Option<Instant>,
+    github_retry: Option<Instant>,
+    standard_until: Option<Instant>,
 }
 
 impl Downloader {
@@ -308,7 +360,9 @@ impl Downloader {
             legacy,
             dat: None,
             missed: HashSet::new(),
-            retry: None,
+            tdb_retry: None,
+            github_retry: None,
+            standard_until: None,
         }
     }
 
@@ -318,8 +372,8 @@ impl Downloader {
         folder: &str,
         name: &str,
         get: &impl Fn(&str, u64) -> Fetch,
-    ) -> Result<&Index, String> {
-        if !matches!(&self.dat,Some((id,_)) if *id==lookup.system) {
+    ) -> Result<&Index, Failure> {
+        if !matches!(&self.dat, Some((id, _)) if *id == lookup.system) {
             let file = format!("{}.dat", lookup.system);
             let local = self.root.join("dats").join(&file);
             let legacy = self.legacy.join("dats").join(file);
@@ -330,15 +384,21 @@ impl Downloader {
                     && let Ok(dat) = fs::read_to_string(path)
                     && dat.contains("\ngame (")
                 {
+                    let parsed = index(&dat);
+                    if parsed.is_empty() {
+                        continue;
+                    }
                     let fresh = meta
                         .modified()
                         .ok()
                         .and_then(|t| t.elapsed().ok())
                         .is_some_and(|age| age.as_secs() < 90 * 86400);
-                    fallback = Some(dat);
                     if fresh {
-                        self.dat = Some((lookup.system, index(fallback.as_ref().unwrap())));
+                        self.dat = Some((lookup.system, parsed));
                         return Ok(&self.dat.as_ref().unwrap().1);
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(parsed);
                     }
                 }
             }
@@ -346,27 +406,113 @@ impl Downloader {
                 "{RAW}libretro/libretro-database/master/{folder}/{}.dat",
                 encode(name)
             );
-            let dat = match get(&url, DAT_LIMIT) {
-                Ok(Some(body)) if body.windows(7).any(|w| w == b"\ngame (") => {
-                    let text = String::from_utf8(body).map_err(|e| e.to_string())?;
-                    save(&local, text.as_bytes()).map_err(|e| e.to_string())?;
-                    text
+            let fresh = get(&url, DAT_LIMIT).and_then(|response| {
+                let text = response
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .ok_or_else(|| Failure::Permanent("Catalog unavailable.".into()))?;
+                let parsed = index(&text);
+                if parsed.is_empty() {
+                    return Err(Failure::Permanent("Invalid artwork catalog.".into()));
                 }
-                result => fallback
-                    .ok_or_else(|| result.err().unwrap_or_else(|| "Catalog unavailable".into()))?,
+                // Read-only or full caches should not prevent an in-memory match.
+                let _ = save(&local, text.as_bytes());
+                Ok(parsed)
+            });
+            let parsed = match fresh {
+                Ok(parsed) => parsed,
+                Err(e) => fallback.ok_or(e)?,
             };
-            self.dat = Some((lookup.system, index(&dat)));
+            self.dat = Some((lookup.system, parsed));
         }
         Ok(&self.dat.as_ref().unwrap().1)
     }
 
-    fn find(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
-        for (url, full) in lookup.direct() {
-            if let Some(data) = get(&url, IMAGE_LIMIT)?
-                && let Some(image) = art::normalized(&data, full)
+    fn direct_images(urls: &[(String, bool)], get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        for (url, full) in urls {
+            if let Some(data) = get(url, IMAGE_LIMIT)?
+                && let Some(image) = art::normalized(&data, *full)
             {
                 return Ok(Some(image));
             }
+        }
+        Ok(None)
+    }
+
+    fn gametdb(&mut self, urls: &[(String, bool)], get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let now = Instant::now();
+        if self.tdb_retry.is_some_and(|until| now < until) {
+            return Err(Failure::Temporary(
+                "GameTDB is temporarily unavailable.".into(),
+            ));
+        }
+        let (hq, standard) =
+            urls.split_at(urls.partition_point(|(url, _)| !url.contains("/cover/")));
+        // Prefer small front covers on a slow link. Still check the other
+        // size on a miss, since the regional collections can differ.
+        let result = if self.standard_until.is_some_and(|until| now < until) {
+            match Self::direct_images(standard, get) {
+                Ok(None) => Self::direct_images(hq, get),
+                result => result,
+            }
+        } else {
+            match Self::direct_images(hq, get) {
+                Ok(None) => Self::direct_images(standard, get),
+                Err(Failure::Timeout) => {
+                    self.standard_until = Some(Instant::now() + Duration::from_secs(300));
+                    match Self::direct_images(standard, get) {
+                        Ok(None) => Err(Failure::Timeout),
+                        result => result,
+                    }
+                }
+                result => result,
+            }
+        };
+        if result.as_ref().is_err_and(|e| e.retryable()) {
+            self.tdb_retry = Some(Instant::now() + Duration::from_secs(30));
+        }
+        result
+    }
+
+    fn find(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let mut direct = lookup.direct();
+        let mut failure = None;
+        if direct.first().is_some_and(|(url, _)| url.starts_with(TDB)) {
+            match self.gametdb(&direct, get) {
+                Ok(Some(png)) => return Ok(Some(png)),
+                Ok(None) => {}
+                Err(err) => failure = Some(err),
+            }
+            direct.clear();
+        }
+
+        // An outage on one host must not pause the other host. Never remember
+        // a failed primary request as a definite miss if the fallback has no match.
+        if self
+            .github_retry
+            .is_some_and(|until| Instant::now() < until)
+        {
+            return Err(Failure::Temporary(
+                "GitHub artwork is temporarily unavailable.".into(),
+            ));
+        }
+        match self.github(lookup, &direct, get) {
+            Ok(None) => failure.map_or(Ok(None), Err),
+            Err(err) if err.retryable() => {
+                self.github_retry = Some(Instant::now() + Duration::from_secs(30));
+                Err(err)
+            }
+            result => result,
+        }
+    }
+
+    fn github(
+        &mut self,
+        lookup: &Lookup,
+        direct: &[(String, bool)],
+        get: &impl Fn(&str, u64) -> Fetch,
+    ) -> Fetch {
+        if let Some(image) = Self::direct_images(direct, get)? {
+            return Ok(Some(image));
         }
         let Some((folder, name)) = catalog(lookup.system) else {
             return Ok(None);
@@ -403,29 +549,33 @@ impl Downloader {
         Ok(None)
     }
 
-    fn download(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+    fn download(
+        &mut self,
+        lookup: &Lookup,
+        manual: bool,
+        get: &impl Fn(&str, u64) -> Fetch,
+    ) -> Fetch {
         let Some(path) = lookup.file(&self.root) else {
             return Ok(None);
         };
         if let Some(image) = art::chosen_cover(&path) {
             return Ok(Some(image));
         }
-        if self.missed.contains(&path) || self.retry.is_some_and(|t| Instant::now() < t) {
+        if manual {
+            self.missed.remove(&path);
+        } else if self.missed.contains(&path) {
             return Ok(None);
         }
         match self.find(lookup, get) {
             Ok(Some(png)) => {
-                save(&path, &png).map_err(|e| e.to_string())?;
+                let _ = save(&path, &png);
                 Ok(Some(png))
             }
             Ok(None) => {
                 self.missed.insert(path);
                 Ok(None)
             }
-            Err(e) => {
-                self.retry = Some(Instant::now() + Duration::from_secs(30));
-                Err(e)
-            }
+            Err(e) => Err(e),
         }
     }
 }
@@ -434,13 +584,13 @@ pub fn worker(
     root: PathBuf,
     legacy: PathBuf,
     active: std::sync::Weak<()>,
-) -> impl FnMut(&Lookup) -> Fetch {
+) -> impl FnMut(&Lookup, bool) -> Fetch {
     let client = client();
     let mut downloader = Downloader::new(root, legacy);
-    move |lookup| {
-        downloader.download(lookup, &|url, limit| {
+    move |lookup, manual| {
+        downloader.download(lookup, manual, &|url, limit| {
             if active.upgrade().is_none() {
-                return Err("Scan changed".into());
+                return Err(Failure::Permanent("Scan changed".into()));
             }
             fetch(&client, url, limit)
         })

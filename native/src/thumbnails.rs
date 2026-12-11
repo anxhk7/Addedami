@@ -1,7 +1,7 @@
 use crate::{
     art, icons,
     library::{Game, Library},
-    providers::{self, Lookup},
+    providers::{self, Failure, Lookup},
     store::Store,
 };
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
@@ -14,6 +14,7 @@ use std::{
         mpsc::{self, Receiver},
     },
     thread,
+    time::{Duration, Instant},
 };
 
 pub struct Images<T> {
@@ -26,8 +27,53 @@ struct Slot {
     used: u64,
     request: u64,
     bytes: usize,
-    lookup: Option<Lookup>,
+    lookup: Option<Request>,
+    status: Status,
     images: Images<TextureHandle>,
+}
+
+struct Request {
+    lookup: Lookup,
+    attempts: usize,
+    manual: bool,
+}
+
+enum Status {
+    Idle,
+    Pending,
+    Waiting(Instant),
+    Missing,
+    Failed(String),
+}
+
+impl Slot {
+    fn complete(
+        &mut self,
+        mut job: Request,
+        result: Result<Option<ColorImage>, Failure>,
+        now: Instant,
+        upload: impl FnOnce(ColorImage) -> TextureHandle,
+    ) {
+        match result {
+            Ok(Some(image)) => {
+                self.images.cover = Some(upload(image));
+                self.status = Status::Idle;
+                return;
+            }
+            Ok(None) => self.status = Status::Missing,
+            Err(e) => {
+                self.status = match [30, 120].get(job.attempts) {
+                    Some(seconds) if e.retryable() => {
+                        job.attempts += 1;
+                        job.manual = false;
+                        Status::Waiting(now + Duration::from_secs(*seconds))
+                    }
+                    _ => Status::Failed(e.to_string()),
+                };
+            }
+        }
+        self.lookup = Some(job);
+    }
 }
 
 const TEXTURE_BUDGET: usize = 32 * 1024 * 1024;
@@ -37,18 +83,17 @@ const FIRST_VIEW: usize = 15;
 type Ticket = (usize, u64);
 enum Completed {
     Local(Images<ColorImage>, Option<Lookup>),
-    Remote(Result<Option<ColorImage>, String>),
+    Remote(Request, Result<Option<ColorImage>, Failure>),
 }
 
 pub struct Thumbnails {
     repaint: Arc<OnceLock<Context>>,
     jobs: Queue<Game>,
-    downloads: Option<Queue<Lookup>>,
+    downloads: Option<Queue<Request>>,
     results: Receiver<(Ticket, Completed)>,
     cache: HashMap<usize, Slot>,
     view: Vec<usize>,
     tick: u64,
-    pub error: Option<String>,
     _session: Arc<()>,
 }
 
@@ -98,7 +143,7 @@ impl Thumbnails {
         let downloads = if lib.downloads
             && let Some(dir) = root.clone()
         {
-            let tx = Queue::<Lookup>::new(4);
+            let tx = Queue::<Request>::new(4);
             let rx = tx.worker();
             let repaint = repaint.clone();
             let sender = sender.clone();
@@ -106,13 +151,16 @@ impl Thumbnails {
             let active = Arc::downgrade(&session);
             thread::spawn(move || {
                 let mut fetch = providers::worker(dir, legacy, active.clone());
-                for (ticket, lookup) in rx {
+                for (ticket, job) in rx {
                     if active.upgrade().is_none() {
                         break;
                     }
-                    let result =
-                        fetch(&lookup).map(|png| png.and_then(|bytes| art::decode(&bytes)));
-                    if sender.send((ticket, Completed::Remote(result))).is_err() {
+                    let result = fetch(&job.lookup, job.manual)
+                        .map(|png| png.and_then(|bytes| art::decode(&bytes)));
+                    if sender
+                        .send((ticket, Completed::Remote(job, result)))
+                        .is_err()
+                    {
                         break;
                     }
                     if let Some(ctx) = repaint.get() {
@@ -150,18 +198,11 @@ impl Thumbnails {
                         .and_then(|db| db.cover(&game.path))
                         .and_then(|png| art::decode(&png));
                     let chosen = selected.is_some();
-                    let (mut cover, mut lookup) = if chosen {
+                    let (cover, lookup) = if chosen {
                         (selected, None)
                     } else {
-                        art::local(&game, &covers)
+                        art::local(&game, &covers, root.as_deref())
                     };
-                    if let (Some(dir), Some(item)) = (&root, &lookup)
-                        && let Some(file) = item.file(dir)
-                        && let Some(image) = art::load(&file)
-                    {
-                        cover = Some(image);
-                        lookup = None;
-                    }
                     let icon = art::icon(&game, &paths[game.install], &mut saves).or_else(|| {
                         icons
                             .entry(game.install)
@@ -193,7 +234,6 @@ impl Thumbnails {
             cache: HashMap::new(),
             view: Vec::new(),
             tick: 0,
-            error: None,
             _session: session,
         }
     }
@@ -228,11 +268,20 @@ impl Thumbnails {
                         icon: images.icon.map(upload),
                         chosen: images.chosen,
                     };
-                    slot.lookup = lookup;
+                    if let Some(lookup) = lookup
+                        && self.downloads.is_some()
+                    {
+                        slot.lookup = Some(Request {
+                            lookup,
+                            attempts: 0,
+                            manual: false,
+                        });
+                        slot.status = Status::Pending;
+                    }
                 }
-                Completed::Remote(Ok(Some(image))) => slot.images.cover = Some(upload(image)),
-                Completed::Remote(Err(e)) => self.error = Some(e),
-                Completed::Remote(Ok(None)) => {}
+                Completed::Remote(job, result) => {
+                    slot.complete(job, result, Instant::now(), upload)
+                }
             }
             slot.bytes = slot
                 .images
@@ -295,6 +344,39 @@ impl Thumbnails {
         self.cache.remove(&index);
     }
 
+    pub fn problem(&self, index: usize) -> Option<&str> {
+        match &self.cache.get(&index)?.status {
+            Status::Waiting(_) => Some("Cover unavailable. Addedami will retry automatically."),
+            Status::Missing => Some("No matching cover found."),
+            Status::Failed(message) => Some(message),
+            _ => None,
+        }
+    }
+
+    pub fn retry(&mut self, index: usize) {
+        if self.problem(index).is_some()
+            && let Some(slot) = self.cache.get_mut(&index)
+            && let Some(job) = &mut slot.lookup
+        {
+            job.attempts = 0;
+            job.manual = true;
+            slot.status = Status::Pending;
+        }
+    }
+
+    pub fn missing_in_view(&self) -> impl Iterator<Item = usize> + '_ {
+        self.view
+            .iter()
+            .copied()
+            .filter(|&i| self.problem(i).is_some())
+    }
+
+    pub fn retry_visible(&mut self) {
+        for i in self.missing_in_view().collect::<Vec<_>>() {
+            self.retry(i);
+        }
+    }
+
     pub fn get(&mut self, index: usize, game: &Game) -> Option<&Images<TextureHandle>> {
         self.tick += 1;
         if !self.cache.contains_key(&index) {
@@ -308,6 +390,7 @@ impl Thumbnails {
                     used: self.tick,
                     request: self.tick,
                     lookup: None,
+                    status: Status::Idle,
                     images: Images {
                         cover: None,
                         icon: None,
@@ -318,7 +401,18 @@ impl Thumbnails {
         }
         let slot = self.cache.get_mut(&index)?;
         slot.used = self.tick;
+        // Only cards requested by the grid can wake up and retry. A dropped
+        // or scrolled-away card never holds the network worker asleep.
+        if let Status::Waiting(at) = slot.status {
+            let delay = at.saturating_duration_since(Instant::now());
+            if delay.is_zero() {
+                slot.status = Status::Pending;
+            } else if let Some(ctx) = self.repaint.get() {
+                ctx.request_repaint_after(delay);
+            }
+        }
         if let Some(queue) = &self.downloads
+            && matches!(slot.status, Status::Pending)
             && slot.lookup.is_some()
         {
             queue.push((index, slot.request), || slot.lookup.take().unwrap());
@@ -334,18 +428,99 @@ mod tests {
     use eframe::egui::Color32;
     use std::time::{Duration, Instant};
 
+    fn request() -> Request {
+        Request {
+            lookup: Lookup {
+                system: "gba",
+                key: None,
+                name: "test".into(),
+            },
+            attempts: 0,
+            manual: false,
+        }
+    }
+
     fn slot(request: u64, bytes: usize) -> Slot {
         Slot {
             used: request,
             request,
             bytes,
             lookup: None,
+            status: Status::Idle,
             images: Images {
                 cover: None,
                 icon: None,
                 chosen: false,
             },
         }
+    }
+
+    #[test]
+    fn automatic_retries_are_bounded_and_only_due_jobs_reenter_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("roms")).unwrap();
+        std::fs::write(root.join("mGBA.exe"), []).unwrap();
+        std::fs::write(root.join("roms/test.gba"), []).unwrap();
+        let lib = crate::library::collect(root, None, vec![], vec![root.into()]);
+        let mut art = Thumbnails::new(&lib);
+        art.downloads = Some(Queue::new(1));
+        art.set_view(&[0]);
+        art.cache.insert(0, slot(1, 0));
+        let mut job = request();
+        for seconds in [30, 120] {
+            let now = Instant::now();
+            let card = art.cache.get_mut(&0).unwrap();
+            card.complete(job, Err(Failure::Timeout), now, |_| unreachable!());
+            assert!(
+                matches!(card.status, Status::Waiting(at) if at == now + Duration::from_secs(seconds))
+            );
+            art.get(0, &lib.games[0]);
+            let card = art.cache.get_mut(&0).unwrap();
+            assert!(card.lookup.is_some());
+            card.status = Status::Waiting(now);
+            art.get(0, &lib.games[0]);
+            assert!(art.cache[&0].lookup.is_none());
+            let mut worker = art.downloads.as_ref().unwrap().worker();
+            job = worker.next().unwrap().1;
+            assert!(!job.manual);
+        }
+        art.cache.get_mut(&0).unwrap().complete(
+            job,
+            Err(Failure::Timeout),
+            Instant::now(),
+            |_| unreachable!(),
+        );
+        art.get(0, &lib.games[0]);
+        assert!(matches!(art.cache[&0].status, Status::Failed(_)));
+        assert!(art.cache[&0].lookup.is_some());
+        art.retry_visible();
+        assert!(art.cache[&0].lookup.as_ref().unwrap().manual);
+        assert!(art.problem(0).is_none());
+    }
+
+    #[test]
+    fn manual_retry_preserves_hidden_and_completed_cards() {
+        let mut art = Thumbnails::new(&Library::default());
+        for (i, result) in [
+            Ok(None),
+            Err(Failure::Permanent("Unavailable".into())),
+            Ok(None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut card = slot(i as u64, 0);
+            card.complete(request(), result, Instant::now(), |_| unreachable!());
+            art.cache.insert(i, card);
+        }
+        art.cache.insert(3, slot(3, 0));
+        art.set_view(&[0, 1, 3]);
+        assert_eq!(art.missing_in_view().count(), 2);
+        art.retry_visible();
+        assert_eq!(art.missing_in_view().count(), 0);
+        assert!(matches!(art.cache[&2].status, Status::Missing));
+        assert!(matches!(art.cache[&3].status, Status::Idle));
     }
 
     #[test]
@@ -366,11 +541,8 @@ mod tests {
         assert!(art.get(1, game).is_some());
         assert!(art.get(3, game).is_none());
         let mut remote = slot(5, 0);
-        remote.lookup = Some(Lookup {
-            system: "gba",
-            key: None,
-            name: "test".into(),
-        });
+        remote.lookup = Some(request());
+        remote.status = Status::Pending;
         art.cache.insert(2, remote);
         art.get(2, game);
         assert!(art.cache[&2].lookup.is_none());
@@ -440,6 +612,7 @@ mod tests {
                 used: 2,
                 request: 2,
                 lookup: None,
+                status: Status::Idle,
                 images: Images {
                     cover: None,
                     icon: None,
@@ -449,7 +622,7 @@ mod tests {
         );
         let image = ColorImage::filled([2, 2], Color32::BLUE);
         sender
-            .send(((0, 1), Completed::Remote(Ok(Some(image)))))
+            .send(((0, 1), Completed::Remote(request(), Ok(Some(image)))))
             .unwrap();
         art.refresh(&ctx);
         assert!(art.cache[&0].images.cover.is_none());
