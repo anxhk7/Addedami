@@ -3,6 +3,7 @@ use super::*;
 impl App {
     pub(super) fn obstructed(&self, ctx: &Context) -> bool {
         self.settings
+            || self.details.is_some()
             || self.backups.is_some()
             || self.review
             || self.rename.is_some()
@@ -19,6 +20,7 @@ impl App {
         self.input.read(raw, &mut self.cursor, keyboard);
         if blocked {
             let settings_only = self.settings
+                && self.details.is_none()
                 && self.backups.is_none()
                 && !self.review
                 && self.matching.is_none()
@@ -45,6 +47,8 @@ impl App {
             if close {
                 if Popup::is_any_open(ctx) {
                     Popup::close_all(ctx);
+                } else if self.details.is_some() {
+                    self.details = None;
                 } else if self.backups.is_some() {
                     if self.scan.is_none() && self.restore.take().is_none() {
                         self.backups = None;
@@ -145,7 +149,7 @@ impl App {
                         let game = &self.lib.games[index];
                         self.trusted
                             .insert(self.lib.installs[game.install].path.clone());
-                        self.launch(index);
+                        self.launch(ctx, index);
                     }
                 }
                 _ => {}
@@ -178,7 +182,7 @@ impl App {
             }
             return;
         }
-        if self.cursor.area == Area::Grid && matches!(action, Accept | Favorite) {
+        if self.cursor.area == Area::Grid && matches!(action, Accept | Favorite | Details) {
             let Some(&index) = self.visible.get(self.cursor.pos) else {
                 self.cursor.sidebar();
                 return;
@@ -186,8 +190,10 @@ impl App {
             if self.scan.is_some() {
                 return;
             }
-            if action == Accept {
-                self.launch(index);
+            if action == Details {
+                self.inspect(ctx, index);
+            } else if action == Accept {
+                self.launch(ctx, index);
             } else {
                 let game = &self.lib.games[index];
                 let mut edits = game.edits.clone();
@@ -231,6 +237,7 @@ impl App {
             } else {
                 if !self.visible.is_empty() {
                     hint(key("Enter", "A"), "Play");
+                    hint(key("I", "Y"), "Details");
                     let favorite = self
                         .visible
                         .get(self.cursor.pos)

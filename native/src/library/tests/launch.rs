@@ -1,0 +1,168 @@
+use super::*;
+use crate::library::launch::Plan;
+use std::process::Command;
+
+// Independent expectations, including Windows release filenames and flags.
+// One game per profile goes through the real discovery and matching code.
+#[rustfmt::skip]
+const CASES: &[(&str, &str, &str, &[&str])] = &[
+    ("dolphin", "Dolphin", "wbfs", &["-b", "-e"]),
+    ("cemu", "Cemu", "rpx", &["-g"]),
+    ("fceux", "FCEUX64", "nes", &[]),
+    ("nestopia", "nestopia", "nes", &[]),
+    ("punes", "puNES64", "nes", &[]),
+    ("snes9x", "snes9x-x64", "sfc", &[]),
+    ("bsnes", "bsnes", "smc", &[]),
+    ("project64", "Project64", "z64", &[]),
+    ("gopher64", "gopher64-windows-x86_64", "v64", &[]),
+    ("rmg", "RMG", "n64", &[]),
+    ("mgba", "mGBA", "gba", &[]),
+    ("sameboy", "SameBoy", "gb", &[]),
+    ("vbam", "visualboyadvance-m", "gbc", &[]),
+    ("mesen", "Mesen", "sfc", &[]),
+    ("melonds", "melonDS", "nds", &[]),
+    ("azahar", "azahar-qt", "cci", &[]),
+    ("duckstation", "duckstation-qt-x64-ReleaseLTCG", "chd", &["-batch", "--"]),
+    ("pcsx2", "pcsx2-qt", "iso", &["-batch", "--"]),
+    ("ppsspp", "PPSSPPWindows64", "cso", &[]),
+    ("rpcs3", "RPCS3", "EBOOT.BIN", &["--no-gui"]),
+    ("ares", "ares", "md", &[]),
+    ("kronos", "Kronos", "chd", &["-a", "-i"]),
+    ("ymir", "ymir-sdl3", "iso", &[]),
+    ("flycast", "flycast", "cdi", &[]),
+    ("redream", "redream", "chd", &[]),
+    ("xemu", "xemu", "xiso", &["-dvd_path"]),
+    ("xenia", "xenia", "iso", &[]),
+    ("xeniacanary", "xenia_canary", "zar", &[]),
+    ("stella", "Stella", "a26", &[]),
+    ("altirra", "Altirra64", "a52", &[]),
+    ("a7800", "a7800", "a78", &["a7800", "-cart"]),
+    ("bigpemu", "BigPEmu", "j64", &[]),
+];
+
+fn profiles(mut verify: impl FnMut(Plan, Vec<String>)) {
+    let dir = tempdir().unwrap();
+    let mut tested = HashSet::new();
+    for &(id, stem, ext, flags) in CASES {
+        assert!(tested.insert(id));
+        let root = dir.path().join(format!("{id} & tests"));
+        let exe = file(&root, &format!("{stem}.exe"), []);
+        file(&root, "portable.txt", []);
+        file(&root, "portable/settings.xml", "<root/>");
+        let path = match ext {
+            "rpx" => "roms/Étoile & 星 (100%)/code/game.rpx".into(),
+            "EBOOT.BIN" => "roms/Étoile & 星 (100%)/PS3_GAME/USRDIR/EBOOT.BIN".into(),
+            _ => format!("roms/Étoile & 星 (100%).{ext}"),
+        };
+        let game = file(&root, &path.replace('/', "\\"), []);
+        let lib = collect(&root, None, vec![exe.clone()], vec![]);
+        assert_eq!(lib.games.len(), 1, "{id}");
+        let plan = lib.plan(0).unwrap();
+        assert_eq!(plan.emulator.id, id);
+        assert_eq!(plan.executable, exe);
+        assert_eq!(plan.game, game);
+        let mut args: Vec<_> = flags.iter().map(|s| s.to_string()).collect();
+        args.push(game.to_str().unwrap().into());
+        verify(plan, args);
+    }
+    assert_eq!(tested.len(), EMULATORS.len());
+}
+
+#[test]
+fn every_profile_selects_the_expected_executable_directory_and_arguments() {
+    profiles(|plan, args| {
+        let cmd = plan.command().unwrap();
+        assert_eq!(cmd.get_program(), plan.executable);
+        assert_eq!(cmd.get_current_dir(), plan.executable.parent());
+        assert!(
+            cmd.get_args().eq(args.iter().map(std::ffi::OsStr::new)),
+            "{}",
+            plan.emulator.id
+        );
+    });
+}
+
+#[test]
+fn check_rejects_stale_matches_and_reports_the_missing_file() {
+    let dir = tempdir().unwrap();
+    let exe = file(dir.path(), "mGBA.exe", []);
+    let game = file(dir.path(), "roms/Test.gba", []);
+    let lib = scan_root(&dir);
+    let mut plan = lib.plan(0).unwrap();
+    plan.system = "ps2";
+    assert!(plan.command().is_err());
+    plan.system = "gba";
+    plan.executable = file(dir.path(), "Dolphin.exe", []);
+    assert!(plan.command().is_err());
+    let plan = lib.plan(0).unwrap();
+    fs::remove_file(game).unwrap();
+    assert!(plan.check().unwrap_err().contains("Test.gba"));
+    fs::remove_file(exe).unwrap();
+    assert!(plan.check().unwrap_err().contains("mGBA.exe"));
+}
+
+#[test]
+fn missing_or_malformed_tracks_block_launch_even_after_a_successful_check() {
+    let dir = tempdir().unwrap();
+    file(dir.path(), "flycast.exe", []);
+    let track = file(dir.path(), "roms/Second track.raw", []);
+    file(dir.path(), "roms/First.bin", []);
+    let sheet = file(
+        dir.path(),
+        "roms/Disc.gdi",
+        "2\n1 0 4 2352 First.bin 0\n2 123 0 2352 \"Second track.raw\" 0",
+    );
+    let lib = scan_root(&dir);
+    let plan = lib.plan(0).unwrap();
+    plan.check().unwrap();
+    fs::remove_file(track).unwrap();
+    assert!(plan.command().unwrap_err().contains("Second track.raw"));
+    fs::write(sheet, "2\n1 0 4 2352 First.bin 0").unwrap();
+    assert!(plan.command().is_err());
+    let cue = file(
+        dir.path(),
+        "roms/Disc.cue",
+        "FILE First.bin BINARY\nFILE \"First.bin",
+    );
+    assert!(tracks(&cue).unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "compiles and runs a temporary Windows argument recorder"]
+fn windows_launch_profiles() {
+    let dir = tempdir().unwrap();
+    let recorder = dir.path().join("recorder.exe");
+    let status = Command::new("rustc")
+        .arg("src/library/tests/recorder.rs")
+        .arg("-o")
+        .arg(&recorder)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    profiles(|plan, args| {
+        fs::copy(&recorder, &plan.executable).unwrap();
+        plan.start().unwrap();
+        let folder = plan.executable.parent().unwrap();
+        let record = fs::read_to_string(folder.join("received.txt")).unwrap();
+        let mut lines = record.lines();
+        assert_eq!(Path::new(lines.next().unwrap()), folder);
+        assert_eq!(lines.collect::<Vec<_>>(), args, "{}", plan.emulator.id);
+        if plan.emulator.id == "mgba" {
+            file(folder, "fail", []);
+            let error = plan.start().unwrap_err();
+            assert!(error.contains("mGBA") && error.contains("17"), "{error}");
+        } else if plan.emulator.id == "dolphin" {
+            file(folder, "stay-open", []);
+            plan.start().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !folder.join("finished").exists() {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+    });
+    println!(
+        "Checked {} Windows launch profiles and a failed startup",
+        CASES.len()
+    );
+}

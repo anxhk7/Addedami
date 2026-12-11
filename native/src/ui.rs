@@ -7,6 +7,7 @@ use crate::{
 };
 use eframe::egui::{self, *};
 mod controls;
+mod launch;
 #[cfg(test)]
 mod profile;
 mod recovery;
@@ -63,6 +64,8 @@ pub struct App {
     message: Option<String>,
     confirm: Option<usize>,
     trusted: HashSet<PathBuf>,
+    details: Option<launch::Details>,
+    starting: Option<launch::Startup>,
 }
 
 impl App {
@@ -149,6 +152,8 @@ impl App {
             message: None,
             confirm: None,
             trusted: HashSet::new(),
+            details: None,
+            starting: None,
         }
     }
 
@@ -190,6 +195,7 @@ impl App {
                             return;
                         }
                         Update::Scanned(lib) => {
+                            self.details = None;
                             if lib.restored {
                                 self.backups = None;
                                 self.restore = None;
@@ -302,24 +308,6 @@ impl App {
         self.cursor.reveal = true;
     }
 
-    fn launch(&mut self, index: usize) {
-        let game = &self.lib.games[index];
-        let install = &self.lib.installs[game.install];
-        if install.automatic && !self.trusted.contains(&install.path) {
-            self.trust_selected = false;
-            self.confirm = Some(index);
-            return;
-        }
-        self.message = match self
-            .lib
-            .command(index)
-            .and_then(|mut c| c.spawn().map_err(|e| e.to_string()))
-        {
-            Ok(_) => None,
-            Err(e) => Some(format!("Could not start {}. {e}", game.name)),
-        };
-    }
-
     fn sidebar(&mut self, ui: &mut Ui) {
         ui.add_space(9.);
         ui.image((self.logo.id(), vec2(153., 32.)));
@@ -426,6 +414,12 @@ impl App {
         });
         ui.add_space(9.);
         self.library_status(ui);
+        if let Some(startup) = &self.starting {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.add(Label::new(format!("Starting {}…", startup.title)).truncate());
+            });
+        }
         if let Some(message) = self.message.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(Color32::LIGHT_RED, message);
@@ -507,6 +501,7 @@ impl App {
             scroll = scroll.vertical_scroll_offset(offset);
         }
         let mut clicked = None;
+        let mut inspect = None;
         let mut change = None;
         let result = scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
             if let Some(art) = &mut self.art {
@@ -550,6 +545,11 @@ impl App {
                     }
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
+                            if ui.button("Launch details…").clicked() {
+                                inspect = Some(index);
+                                ui.close();
+                                return;
+                            }
                             if ui.button("Choose console & emulator…").clicked() {
                                 self.matching = Some(MatchDialog::Game(index));
                                 ui.close();
@@ -620,8 +620,10 @@ impl App {
         if let Some(change) = change {
             self.run(ui.ctx(), change);
         }
-        if let Some(index) = clicked {
-            self.launch(index);
+        if let Some(index) = inspect {
+            self.inspect(ui.ctx(), index);
+        } else if let Some(index) = clicked {
+            self.launch(ui.ctx(), index);
         }
     }
 
@@ -1016,6 +1018,7 @@ impl eframe::App for App {
 
 impl App {
     fn draw(&mut self, ctx: &Context) {
+        self.check_startup();
         self.navigate(ctx);
         self.refresh(ctx);
         SidePanel::left("navigation")
@@ -1044,6 +1047,7 @@ impl App {
         self.backup_dialog(ctx);
         self.rename_game(ctx);
         self.choose_match(ctx);
+        self.launch_details(ctx);
         if let Some(index) = self.confirm {
             let exe = &self.lib.installs[self.lib.games[index].install].path;
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
@@ -1076,7 +1080,7 @@ impl App {
                 .inner
             });
             if modal.inner {
-                self.launch(index);
+                self.launch(ctx, index);
             }
             if modal.should_close() {
                 self.confirm = None;

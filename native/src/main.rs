@@ -67,9 +67,22 @@ fn local_scan() {
                 || emulators[g.install].is_some()
         })
         .count();
-    let ready = (0..lib.games.len())
-        .filter(|&i| lib.command(i).is_ok())
-        .count();
+    let mut profiles = vec![(0, 0); lib.installs.len()];
+    let mut ready = 0;
+    for (index, game) in lib.games.iter().enumerate() {
+        let (valid, total) = &mut profiles[game.install];
+        *total += 1;
+        match lib.command(index) {
+            Ok(_) => {
+                *valid += 1;
+                ready += 1;
+            }
+            Err(problem) => println!("Launch check failed for {}. {problem}", game.name),
+        }
+    }
+    for (install, (valid, total)) in lib.installs.iter().zip(profiles) {
+        println!("Launch checks for {} — {valid}/{total}", install.emu.name);
+    }
     println!(
         "{} emulators, {} games, {ready} launch plans, {covers} covers, {icons} icons, {} issues, scan {:?}",
         lib.installs.len(),

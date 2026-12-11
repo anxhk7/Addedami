@@ -8,7 +8,6 @@ use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -480,6 +479,7 @@ struct ScanCache {
     changed: Vec<(String, Disc)>,
 }
 
+pub mod launch;
 mod matching;
 use matching::{Root, Scope, Selection};
 
@@ -554,31 +554,9 @@ impl Library {
         self.games.push(game);
     }
 
-    pub fn command(&self, index: usize) -> Result<Command, String> {
-        let game = self
-            .games
-            .get(index)
-            .ok_or("Game is no longer in the library")?;
-        let install = &self.installs[game.install];
-        if !install.path.is_file() || !game.path.is_file() {
-            return Err("Game or emulator has moved. Scan again to refresh your library.".into());
-        }
-        if let Some(files) = tracks(&game.path)
-            && (files.is_empty() || files.iter().any(|p| !p.is_file()))
-        {
-            return Err(
-                "Disc track missing or unreadable. Check the files beside the disc sheet.".into(),
-            );
-        }
-        let mut command = Command::new(&install.path);
-        command
-            .current_dir(install.path.parent().unwrap())
-            .args(install.emu.args)
-            .arg(&game.path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        Ok(command)
+    #[cfg(test)]
+    pub fn command(&self, index: usize) -> Result<std::process::Command, String> {
+        self.plan(index)?.command()
     }
 }
 
@@ -588,32 +566,60 @@ pub fn tracks(path: &Path) -> Option<Vec<PathBuf>> {
     if !cue && !ext.eq_ignore_ascii_case("gdi") {
         return None;
     }
-    let mut files = vec![];
-    if path.metadata().is_ok_and(|m| m.len() <= 65536)
-        && let Ok(text) = fs::read_to_string(path)
-    {
-        for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
-            let mut fields = line.split_whitespace();
-            let Some(first) = fields.next() else { continue };
-            if cue && !first.eq_ignore_ascii_case("file") {
+    // None means this is a standalone game. A bad sheet must still be
+    // recognized as a sheet so the launcher refuses an incomplete dump.
+    Some(read_tracks(path, cue).unwrap_or_default())
+}
+
+fn read_tracks(path: &Path, cue: bool) -> Option<Vec<PathBuf>> {
+    if path.metadata().ok()?.len() > 65536 {
+        return None;
+    }
+    let text = fs::read_to_string(path).ok()?;
+    let mut lines = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let expected = if cue {
+        None
+    } else {
+        Some(lines.next()?.parse::<usize>().ok()?)
+    };
+    let mut files = Vec::new();
+    for line in lines {
+        let mut fields = line.split_whitespace();
+        let first = fields.next()?;
+        if cue {
+            if !first.eq_ignore_ascii_case("file") {
                 continue;
             }
-            if !cue && first.parse::<u32>().is_err() {
-                continue;
+        } else {
+            // GDI records begin with track number, sector, type and sector size.
+            if first.parse::<usize>().ok()? != files.len() + 1 {
+                return None;
             }
-            let Some(token) = fields.nth(if cue { 0 } else { 3 }) else {
-                continue;
-            };
-            let name = if token.starts_with('"') {
-                line.split('"').nth(1).unwrap_or_default()
-            } else {
-                token
-            };
-            if name.is_empty() || name.contains(['/', '\\', ':']) || matches!(name, "." | "..") {
-                return Some(vec![]);
+            for _ in 0..3 {
+                fields.next()?.parse::<u32>().ok()?;
             }
-            files.push(path.with_file_name(name));
         }
+        let token = fields.next()?;
+        let name = if token.starts_with('"') {
+            let (name, tail) = line.split_once('"')?.1.split_once('"')?;
+            if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+                return None;
+            }
+            name
+        } else {
+            token
+        };
+        if name.is_empty() || name.contains(['/', '\\', ':', '"']) || matches!(name, "." | "..") {
+            return None;
+        }
+        files.push(path.with_file_name(name));
+    }
+    if expected.is_some_and(|n| n != files.len()) {
+        return None;
     }
     Some(files)
 }

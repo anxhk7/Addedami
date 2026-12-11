@@ -92,6 +92,7 @@ mouse returns to pointer controls.
 | --------------------------------------------- | ------------------- | ------------------- |
 | Browse games or sidebar entries               | Arrow keys          | D-pad or left stick |
 | Play the highlighted game or enter the grid   | Enter               | A                   |
+| Inspect launch details from the grid          | I                   | Y                   |
 | Clear search, return to the sidebar or cancel | Esc                 | B                   |
 | Toggle a favorite                             | F                   | X                   |
 | Cycle through consoles and All games          | Page Up / Page Down | LB / RB             |
@@ -209,10 +210,20 @@ directories deep and examines up to 20,000 entries per root. Program Files
 searches go one level deep. The scanner skips nested junctions and symlinks.
 Use a more specific games folder for deeper collections.
 
-A card selects a game by index in the current library. The launcher
-rechecks the files, verifies disc tracks, sets the emulator's working
-directory and passes the game path as a separate argument. It ignores
-legacy command lines.
+Right-click a game and choose **Launch details** to see the console,
+executable, working folder, options and game file. Addedami checks the
+files in the background without opening the emulator or granting trust.
+Choose **Check again** after reconnecting a drive or replacing a missing
+track. CUE and GDI tracks must sit beside their sheet. GDI track numbers
+and the declared track count must agree.
+
+Playing a game repeats the checks and starts the emulator from its own
+folder. Addedami passes the game path as a separate argument and ignores
+legacy command lines. During startup, the grid stays responsive and further
+launch requests are ignored. Addedami reports Windows startup errors and
+nonzero exits during the first second. It leaves running emulators open.
+A successful check cannot confirm that the game boots or that the emulator
+has the firmware and settings it needs.
 
 Shared folders are scanned once. The scanner checks GameCube and Wii
 headers, PlayStation boot records, PSP images and packages, Sega boot
@@ -257,17 +268,25 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --release --locked large_scan -- --ignored --nocapture
 cargo test --release --locked local_scan -- --ignored --nocapture
+cargo test --release --locked windows_launch_profiles -- --ignored --nocapture
 cargo test --release --locked live_providers -- --ignored --nocapture
 cargo test --release --locked profile_library -- --ignored --nocapture
 ```
 
-The last four checks are opt-in. `large_scan` measures discovery, sorting
+The last five checks are opt-in. `large_scan` measures discovery, sorting
 and a title lookup over 10,000 empty cartridge files in a temporary directory.
 It excludes file creation, Windows registry searches and artwork.
 `local_scan` reads your Windows profile twice with a temporary SQLite
 database, reports header reuse, counts available art and validates launch
-commands without starting an emulator. Its timer covers discovery
+commands by emulator without starting one. Its timer covers discovery
 through sorting. Neither test measures time to the first rendered frame.
+
+`windows_launch_profiles` compiles a temporary argument recorder with
+`rustc` and runs it under the Windows filename of each of the 32 profiles.
+It checks the working directory, argument boundaries, Unicode paths,
+early errors and a process that stays open past the startup check. The test
+uses synthetic game files. It never opens an installed emulator.
+
 `live_providers` checks all three artwork sources over the network with
 fixed public IDs and a temporary cache.
 
@@ -301,7 +320,8 @@ throughout the run. Repeat on the same machine and compare medians.
 3. **Compatibility and artwork (in progress).** Automatic and custom covers
    are available, along with GCZ, 3DS, PlayStation PBP and extracted Wii U
    and PS3 identification. Mixed folders, per-game matching and save icons
-   are available. Testing actual launches across consoles remains open.
+   are available. All profiles have Windows process tests and in-app
+   launch details. Testing actual gameplay across consoles remains open.
 4. **Navigation and release (in progress).** Keyboard and XInput library
    navigation, large-library profiling, a separate per-user installer and
    native backup and recovery are available. Verify physical controllers
