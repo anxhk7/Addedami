@@ -124,7 +124,13 @@ impl App {
                         Update::Scanned(lib) => {
                             self.lib = lib;
                             self.order = (0..self.lib.games.len()).collect();
-                            self.art = Some(Thumbnails::new(ctx.clone(), self.lib.covers.clone()));
+                            self.art = Some(Thumbnails::new(ctx.clone(), &self.lib));
+                        }
+                        Update::Cover(index) => {
+                            if let Some(art) = &mut self.art {
+                                art.invalidate(index);
+                            }
+                            return;
                         }
                         Update::Edited(index, edits) => {
                             let game = &mut self.lib.games[index];
@@ -350,9 +356,17 @@ impl App {
         }
         let width = ui.available_width() - 12.;
         let gap = 18.;
-        let columns = ((width + gap) / 172.).floor().max(1.) as usize;
+        // Keep row heights stable while images arrive. A single console can
+        // use its usual box shape without disturbing the mixed library grid.
+        let (pitch, ratio) = match self.lib.games[self.visible[0]].system {
+            system if self.filter != catalog::system_name(system) => (172., 1.33),
+            "snes" | "n64" => (265., 0.72),
+            "ps1" | "dreamcast" | "nds" | "n3ds" | "gb" | "gbc" | "gba" => (215., 1.0),
+            _ => (172., 1.33),
+        };
+        let columns = ((width + gap) / pitch).floor().max(1.) as usize;
         let w = (width + gap) / columns as f32 - gap;
-        let h = (w * 1.33).round() + 72.;
+        let h = (w * ratio).round() + 72.;
         let mut scroll = ScrollArea::vertical();
         if std::mem::take(&mut self.reset_scroll) {
             scroll = scroll.vertical_scroll_offset(0.);
@@ -373,6 +387,7 @@ impl App {
                         vec2(w, h),
                     );
                     let art = self.art.as_mut().and_then(|a| a.get(index, game));
+                    let chosen = art.is_some_and(|images| images.chosen);
                     let response = ui
                         .interact(card, ui.id().with(index), Sense::click())
                         .on_hover_cursor(CursorIcon::PointingHand);
@@ -382,6 +397,23 @@ impl App {
                     }
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
+                            if ui.button("Choose cover…").clicked() {
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .add_filter("Cover image", &["png", "jpg", "jpeg"])
+                                    .pick_file()
+                                {
+                                    change =
+                                        Some(Change::Cover(index, game.path.clone(), Some(path)));
+                                }
+                                ui.close();
+                                return;
+                            }
+                            if chosen && ui.button("Reset cover").clicked() {
+                                change = Some(Change::Cover(index, game.path.clone(), None));
+                                ui.close();
+                                return;
+                            }
+                            ui.separator();
                             let mut edits = game.edits.clone();
                             if ui
                                 .button(if game.favorite {
@@ -467,6 +499,21 @@ impl App {
                 ui.colored_label(Color32::LIGHT_RED, message);
             }
             ui.add_enabled_ui(self.scan.is_none(), |ui| {
+                let mut downloads = lib.downloads;
+                if ui
+                    .checkbox(&mut downloads, "Download missing covers automatically")
+                    .on_hover_text(
+                        "Check GameTDB and GitHub for games in view. \
+                        Local artwork works offline.",
+                    )
+                    .changed()
+                {
+                    action = Some(Change::Downloads(downloads));
+                }
+                if let Some(error) = self.art.as_ref().and_then(|a| a.error.as_ref()) {
+                    let message = format!("Artwork unavailable. Scan again to retry. {error}");
+                    ui.colored_label(MUTED, message);
+                }
                 if ui.button("Choose emulator…").clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter("Emulator", &["exe"])

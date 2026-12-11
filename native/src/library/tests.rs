@@ -178,7 +178,7 @@ fn classifies_dolphin_discs_and_loads_cached_cover() {
     assert_eq!(lib.games.len(), 1);
     assert_eq!(lib.games[0].system, "gamecube");
     assert_eq!(lib.issues.len(), 1);
-    assert!(crate::art::cover(&lib.games[0], &lib.covers).is_some());
+    assert!(crate::art::local(&lib.games[0], &lib.covers).0.is_some());
 }
 
 #[test]

@@ -224,6 +224,61 @@ fn unreadable_header_cache_keeps_saved_profile_and_edits() {
 }
 
 #[test]
+fn upgrades_v1_keeps_edits_and_saves_cover_independently() {
+    let dir = tempdir().unwrap();
+    let game = file(dir.path(), "games/Title.gba", []);
+    let image = file(
+        dir.path(),
+        "custom.png",
+        include_bytes!("../../../../src/assets/branding/Addedami-Pearl.png"),
+    );
+    let path = dir.path().join("native.sqlite3");
+    let previous = rusqlite::Connection::open(&path).unwrap();
+    previous.execute_batch("CREATE TABLE edits (id TEXT PRIMARY KEY, title TEXT, favorite INTEGER, hidden INTEGER);
+        CREATE TABLE emulators (id TEXT PRIMARY KEY, path TEXT NOT NULL);
+        CREATE TABLE folders (emulator TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(emulator,id));
+        CREATE TABLE legacy (id INTEGER PRIMARY KEY CHECK(id=1), profile BLOB NOT NULL);
+        CREATE TABLE discs (id TEXT PRIMARY KEY, size INTEGER NOT NULL, created INTEGER NOT NULL,
+            modified INTEGER NOT NULL, system TEXT NOT NULL, code TEXT NOT NULL);
+        PRAGMA user_version=1;").unwrap();
+    previous
+        .execute("INSERT INTO edits VALUES (?, 'Saved', 1, 0)", [key(&game)])
+        .unwrap();
+    drop(previous);
+    let mut db = reopen(&dir);
+    assert!(db.artwork().unwrap().1);
+    db.change(Change::Downloads(false)).unwrap();
+    db.set_cover(&game, Some(&image)).unwrap();
+    fs::remove_file(image).unwrap();
+    drop(db);
+    let mut db = reopen(&dir);
+    assert!(!db.artwork().unwrap().1);
+    assert_eq!(db.edits().unwrap()[&key(&game)].favorite, Some(true));
+    let png = db.cover(&game).unwrap();
+    assert_eq!(crate::art::decode(&png).unwrap().width(), 320);
+    let bad = file(dir.path(), "bad.png", b"invalid");
+    assert!(db.set_cover(&game, Some(&bad)).is_err());
+    assert_eq!(db.cover(&game), Some(png.clone()));
+    db.change(Change::AddFolder(
+        "mgba".into(),
+        game.parent().unwrap().into(),
+    ))
+    .unwrap();
+    let old = db.sources().unwrap().folders.remove(0);
+    let new = dir.path().join("moved");
+    db.change(Change::Locate(old, new.clone())).unwrap();
+    let moved = new.join("Title.gba");
+    assert_eq!(db.cover(&moved), Some(png));
+    assert!(db.cover(&game).is_none());
+    db.set_cover(&moved, None).unwrap();
+    assert!(db.cover(&moved).is_none());
+    assert_eq!(
+        db.edits().unwrap()[&key(&moved)].title.as_deref(),
+        Some("Saved")
+    );
+}
+
+#[test]
 fn refuses_unknown_schema_without_replacing_it() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("library.sqlite3");

@@ -108,6 +108,8 @@ impl Game {
 
 #[derive(Default)]
 pub struct Library {
+    pub database: Option<PathBuf>,
+    pub downloads: bool,
     pub sources: Sources,
     pub legacy: Arc<Legacy>,
     pub imported: bool,
@@ -267,7 +269,7 @@ pub fn scan(store: Option<&mut Store>) -> Library {
     lib
 }
 
-fn collect(
+pub(crate) fn collect(
     profile: &Path,
     store: Option<&mut Store>,
     installed: Vec<PathBuf>,
@@ -284,6 +286,10 @@ fn collect(
             lib.issues
                 .push(format!("Could not load native library data. {err}"))
         };
+        if let Ok((file, enabled)) = db.artwork().map_err(&mut report) {
+            lib.database = Some(file);
+            lib.downloads = enabled;
+        }
         lib.sources = db.sources().map_err(&mut report).unwrap_or_default();
         cache.edits = db.edits().map_err(&mut report).unwrap_or_default();
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();

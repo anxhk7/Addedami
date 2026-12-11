@@ -34,9 +34,33 @@ The Rust app saves its own changes in
   path. Native game edits follow the relative paths under that folder.
   A conflict cancels the change. If a drive is offline, the app keeps its
   choices and edits. Reconnect the drive and choose **Scan again**.
-- Place a PNG or JPEG with the same stem beside a game to supply local art.
-  For example, `Race.png` goes beside `Race.sfc`. Custom covers saved by
-  0.3.0 take priority, followed by local images and the existing art cache.
+- Right-click a game and choose **Choose cover** to save a local PNG or
+  JPEG. **Reset cover** removes that choice and restores automatic selection.
+
+## Covers and icons
+
+Addedami checks for your chosen cover first, then a 0.3.0 custom cover,
+a PNG or JPEG beside the game with the same stem (such as `Race.png` beside
+`Race.sfc`), and cached images. A manual choice stores a resized copy in
+SQLite. The original image can move. Use images up to 12 MB and 4096 pixels
+per side. **Locate** carries these choices to a reconnected folder.
+
+**Download missing covers automatically** is on by default. Turn it off in
+**Emulators & folders** to use local images and cached downloads only.
+Downloads run separately from scanning and local image decoding as rows
+come into view. **Scan again** retries missing artwork.
+
+The downloader uses GameTDB, xlenore's PlayStation collections and Libretro
+thumbnails. HTTPS requests go to `art.gametdb.com` and
+`raw.githubusercontent.com` with redirects disabled. Requests may identify
+a game by its public ID, serial or catalog title. File paths, raw filenames,
+custom titles and game contents stay local. Libretro checksums and title
+matches are resolved locally using console catalogs. Cached thumbnails and
+catalogs live under `%LOCALAPPDATA%\Addedami Native\covers` and `dats`.
+
+The app can read game icons from Nintendo DS banners, extracted PS3 games
+and PlayStation PBP packages. It falls back to saved icons and then to the
+icon embedded in the emulator executable.
 
 ## Bringing over a 0.3.0 library
 
@@ -95,27 +119,30 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --release --locked large_scan -- --ignored --nocapture
 cargo test --release --locked local_scan -- --ignored --nocapture
+cargo test --release --locked live_providers -- --ignored --nocapture
 ```
 
-The last two checks are opt-in. `large_scan` measures discovery, sorting
+The last three checks are opt-in. `large_scan` measures discovery, sorting
 and a title lookup over 10,000 empty cartridge files in a temporary directory.
 It excludes file creation, Windows registry searches and artwork.
 `local_scan` reads your Windows profile twice with a temporary SQLite
 database, reports header reuse, counts available art and validates launch
 commands without starting an emulator. Its timer covers discovery
 through sorting. Neither test measures time to the first rendered frame.
+`live_providers` checks all three artwork sources over the network with
+fixed public IDs and a temporary cache.
 
 ## Roadmap
 
 1. **Playable preview (complete).** Scan, browse and launch games in the
    native app while keeping the stable release available.
-2. **Persistent library (here).** Save choices and game edits in SQLite,
+2. **Persistent library (complete).** Save choices and game edits in SQLite,
    review and undo legacy imports, reconnect moved folders and cache
    GameCube and Wii disc identification.
-3. **Compatibility and artwork.** Port the remaining disc identification,
-   compressed formats, save icons and allow-listed cover providers. Add
-   selection for ambiguous matches and editing for missing art. Verify
-   actual launches on representative emulators for each console family.
+3. **Compatibility and artwork (in progress).** Automatic and custom covers
+   are available, along with GCZ, 3DS, PlayStation PBP and extracted Wii U
+   and PS3 identification. Remaining work includes mixed disc collections,
+   ambiguous matches, save icons and testing actual launches across consoles.
 4. **Navigation and release.** Restore controller and keyboard navigation,
    measure cold launch, warm launch, scrolling and memory on large libraries,
    then test a separate Windows installer and an upgrade path from 0.3.0.
