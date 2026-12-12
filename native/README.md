@@ -66,6 +66,20 @@ The Rust app saves its own changes in
 - Choose **Add mixed folder** to scan one folder for all installed emulators.
   Open **Review matches** to assign a console and emulator to an uncertain
   file. These files stay out of the playable grid until resolved.
+- Choose **Add game files…** to select one or more games without scanning
+  their parent folders. You can also drop files and folders together from
+  Explorer. Each dropped folder becomes a mixed folder. Dropping a whole
+  drive or network share scans it just like **Add mixed folder**. Choose a
+  specific subfolder to narrow the scan. For a multi-track disc, select the
+  CUE or GDI sheet and keep its tracks beside it.
+- After a scan, the message shows new cards and files that need review.
+  A saved path can point to a game already in the library. **Scan notes**
+  lists unsupported saved paths. Closing during the initial file check
+  cancels that batch. Once the save starts, the app waits for it to finish.
+- Find saved files under **Emulators & folders → Individual game files**.
+  **Remove** forgets the path and leaves the game on disk. A game may
+  still appear through a scanned folder or an imported library. Reconnect
+  an offline drive and choose **Scan again** to pick up missing files.
 - Right-click a card and choose **Choose console & emulator** to change
   the match for that file. **Use automatic matching** clears the override
   and keeps your game edits and chosen cover.
@@ -282,21 +296,27 @@ Addedami keeps backups in `%LOCALAPPDATA%\Addedami Native\backups` until
 you remove them. To keep an off-device copy, copy a completed `.sqlite3`
 backup to another drive. Put it back in this folder to restore it.
 
-This preview uses SQLite schema version 3. It upgrades older backups on a
-working copy and leaves the selected file unchanged. Older previews cannot
-open version 3. This preview refuses to replace a newer library.
+Beta 2 uses SQLite schema version 4 for individual game paths. A backup
+is saved before upgrading an existing library. Beta 1 cannot open version 4.
+When you restore an older backup, the preview upgrades a working copy and
+leaves the selected file unchanged. It refuses to replace a newer library.
 
 ## Discovery and launch
 
 The catalog lists 32 emulator profiles and 24 consoles. Each profile defines
 executable names, compatible systems and fixed launch arguments. Native
 overrides take precedence over 0.3.0 paths, Windows uninstall records and
-common install folders. The scanner checks Program Files, local Programs,
-and `Emulators` and `Games\Emulators` under the user profile and on fixed
-drive roots.
+common install folders. The scanner checks Program Files and local Programs.
+It also checks `Emulators`, `Games\Emulators`, `Emulation\Emulators` and
+`PortableApps` under your user profile and at the root of fixed and
+removable drives. Empty removable drives are skipped.
 
-Dolphin, DuckStation, PCSX2 and Cemu also supply game directories through
-their settings. All profiles use remembered folders and look for `roms` and
+Dolphin, DuckStation, PCSX2 and Cemu supply game directories through
+their settings. The scanner also reads the Snes9x ROM directory from
+`snes9x.conf` or `snes9x.cfg` beside the executable. For PPSSPP it checks
+local folders pinned in `PSP\SYSTEM\ppsspp.ini` under the portable memory
+stick, the drive path specified in `installed.txt` or `Documents\PPSSPP`.
+All profiles look for `roms` and
 `games` beside the executable. Each recursive search goes up to three
 directories deep and examines up to 20,000 entries per root. Program Files
 searches go one level deep. The scanner skips nested junctions and symlinks.
@@ -436,8 +456,9 @@ throughout the run. Repeat on the same machine and compare medians.
 Release when the build is ready. Keep 0.3.0 available while the native
 preview is in testing. The first beta shipped on December 11, 2026.
 
-- **Next beta** — Desktop shortcuts with miniature save icons, fixes from
-  beta feedback and more checks with real emulators.
+- **Next beta** — Desktop shortcuts with miniature save icons, expanded
+  discovery, file and folder imports, fixes from beta feedback and more
+  checks with real emulators.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
   outstanding release blockers.
@@ -448,9 +469,9 @@ preview is in testing. The first beta shipped on December 11, 2026.
 
 These priorities guide development independently of release dates.
 
-1. **Discovery and importing.** Find more portable installations and
-   read game directories from more emulator settings. Add individual game
-   files and support dragging files and folders into the library.
+1. **Discovery and importing (beta 2).** Individual game files, drag and
+   drop, additional portable locations, Snes9x ROM folders and PPSSPP
+   pinned folders are available.
 2. **Game formats and launch options.** Group multi-disc games and support
    M3U playlists, compressed ROMs in ZIP and 7z archives, RetroArch core
    discovery and selection, and per-game launch settings.

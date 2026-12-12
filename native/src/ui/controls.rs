@@ -2,8 +2,11 @@ use super::*;
 
 impl App {
     pub(super) fn obstructed(&self, ctx: &Context) -> bool {
-        self.settings
-            || matches!(self.shortcut, Some(launch::Shortcut::Confirm(_)))
+        self.settings || self.dialog_open(ctx)
+    }
+
+    pub(super) fn dialog_open(&self, ctx: &Context) -> bool {
+        matches!(self.shortcut, Some(launch::Shortcut::Confirm(_)))
             || self.details.is_some()
             || self.backups.is_some()
             || self.review
@@ -20,13 +23,7 @@ impl App {
         let keyboard = !blocked && (trust || focused.is_none());
         self.input.read(raw, &mut self.cursor, keyboard);
         if blocked {
-            let settings_only = self.settings
-                && self.details.is_none()
-                && self.backups.is_none()
-                && !self.review
-                && self.matching.is_none()
-                && self.rename.is_none()
-                && !Popup::is_any_open(ctx);
+            let settings_only = self.settings && !self.dialog_open(ctx);
             let mut close = self.input.pending.take() == Some(Action::Back);
             if settings_only && raw.focused {
                 raw.events.retain(|event| {

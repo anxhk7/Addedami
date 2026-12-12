@@ -1,6 +1,14 @@
 use std::{
     env, fs,
-    path::{Path, PathBuf},
+    io::{BufRead, BufReader, Read},
+    path::{Component, Path, PathBuf, Prefix},
+};
+use windows_sys::Win32::{
+    Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW},
+    System::{
+        Diagnostics::Debug::{GetThreadErrorMode, SEM_FAILCRITICALERRORS, SetThreadErrorMode},
+        WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
+    },
 };
 use winreg::{
     RegKey,
@@ -34,22 +42,90 @@ pub fn installed() -> Vec<PathBuf> {
     paths
 }
 
+pub(crate) fn portable_roots(base: &Path) -> impl Iterator<Item = PathBuf> {
+    [
+        "Emulators",
+        "Games/Emulators",
+        "Emulation/Emulators",
+        "PortableApps",
+    ]
+    .into_iter()
+    .map(|name| base.join(name))
+}
+
+// Suppress "insert a disk" dialogs only on this worker, including if media
+// is ejected between enumerating drives and walking a game directory.
+pub fn without_media_dialogs<T>(work: impl FnOnce() -> T) -> T {
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            // SAFETY: restore the calling thread's previous mode on the same thread.
+            unsafe { SetThreadErrorMode(self.0, std::ptr::null_mut()) };
+        }
+    }
+    // SAFETY: these operations only access the current thread's error mode.
+    let prev = unsafe { GetThreadErrorMode() };
+    let mode = prev | SEM_FAILCRITICALERRORS;
+    let _restore = if prev != mode && unsafe { SetThreadErrorMode(mode, std::ptr::null_mut()) } != 0
+    {
+        Some(Restore(prev))
+    } else {
+        None
+    };
+    work()
+}
+
+fn media_ready(root: &[u16; 4]) -> bool {
+    use std::ptr::null_mut;
+    // SAFETY: drive_roots supplies a terminated drive root. All outputs are optional.
+    unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            null_mut(),
+            0,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            0,
+        ) != 0
+    }
+}
+
+fn drive_roots(
+    mask: u32,
+    kind: impl Fn(&[u16; 4]) -> u32,
+    ready: impl Fn(&[u16; 4]) -> bool,
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut fixed = Vec::new();
+    let mut removable = Vec::new();
+    for (index, drive) in ('A'..='Z').enumerate() {
+        if mask & (1 << index) == 0 {
+            continue;
+        }
+        let root = PathBuf::from(format!("{drive}:\\"));
+        let wide = [drive as u16, 58, 92, 0];
+        match kind(&wide) {
+            DRIVE_FIXED => fixed.extend(portable_roots(&root)),
+            DRIVE_REMOVABLE if ready(&wide) => removable.extend(portable_roots(&root)),
+            _ => {}
+        }
+    }
+    (fixed, removable)
+}
+
 pub fn search_roots() -> Vec<PathBuf> {
     let mut roots = vec![];
     if let Some(home) = dirs::home_dir() {
-        roots.extend([home.join("Emulators"), home.join("Games/Emulators")]);
+        roots.extend(portable_roots(&home));
     }
-    use windows_sys::Win32::{
-        Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED,
-    };
-    for drive in 'A'..='Z' {
-        let root = PathBuf::from(format!("{drive}:\\"));
-        let wide = [drive as u16, 58, 92, 0];
-        // SAFETY: wide is a null-terminated drive root, valid for the duration of the call.
-        if unsafe { GetDriveTypeW(wide.as_ptr()) } == DRIVE_FIXED {
-            roots.extend([root.join("Emulators"), root.join("Games/Emulators")]);
-        }
-    }
+    // SAFETY: no inputs to GetLogicalDrives. Each root is null-terminated.
+    let (fixed, removable) = drive_roots(
+        unsafe { GetLogicalDrives() },
+        |root| unsafe { GetDriveTypeW(root.as_ptr()) },
+        media_ready,
+    );
+    roots.extend(fixed);
     if let Some(local) = dirs::data_local_dir() {
         roots.push(local.join("Programs"));
     }
@@ -58,13 +134,51 @@ pub fn search_roots() -> Vec<PathBuf> {
             roots.push(dir.into());
         }
     }
+    roots.extend(removable);
     roots
+}
+
+fn drive_path(path: &Path) -> bool {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    matches!(prefix.kind(), Prefix::Disk(_)) && path.is_absolute()
+}
+
+fn memory_stick(marker: &Path) -> Option<PathBuf> {
+    let mut line = String::new();
+    BufReader::new(fs::File::open(marker).ok()?.take(2048))
+        .read_line(&mut line)
+        .ok()?;
+    if line.len() >= 2048 {
+        return None;
+    }
+    let path = PathBuf::from(
+        line.trim_start_matches('\u{feff}')
+            .trim_end_matches(['\r', '\n']),
+    );
+    drive_path(&path).then_some(path)
 }
 
 pub(crate) fn settings(id: &str, dir: &Path) -> Option<PathBuf> {
     let docs = |name: &str| dirs::document_dir().map(|d| d.join(name));
     let roaming = |name: &str| dirs::data_dir().map(|d| d.join(name));
     match id {
+        "snes9x" => ["snes9x.conf", "snes9x.cfg"]
+            .map(|name| dir.join(name))
+            .into_iter()
+            .find(|path| path.is_file()),
+        "ppsspp" => {
+            let marker = dir.join("installed.txt");
+            let base = if marker.is_file() {
+                memory_stick(&marker)
+            } else {
+                Some(dir.join("memstick"))
+            };
+            base.map(|root| root.join("PSP/SYSTEM/ppsspp.ini"))
+                .filter(|path| path.is_file())
+                .or_else(|| docs("PPSSPP/PSP/SYSTEM/ppsspp.ini"))
+        }
         "dolphin" => {
             let key = RegKey::predef(HKEY_CURRENT_USER)
                 .open_subkey(r"Software\Dolphin Emulator")
@@ -122,6 +236,23 @@ pub fn folders(id: &str, dir: &Path) -> Vec<(PathBuf, bool)> {
         && let Ok(text) = fs::read_to_string(file)
     {
         paths = parse(id, text.trim_start_matches('\u{feff}'));
+        if matches!(id, "snes9x" | "ppsspp") {
+            paths.retain_mut(|(path, _)| {
+                if id == "snes9x" && path.is_relative() {
+                    let mut relative = PathBuf::new();
+                    for part in path.components() {
+                        match part {
+                            Component::Normal(name) => relative.push(name),
+                            Component::CurDir => {}
+                            _ => return false,
+                        }
+                    }
+                    *path = dir.join(relative);
+                }
+                // Ignore pinned URLs, network shares, device paths and entire drives.
+                drive_path(path) && path.file_name().is_some() && path.is_dir()
+            });
+        }
         paths.retain(|(path, _)| path.is_absolute());
     }
     for folder in ["roms", "games"] {
@@ -131,6 +262,19 @@ pub fn folders(id: &str, dir: &Path) -> Vec<(PathBuf, bool)> {
         }
     }
     paths
+}
+
+fn snes9x_value(value: &str) -> String {
+    // A single hash starts a comment. Two hashes encode a literal hash.
+    let mut chars = value.chars().peekable();
+    let mut result = String::new();
+    while let Some(c) = chars.next() {
+        if c == '#' && chars.next_if_eq(&'#').is_none() {
+            break;
+        }
+        result.push(c);
+    }
+    result
 }
 
 pub fn parse(id: &str, text: &str) -> Vec<(PathBuf, bool)> {
@@ -147,22 +291,42 @@ pub fn parse(id: &str, text: &str) -> Vec<(PathBuf, bool)> {
         }
         return paths;
     }
-    let dolphin = id == "dolphin";
+    let expected = match id {
+        "dolphin" => "general",
+        "ppsspp" => "pinnedpaths",
+        "snes9x" => r"settings\win\files",
+        "duckstation" | "pcsx2" => "gamelist",
+        _ => return paths,
+    };
     let mut inside = false;
     let mut recursive = false;
     for line in text.lines().map(str::trim) {
         if let Some(section) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            inside =
-                section
-                    .trim()
-                    .eq_ignore_ascii_case(if dolphin { "general" } else { "gamelist" });
+            inside = section.trim().eq_ignore_ascii_case(expected);
         } else if inside && let Some((key, value)) = line.split_once('=') {
+            let key = key.trim().to_ascii_lowercase();
+            if id == "snes9x" {
+                if key == "dir:roms" {
+                    let value = snes9x_value(value);
+                    let value = value.trim().trim_matches('"');
+                    if !value.is_empty() {
+                        paths.push((PathBuf::from(value), true));
+                    }
+                }
+                continue;
+            }
             let value = value.trim().trim_matches('"');
             if value.is_empty() {
                 continue;
             }
-            let key = key.trim().to_ascii_lowercase();
-            if dolphin {
+            if id == "ppsspp" {
+                if key
+                    .strip_prefix("path")
+                    .is_some_and(|n| n.parse::<usize>().is_ok())
+                {
+                    paths.push((PathBuf::from(value), true));
+                }
+            } else if id == "dolphin" {
                 if key == "recursiveisopaths" {
                     recursive = value.eq_ignore_ascii_case("true");
                 }
@@ -183,4 +347,60 @@ pub fn parse(id: &str, text: &str) -> Vec<(PathBuf, bool)> {
         }
     }
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_reader_is_skipped_and_error_mode_restored() {
+        // SAFETY: reads the current thread's mode, without changing it.
+        let mode = || unsafe { GetThreadErrorMode() };
+        let before = mode();
+        let (fixed, removable) = without_media_dialogs(|| {
+            drive_roots(
+                0b1101,
+                |root| match root[0] as u8 {
+                    b'A' | b'D' => DRIVE_REMOVABLE,
+                    b'C' => DRIVE_FIXED,
+                    _ => panic!("queried a missing drive"),
+                },
+                |root| {
+                    assert_ne!(mode() & SEM_FAILCRITICALERRORS, 0);
+                    match root[0] as u8 {
+                        b'A' => false,
+                        b'D' => true,
+                        _ => panic!("probed a fixed drive"),
+                    }
+                },
+            )
+        });
+        assert_eq!(mode(), before);
+        assert_eq!(fixed, portable_roots(Path::new(r"C:\")).collect::<Vec<_>>());
+        assert_eq!(
+            removable,
+            portable_roots(Path::new(r"D:\")).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn ppsspp_reads_the_first_line_of_a_custom_memory_stick_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let marker = root.join("installed.txt");
+        let stick = root.join("PSP 保存");
+        let ini = stick.join("PSP/SYSTEM/ppsspp.ini");
+        let games = root.join("Collection");
+        fs::create_dir_all(&games).unwrap();
+        fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        fs::write(&marker, format!("\u{feff}{}\r\nignored", stick.display())).unwrap();
+        fs::write(&ini, format!("[PinnedPaths]\nPath0={}", games.display())).unwrap();
+        assert_eq!(settings("ppsspp", root), Some(ini));
+        assert_eq!(folders("ppsspp", root), [(games, true)]);
+        for invalid in ["", r"..\Other", r"\\server\share", r"\\?\C:\Data"] {
+            fs::write(&marker, invalid).unwrap();
+            assert!(memory_stick(&marker).is_none());
+        }
+    }
 }

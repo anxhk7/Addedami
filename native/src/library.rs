@@ -16,6 +16,25 @@ use std::{
 pub struct Sources {
     pub executables: HashMap<String, PathBuf>,
     pub folders: Vec<Folder>,
+    pub files: Vec<PathBuf>,
+    pub warnings: Vec<String>,
+}
+
+pub fn supported_file(path: &Path) -> bool {
+    path.is_absolute()
+        && EMULATORS.iter().any(|emu| {
+            emu.systems
+                .iter()
+                .any(|system| catalog::accepts(system, path))
+        })
+}
+
+pub fn is_bios(path: &Path, size: u64) -> bool {
+    matches!(size, 524288 | 4194304)
+        && path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("bin"))
+        && catalog::accepts("ps1", path)
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -161,6 +180,7 @@ pub struct Pending {
 
 #[derive(Default)]
 pub struct Library {
+    pub add_report: Option<String>,
     pub first_run: bool,
     pub restored: bool,
     pub recovery_needed: bool,
@@ -316,12 +336,14 @@ pub fn scan(store: Option<&mut Store>) -> Library {
             ..Default::default()
         };
     };
-    let mut lib = collect(
-        &base.join("Addedami"),
-        store,
-        config::installed(),
-        config::search_roots(),
-    );
+    let mut lib = config::without_media_dialogs(|| {
+        collect(
+            &base.join("Addedami"),
+            store,
+            config::installed(),
+            config::search_roots(),
+        )
+    });
     lib.elapsed = start.elapsed();
     lib
 }
@@ -357,6 +379,7 @@ pub(crate) fn collect(
     lib.imported = snapshot.is_some();
     let legacy = Arc::new(snapshot.unwrap_or_else(|| Legacy::read(profile, &mut lib.issues)));
     lib.import_ready = lib.imported || (lib.issues.is_empty() && store.is_some());
+    lib.issues.append(&mut lib.sources.warnings);
     lib.legacy = legacy.clone();
     discover(&mut lib, installed, roots);
     let folders: Vec<_> = legacy
@@ -369,6 +392,16 @@ pub(crate) fn collect(
     for folder in &folders {
         for removed in &folder.removed {
             seen.insert(key(&folder.path.join(removed)));
+        }
+    }
+    // Explicitly adding a file overrides an old folder exclusion, but a
+    // selected disc sheet still suppresses its tracks in every source.
+    for path in &lib.sources.files {
+        seen.remove(&key(path));
+    }
+    for file in &lib.sources.files {
+        if let Some(tracks) = tracks(file) {
+            seen.extend(tracks.iter().map(|track| key(track)));
         }
     }
     let mut profiles = HashMap::new();
@@ -454,6 +487,35 @@ pub(crate) fn collect(
             );
         }
     }
+    // Existing folder associations and imported titles take precedence.
+    let mut singles = Scope {
+        mixed: true,
+        ..Default::default()
+    };
+    for (index, install) in lib.installs.iter().enumerate() {
+        singles.include(index, install.emu);
+    }
+    for index in 0..lib.sources.files.len() {
+        let target = &lib.sources.files[index];
+        if seen.contains(&key(target)) {
+            continue;
+        }
+        match target.metadata() {
+            Ok(meta) if meta.is_file() => lib.add(
+                &singles,
+                Entry {
+                    target: target.clone(),
+                    ..Default::default()
+                },
+                meta,
+                &mut seen,
+                &mut cache,
+            ),
+            _ => lib
+                .issues
+                .push(format!("Game file unavailable. {}", target.display())),
+        }
+    }
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -497,12 +559,7 @@ impl Library {
         if !path.is_absolute() || seen.contains(&path_key) {
             return;
         }
-        if matches!(meta.len(), 524288 | 4194304)
-            && path
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("bin"))
-            && catalog::accepts("ps1", path)
-        {
+        if is_bios(path, meta.len()) {
             return;
         }
         let manual = cache.matches.contains_key(&path_key);

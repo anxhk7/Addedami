@@ -82,7 +82,9 @@ impl Library {
                 code: None,
             });
         }
-        let options = scope.candidates(path).ok_or("Unsupported file type.")?;
+        let options = scope
+            .candidates(path)
+            .ok_or("No compatible emulator found. Choose one in Emulators & folders.")?;
         let (install, system) = options[0];
         let ext = catalog::format(path).unwrap_or_default();
         let is = |s: &str| ext.eq_ignore_ascii_case(s);
