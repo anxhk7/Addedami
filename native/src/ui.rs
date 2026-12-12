@@ -9,6 +9,8 @@ use eframe::egui::{self, *};
 mod controls;
 mod header;
 mod launch;
+mod preview;
+pub use preview::check_migration;
 #[cfg(test)]
 mod profile;
 mod recovery;
@@ -39,6 +41,7 @@ enum MatchDialog {
 type Loaded = Result<(Update, Option<Thumbnails>), String>;
 
 pub struct App {
+    location: store::Location,
     logo: TextureHandle,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
@@ -91,14 +94,14 @@ impl App {
             }
         });
         move |ctx| {
-            let mut app = Self::empty(ctx);
+            let mut app = Self::empty(ctx, store::Location::User);
             app.scan = Some(rx);
             let _ = ready.send(ctx.clone());
             app
         }
     }
 
-    fn empty(ctx: &Context) -> Self {
+    fn empty(ctx: &Context, location: store::Location) -> Self {
         let logo = image::load_from_memory(include_bytes!(
             "../../src/assets/branding/Addedami-Pearl.png"
         ))
@@ -130,7 +133,9 @@ impl App {
             .text_styles
             .insert(TextStyle::Button, FontId::proportional(15.));
         ctx.set_style(style);
+        let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         Self {
+            location,
             logo: ctx.load_texture("Addedami", image, TextureOptions::LINEAR),
             lib: Box::default(),
             scan: None,
@@ -150,7 +155,7 @@ impl App {
             notice: None,
             visible: vec![],
             reset_scroll: false,
-            input: Input::new(ctx.clone()),
+            input,
             cursor: Cursor::default(),
             trust_selected: false,
             settings: false,
@@ -175,8 +180,11 @@ impl App {
         self.notice = None;
         self.confirm = None;
         let ctx = ctx.clone();
+        let location = self.location.clone();
         thread::spawn(move || {
-            let _ = tx.send(store::run(change, Some(saving)).map(|update| (update, None)));
+            let result = location.run(change, Some(saving));
+            drop(location);
+            let _ = tx.send(result.map(|update| (update, None)));
             ctx.request_repaint();
         });
     }
@@ -224,8 +232,10 @@ impl App {
                             self.matching = None;
                             self.lib = lib;
                             self.order = (0..self.lib.games.len()).collect();
-                            self.art =
-                                Some(preloaded.unwrap_or_else(|| Thumbnails::new(&self.lib)));
+                            // Disposable checks use placeholder covers. Detached artwork
+                            // workers could keep the temporary SQLite file open on Windows.
+                            self.art = matches!(self.location, store::Location::User)
+                                .then(|| preloaded.unwrap_or_else(|| Thumbnails::new(&self.lib)));
                         }
                         Update::Cover(index) => {
                             if let Some(art) = &mut self.art {

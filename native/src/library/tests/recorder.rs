@@ -1,4 +1,4 @@
-// A standalone test process. Only windows_launch_profiles compiles this file.
+// Standalone test process for the Windows profile and imported-card checks.
 #![windows_subsystem = "windows"]
 
 use std::{env, fs, process};

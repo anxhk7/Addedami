@@ -96,13 +96,22 @@ survives removal and that setup refuses an occupied folder. Omit `-Test`
 to build only. Both setup and uninstall support silent mode with `/S`.
 
 The installer test runs the installed executable with `--check-migration`
-after setup and repair. This headless check creates a temporary 0.3.0
-profile and native database, imports a snapshot, changes the source and
-saves a native favorite. It restores the pre-import backup, undoes that
-restore, then switches back to live data and checks that the favorite
-survives. It skips system discovery and uses no personal games or profiles.
-Exit code zero indicates success. The check covers the storage operations
-behind the dialogs. Interactive review of the installed UI is separate.
+after setup and repair. It draws the actual egui library and dialogs
+offscreen and sends pointer and keyboard events to them. The check uses
+a temporary 0.3.0 profile and native database. It skips system discovery,
+artwork workers and controller polling.
+
+1. Choose **Review import** and **Import snapshot** on first run.
+2. Change the temporary source title, favorite the game with **F** and
+   rescan. The original title and new favorite should remain.
+3. Restore **Before import**, then **Before restore**. Check the title
+   and favorite after each restore.
+4. Switch back to live data. Check that the changed title appears, the
+   native favorite survives and the source files remain intact.
+
+The check returns zero after the temporary profile closes and is removed.
+For a visual review, repeat these steps on a test Windows account with a
+disposable 0.3.0 profile. Check that the dialogs fit at your display scale.
 
 ### Prepare a prerelease
 
@@ -333,7 +342,7 @@ cargo test --release --locked live_providers -- --ignored --nocapture
 cargo test --release --locked profile_library -- --ignored --nocapture
 ```
 
-The last five checks are opt-in. `large_scan` measures discovery, sorting
+The last five commands are opt-in. `large_scan` measures discovery, sorting
 and a title lookup over 10,000 empty cartridge files in a temporary directory.
 It excludes file creation, Windows registry searches and artwork.
 `local_scan` reads your Windows profile twice with a temporary SQLite
@@ -341,11 +350,15 @@ database, reports header reuse, counts available art and validates launch
 commands by emulator without starting one. Its timer covers discovery
 through sorting. Neither test measures time to the first rendered frame.
 
-`windows_launch_profiles` compiles a temporary argument recorder with
-`rustc` and runs it under the Windows filename of each of the 32 profiles.
+`windows_launch_profiles` runs two checks. The first compiles a temporary
+argument recorder with `rustc` and runs it under the Windows filename of
+each of the 32 profiles.
 It checks the working directory, argument boundaries, Unicode paths,
 early errors and a process that stays open past the startup check. The test
-uses synthetic game files. It never opens an installed emulator.
+uses synthetic game files. The second imports a game, removes its entry
+from the temporary source profile, rescans and clicks the imported card.
+It verifies that the recorder receives the original path as a single
+argument in the emulator directory. Neither check opens a real emulator.
 
 `live_providers` checks all three artwork sources over the network with
 fixed public IDs and a temporary cache.
@@ -382,23 +395,25 @@ throughout the run. Repeat on the same machine and compare medians.
    and PS3 identification. Mixed folders, per-game matching and save icons
    are available. All profiles have Windows process tests and in-app
    launch details. Automatic retries, manual retries and offline reuse of
-   downloaded 0.3.0 covers are available. A generated GBA display test
-   booted in mGBA 0.10.3 on Windows. Gameplay across consoles remains open.
+   downloaded 0.3.0 covers are available. A local Windows check launched
+   a generated GBA program from an imported card in mGBA 0.10.3. Its display
+   changed on a simulated A-button press and returned to its initial color
+   on release. Gameplay across consoles remains open.
 4. **Navigation and release (in progress).** Keyboard and XInput library
    navigation, large-library profiling, a separate per-user installer and
    native backup and recovery are available. Tests cover compact layouts
-   and migration and rollback in the installed executable. Physical
-   controller testing passed. Interactive migration and broader gameplay
-   checks remain open.
+   and the import, restore and rollback dialogs in the installed executable.
+   Physical controller testing passed. Visual review of the installed
+   preview and broader gameplay checks remain open.
 
 ### 0.4.0 release targets
 
 These dates are provisional. Keep 0.3.0 available while testing the native
 Windows build.
 
-| Target       | Milestone      | Remaining work                                                                  |
-| ------------ | -------------- | ------------------------------------------------------------------------------- |
-| Dec 14, 2026 | Feature freeze | Check interactive import, rollback and game launches in the installed preview.  |
-| Dec 16, 2026 | 0.4.0-beta.1   | Review the package, push the beta tag and check both published downloads.       |
-| Dec 21, 2026 | 0.4.0-rc.1     | Address beta findings and verify upgrades and rollback.                         |
-| Dec 28, 2026 | 0.4.0          | Switch stable publishing to Rust after compatibility and migration checks pass. |
+| Target       | Milestone      | Remaining work                                                                      |
+| ------------ | -------------- | ----------------------------------------------------------------------------------- |
+| Dec 14, 2026 | Feature freeze | Review the installed dialogs at Windows display scale and spot-check more consoles. |
+| Dec 16, 2026 | 0.4.0-beta.1   | Review the package, push the beta tag and check both published downloads.           |
+| Dec 21, 2026 | 0.4.0-rc.1     | Address beta findings and verify upgrades and rollback.                             |
+| Dec 28, 2026 | 0.4.0          | Switch stable publishing to Rust after compatibility and migration checks pass.     |

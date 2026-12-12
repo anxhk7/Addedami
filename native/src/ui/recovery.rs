@@ -134,8 +134,8 @@ impl App {
                 "Backups include native settings, imported data, edits, matches and chosen covers. \
                  Games and downloaded artwork stay in their original locations.",
             );
-            if let Some(root) = dirs::data_local_dir() {
-                let folder = root.join("Addedami Native").join("backups");
+            if let Some(root) = self.location.root() {
+                let folder = root.join("backups");
                 ui.colored_label(MUTED, folder.display().to_string());
             }
             ui.separator();

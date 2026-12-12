@@ -132,15 +132,15 @@ impl Cursor {
 }
 
 pub struct Input {
-    pad: pad::Controller,
+    pad: Option<pad::Controller>,
     held: HashSet<Key>,
     pub pending: Option<Action>,
 }
 
 impl Input {
-    pub fn new(ctx: Context) -> Self {
+    pub fn new(ctx: Option<Context>) -> Self {
         Self {
-            pad: pad::Controller::new(ctx),
+            pad: ctx.map(pad::Controller::new),
             held: HashSet::new(),
             pending: None,
         }
@@ -150,7 +150,7 @@ impl Input {
     // currently visible widget. Leave text edits, popups and Tab focus alone.
     pub fn read(&mut self, raw: &mut RawInput, cursor: &mut Cursor, keyboard: bool) {
         self.pending = None;
-        let pad = self.pad.take(raw.focused);
+        let pad = self.pad.as_mut().and_then(|pad| pad.take(raw.focused));
         if !raw.focused {
             self.held.clear();
             return;
