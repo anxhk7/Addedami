@@ -1,6 +1,6 @@
 [package]
 name = "addedami"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 publish = false
 edition = "2024"
 license = "MIT"
@@ -33,11 +33,19 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_WindowsProgramming",
   "Win32_UI_Input_XboxController",
 ] }
+windows = { version = "0.62", features = [
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+] }
 
 [build-dependencies]
 find-msvc-tools = "0.1.18"
 
 [dev-dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Storage_FileSystem",
+  "Win32_UI_WindowsAndMessaging",
+] }
 winit = { version = "0.30", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus"] }
 

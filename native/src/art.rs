@@ -227,6 +227,10 @@ pub fn icon(game: &Game, exe: &Path, saves: &mut crate::saves::Icons) -> Option<
     {
         return Some(icon);
     }
+    imported_icon(game)
+}
+
+pub fn imported_icon(game: &Game) -> Option<ColorImage> {
     let png = game.icon.strip_prefix("data:image/png;base64,")?;
     if png.len() > 512 * 1024 {
         return None;

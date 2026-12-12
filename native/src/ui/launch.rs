@@ -1,7 +1,12 @@
 use super::*;
 use crate::library::launch::Plan;
 
-type Outcome = Result<(), String>;
+type Outcome<T = ()> = Result<T, String>;
+
+pub(super) enum Shortcut {
+    Confirm(usize),
+    Writing(Receiver<Outcome<String>>),
+}
 
 pub(super) struct Startup {
     pub title: String,
@@ -17,7 +22,10 @@ pub(super) struct Details {
 
 // Files on disconnected drives and Windows process startup can both stall.
 // Wake the UI once when work finishes, even when the window has lost focus.
-fn background(ctx: &Context, work: impl FnOnce() -> Outcome + Send + 'static) -> Receiver<Outcome> {
+fn background<T: Send + 'static>(
+    ctx: &Context,
+    work: impl FnOnce() -> Outcome<T> + Send + 'static,
+) -> Receiver<Outcome<T>> {
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
     thread::spawn(move || {
@@ -27,17 +35,74 @@ fn background(ctx: &Context, work: impl FnOnce() -> Outcome + Send + 'static) ->
     rx
 }
 
-fn poll(worker: &Receiver<Outcome>) -> Option<Outcome> {
+fn poll<T>(worker: &Receiver<Outcome<T>>) -> Option<Outcome<T>> {
     match worker.try_recv() {
         Ok(result) => Some(result),
         Err(TryRecvError::Empty) => None,
         Err(TryRecvError::Disconnected) => {
-            Some(Err("The launch check stopped unexpectedly.".into()))
+            Some(Err("The background task stopped unexpectedly.".into()))
         }
     }
 }
 
 impl App {
+    pub(super) fn desktop_shortcut(&mut self, ctx: &Context) {
+        let index = match &self.shortcut {
+            None => return,
+            Some(Shortcut::Confirm(index)) => *index,
+            Some(Shortcut::Writing(worker)) => {
+                if let Some(result) = poll(worker) {
+                    self.shortcut = None;
+                    ctx.request_repaint();
+                    match result {
+                        Ok(name) => self.notice = Some(format!("Created {name} on your desktop.")),
+                        Err(err) => {
+                            self.message = Some(format!("Could not create shortcut. {err}"))
+                        }
+                    }
+                }
+                return;
+            }
+        };
+        let Ok(plan) = self.lib.plan(index) else {
+            self.shortcut = None;
+            return;
+        };
+        let game = &self.lib.games[index];
+        let modal = Modal::new(Id::new("desktop shortcut")).show(ctx, |ui| {
+            ui.set_width(480.);
+            ui.heading("Create desktop shortcut?");
+            ui.add(Label::new(RichText::new(&game.name).color(MINT).strong()).truncate())
+                .on_hover_text(&game.name);
+            ui.label("This shortcut opens the game directly in the emulator, even when Addedami is closed. Only create it if you trust this executable.");
+            ScrollArea::vertical().max_height(205.).show(ui, |ui| {
+                ui.colored_label(MUTED, "Emulator");
+                ui.add(Label::new(plan.executable.display().to_string()).wrap().selectable(true));
+                ui.colored_label(MUTED, "Game");
+                ui.add(Label::new(plan.game.display().to_string()).wrap().selectable(true));
+            });
+            ui.label("The shortcut uses the save icon when available.");
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    self.shortcut = None;
+                }
+                ui.button("Create shortcut").clicked()
+            }).inner
+        });
+        if modal.inner {
+            let game = game.clone();
+            let covers = self.lib.covers.clone();
+            let location = self.location.clone();
+            self.message = None;
+            self.notice = None;
+            self.shortcut = Some(Shortcut::Writing(background(ctx, move || {
+                crate::shortcut::create(&plan, &game, &covers, &location).map_err(|e| e.to_string())
+            })));
+        } else if modal.should_close() {
+            self.shortcut = None;
+        }
+    }
+
     pub(super) fn launch(&mut self, ctx: &Context, index: usize) {
         if self.starting.is_some() || self.scan.is_some() {
             return;

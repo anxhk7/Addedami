@@ -90,7 +90,7 @@ impl Plan {
         Ok(())
     }
 
-    pub(super) fn command(&self) -> Result<Command, String> {
+    pub(crate) fn command(&self) -> Result<Command, String> {
         self.check()?;
         let mut command = Command::new(&self.executable);
         command

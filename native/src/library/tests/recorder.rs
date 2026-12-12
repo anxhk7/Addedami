@@ -1,4 +1,4 @@
-// Standalone test process for the Windows profile and imported-card checks.
+// Standalone test process for the Windows profile, card and desktop shortcut checks.
 #![windows_subsystem = "windows"]
 
 use std::{env, fs, process};
