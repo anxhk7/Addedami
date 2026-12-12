@@ -642,11 +642,14 @@ impl App {
                                 ui.close();
                                 return;
                             }
+                            let direct =
+                                game.archive.as_ref().is_none_or(|m| m.direct(install.emu));
                             if ui
                                 .add_enabled(
-                                    self.shortcut.is_none(),
+                                    self.shortcut.is_none() && direct,
                                     Button::new("Create desktop shortcut…"),
                                 )
+                                .on_disabled_hover_text("Play from Addedami to extract this ROM.")
                                 .clicked()
                             {
                                 self.shortcut = Some(launch::Shortcut::Confirm(index));
@@ -716,7 +719,10 @@ impl App {
                     if self.cursor.area == Area::Mouse && response.hovered() {
                         response.on_hover_ui(|ui| {
                             ui.label(format!("Play {} with {}", game.name, install.emu.name));
-                            if game.discs.is_empty() {
+                            if let Some(member) = &game.archive {
+                                ui.label(member.path.display().to_string());
+                                ui.label(&member.name);
+                            } else if game.discs.is_empty() {
                                 ui.label(game.path.display().to_string());
                             } else {
                                 if let Ok(plan) = self.lib.plan(index) {
@@ -787,6 +793,10 @@ impl App {
                     if self.scan_notes {
                         let lib = &self.lib;
                         ui.label(format!("Reused {} cached disc headers", lib.reused_headers));
+                        ui.label(format!(
+                            "Reused {} cached archive listings",
+                            lib.reused_archives
+                        ));
                         if lib.issues.is_empty() {
                             ui.colored_label(MINT, "No problems found during the last scan.");
                         }
@@ -1205,6 +1215,7 @@ fn pick_games() -> Option<Vec<PathBuf>> {
         .iter()
         .flat_map(|e| e.systems)
         .flat_map(|system| catalog::formats(system))
+        .chain(catalog::ARCHIVES)
         .collect();
     formats.sort_unstable();
     formats.dedup();
@@ -1452,8 +1463,12 @@ fn paint_card(
             }
         }
     }
-    if !game.discs.is_empty() {
-        let text = if game.discs.len() == 1 {
+    if game.archive.is_some() || !game.discs.is_empty() {
+        let text = if let Some(member) = &game.archive {
+            catalog::format(&member.path)
+                .unwrap_or_default()
+                .to_ascii_uppercase()
+        } else if game.discs.len() == 1 {
             "M3U".into()
         } else {
             format!("{} discs", game.discs.len())

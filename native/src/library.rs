@@ -22,11 +22,12 @@ pub struct Sources {
 
 pub fn supported_file(path: &Path) -> bool {
     path.is_absolute()
-        && EMULATORS.iter().any(|emu| {
-            emu.systems
-                .iter()
-                .any(|system| catalog::accepts(system, path))
-        })
+        && (catalog::archive(path)
+            || EMULATORS.iter().any(|emu| {
+                emu.systems
+                    .iter()
+                    .any(|system| catalog::accepts(system, path))
+            }))
 }
 
 pub fn is_bios(path: &Path, size: u64) -> bool {
@@ -49,6 +50,8 @@ pub struct Folder {
 #[derive(Default, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Entry {
+    #[serde(skip)]
+    archive: Option<archive::Member>,
     pub emulator: String,
     pub target: PathBuf,
     name: String,
@@ -143,6 +146,7 @@ pub struct Install {
 
 #[derive(Clone)]
 pub struct Game {
+    pub archive: Option<archive::Member>,
     pub manual: bool,
     pub install: usize,
     pub discs: Arc<[PathBuf]>,
@@ -201,6 +205,7 @@ pub struct Library {
     pub imported: bool,
     pub import_ready: bool,
     pub reused_headers: usize,
+    pub reused_archives: usize,
     pub installs: Vec<Install>,
     pub games: Vec<Game>,
     pub(crate) playlists: HashMap<String, sets::Playlist>,
@@ -387,6 +392,10 @@ pub(crate) fn collect(
         db.snapshot().map_err(report).unwrap_or_default()
     });
     lib.recovery_needed = !lib.issues.is_empty();
+    cache.archives = archive::Cache::new(lib.database.as_deref());
+    if let Some(root) = lib.database.as_deref().and_then(Path::parent) {
+        archive::cleanup(&root.join("roms"));
+    }
     lib.imported = snapshot.is_some();
     let legacy = Arc::new(snapshot.unwrap_or_else(|| Legacy::read(profile, &mut lib.issues)));
     lib.import_ready = lib.imported || (lib.issues.is_empty() && store.is_some());
@@ -409,6 +418,9 @@ pub(crate) fn collect(
     // selected disc sheet still suppresses its tracks in every source.
     for path in &lib.sources.files {
         seen.remove(&key(path));
+        if catalog::archive(path) {
+            cache.explicit.insert(key(path));
+        }
     }
     for file in &lib.sources.files {
         if let Some(tracks) = tracks(file) {
@@ -471,7 +483,7 @@ pub(crate) fn collect(
             } else {
                 &root.nested
             };
-            if scope.candidates(&path).is_some()
+            if (scope.candidates(&path).is_some() || (scope.archives && catalog::archive(&path)))
                 && let Ok(meta) = file.metadata()
             {
                 files.push((path, meta, scope));
@@ -527,6 +539,8 @@ pub(crate) fn collect(
                 .push(format!("Game file unavailable. {}", target.display())),
         }
     }
+    lib.reused_archives = cache.archives.hits;
+    cache.archives.save();
     lib.group_discs();
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
@@ -547,12 +561,15 @@ pub(crate) fn collect(
 
 #[derive(Default)]
 struct ScanCache {
+    archives: archive::Cache,
+    explicit: HashSet<String>,
     matches: HashMap<String, GameMatch>,
     edits: HashMap<String, Edits>,
     discs: HashMap<String, Disc>,
     changed: Vec<(String, Disc)>,
 }
 
+mod archive;
 pub mod launch;
 mod matching;
 mod sets;
@@ -570,6 +587,52 @@ impl Library {
         let path = &entry.target;
         let path_key = key(path);
         if !path.is_absolute() || seen.contains(&path_key) {
+            return;
+        }
+        if catalog::archive(path) {
+            let explicit = cache.explicit.contains(&path_key);
+            let members = match cache.archives.list(path, &path_key, &meta) {
+                Ok(members) => members,
+                Err(reason) => {
+                    seen.insert(path_key);
+                    if explicit {
+                        self.issues
+                            .push(format!("Skipped archive {}. {reason}", path.display()));
+                    }
+                    return;
+                }
+            };
+            if members.is_empty() {
+                if explicit {
+                    self.issues.push(format!(
+                        "No supported cartridge ROMs in {}.",
+                        path.display()
+                    ));
+                }
+                seen.insert(path_key);
+                return;
+            }
+            if scope.mixed {
+                seen.insert(path_key);
+            }
+            // Overlapping folders may have different emulator scopes. Deduplicate
+            // the virtual member paths so a second scope can still add other ROMs.
+            for member in members {
+                let target = member.identity();
+                if scope.mixed || scope.candidates(&target).is_some() {
+                    self.add(
+                        scope,
+                        Entry {
+                            target,
+                            archive: Some(member),
+                            ..Default::default()
+                        },
+                        meta.clone(),
+                        seen,
+                        cache,
+                    );
+                }
+            }
             return;
         }
         if is_bios(path, meta.len()) {
@@ -629,6 +692,7 @@ impl Library {
             name,
             favorite: entry.favorite,
             custom: custom(&entry, &self.covers),
+            archive: entry.archive,
             path: entry.target,
             icon: if entry.emulator == self.installs[install].emu.id
                 && (entry.system.is_empty() || entry.system == system)

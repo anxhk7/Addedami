@@ -80,7 +80,7 @@ fn local_scan() {
     for (index, game) in lib.games.iter().enumerate() {
         let (valid, total) = &mut profiles[game.install];
         *total += 1;
-        match lib.command(index) {
+        match lib.plan(index).and_then(|plan| plan.check()) {
             Ok(_) => {
                 *valid += 1;
                 ready += 1;

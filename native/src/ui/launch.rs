@@ -233,7 +233,23 @@ impl App {
                 if !plan.emulator.args.is_empty() {
                     field("Options before game file", plan.emulator.args.join("  "));
                 }
-                field("Game file", plan.game.display().to_string());
+                if let Some(member) = &game.archive {
+                    field("Archive", plan.game.display().to_string());
+                    let label = if member.direct(plan.emulator) {
+                        "ROM (emulator opens archive)"
+                    } else {
+                        "ROM (temporary copy for play)"
+                    };
+                    field(label, member.name.clone());
+                    if let Some(folder) = plan.rom_folder() {
+                        field(
+                            "Temporary ROM and adjacent saves",
+                            folder.display().to_string(),
+                        );
+                    }
+                } else {
+                    field("Game file", plan.game.display().to_string());
+                }
                 if catalog::playlist(&game.path) && plan.game != game.path {
                     field("Playlist", game.path.display().to_string());
                 }
