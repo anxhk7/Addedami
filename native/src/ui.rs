@@ -31,6 +31,13 @@ const SURFACE: Color32 = Color32::from_rgb(26, 48, 76);
 const CANVAS: Color32 = Color32::from_rgb(10, 23, 42);
 const SEARCH: &str = "library search";
 const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
+const NO_CORES: &str = "No compatible cores found. Install a core in RetroArch, then scan again.";
+const CORE_HELP: &str = "To set a default for a console, set its playlist core in RetroArch \
+    and scan again. For one game, right-click its card and select ‘Choose console & emulator’.";
+const TRUST_CORE: &str = "RetroArch loads this core as executable code. \
+    Only play if you trust both files.";
+const TRUST_EMULATOR: &str = "Addedami found this executable by name. \
+    Only play if you recognize the file.";
 
 #[derive(Clone, Copy)]
 enum MatchDialog {
@@ -634,7 +641,7 @@ impl App {
                     let problem = self.art.as_ref().and_then(|art| art.problem(index));
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
-                            launch::start_menu(ui, game, install.emu, |disc| {
+                            launch::start_menu(ui, game, install, |disc| {
                                 start_with = Some((index, disc));
                             });
                             if ui.button("Launch details…").clicked() {
@@ -718,7 +725,11 @@ impl App {
                     }
                     if self.cursor.area == Area::Mouse && response.hovered() {
                         response.on_hover_ui(|ui| {
-                            ui.label(format!("Play {} with {}", game.name, install.emu.name));
+                            ui.label(format!(
+                                "Play {} with {}",
+                                game.name,
+                                install.label(game.core)
+                            ));
                             if let Some(member) = &game.archive {
                                 ui.label(member.path.display().to_string());
                                 ui.label(&member.name);
@@ -982,6 +993,30 @@ impl App {
                         .size(13.)
                         .color(MUTED),
                 );
+                if let Some(folder) = &install.core_dir {
+                    if install.cores.is_empty() {
+                        ui.label(NO_CORES);
+                        ui.colored_label(MUTED, folder.display().to_string());
+                    } else {
+                        ui.collapsing(
+                            format!("Compatible cores ({})", install.cores.len()),
+                            |ui| {
+                                ui.colored_label(MUTED, folder.display().to_string());
+                                for core in &install.cores {
+                                    let mut systems: Vec<_> = core
+                                        .formats
+                                        .iter()
+                                        .map(|&(id, _)| catalog::system_name(id))
+                                        .collect();
+                                    systems.dedup();
+                                    ui.label(format!("{}   /   {}", core.name, systems.join(", ")))
+                                        .on_hover_text(core.path.display().to_string());
+                                }
+                                ui.label(CORE_HELP);
+                            },
+                        );
+                    }
+                }
             }
         });
         action
@@ -997,7 +1032,11 @@ impl App {
             let (path, manual, current) = match dialog {
                 MatchDialog::Game(i) => {
                     let game = &lib.games[i];
-                    (&game.path, game.manual, Some((game.install, game.system)))
+                    (
+                        &game.path,
+                        game.manual,
+                        Some((game.install, game.system, game.core)),
+                    )
                 }
                 MatchDialog::Pending(i) => {
                     let item = &lib.pending[i];
@@ -1031,9 +1070,10 @@ impl App {
                 ui.label("Add a compatible emulator in Emulators & folders.");
             }
             ScrollArea::vertical().max_height(230.).show(ui, |ui| {
-                for (index, system) in lib.choices(path) {
-                    let install = &lib.installs[index];
-                    let selected = current == Some((index, system));
+                for target in lib.choices(path) {
+                    let install = &lib.installs[target.install];
+                    let system = target.system;
+                    let selected = current == Some((target.install, system, target.core));
                     let status = match (selected, manual) {
                         (true, true) => "   •   Saved",
                         (true, false) => "   •   Automatic",
@@ -1042,20 +1082,26 @@ impl App {
                     let label = format!(
                         "{}    /    {}{status}",
                         catalog::system_name(system),
-                        install.emu.name
+                        install.label(target.core)
                     );
                     if ui
                         .add_sized(
                             [ui.available_width(), 32.],
                             Button::new(label).selected(selected),
                         )
-                        .on_hover_text(install.path.display().to_string())
+                        .on_hover_text(
+                            install
+                                .core(target.core)
+                                .map_or(&install.path, |c| &c.path)
+                                .display()
+                                .to_string(),
+                        )
                         .clicked()
                     {
                         action = Some(Change::Match(
                             path.clone(),
                             Some(GameMatch {
-                                emulator: install.emu.id.into(),
+                                emulator: install.match_id(target.core).into(),
                                 system: system.into(),
                             }),
                         ));
@@ -1320,14 +1366,22 @@ impl App {
         self.launch_details(ctx);
         self.desktop_shortcut(ctx);
         if let Some(index) = self.confirm {
-            let exe = &self.lib.installs[self.lib.games[index].install].path;
+            let game = &self.lib.games[index];
+            let install = &self.lib.installs[game.install];
+            let core = install.core(game.core);
+            let exe = &install.path;
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
                 ui.set_max_width(460.);
                 ui.heading("Use this emulator?");
-                ui.label(
-                    "Addedami found this executable by name. Only play if you recognize the file.",
-                );
+                ui.label(if core.is_some() {
+                    TRUST_CORE
+                } else {
+                    TRUST_EMULATOR
+                });
                 ui.colored_label(MINT, exe.display().to_string());
+                if let Some(core) = core {
+                    ui.colored_label(MINT, core.path.display().to_string());
+                }
                 ui.horizontal(|ui| {
                     if ui
                         .add(Button::new("Cancel").selected(!self.trust_selected))
@@ -1342,7 +1396,6 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.trusted.insert(exe.clone());
                         self.confirm = None;
                         return true;
                     }
@@ -1351,6 +1404,7 @@ impl App {
                 .inner
             });
             if modal.inner {
+                self.trust_launch(index);
                 self.launch(ctx, index);
             }
             if modal.should_close() {

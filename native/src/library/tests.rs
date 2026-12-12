@@ -7,6 +7,7 @@ mod imports;
 mod launch;
 mod mixed;
 mod persistence;
+mod retroarch;
 mod sets;
 
 fn file(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
@@ -47,7 +48,12 @@ fn recognizes_windows_builds_and_rejects_lookalikes() {
     let systems: HashSet<_> = EMULATORS.iter().flat_map(|e| e.systems).collect();
     assert_eq!(systems.len(), 24);
     assert!(systems.iter().all(|s| catalog::system_name(s) != "Other"));
-    assert_eq!(EMULATORS.len(), 32);
+    assert_eq!(EMULATORS.len(), 33);
+    assert_eq!(
+        catalog::identify(Path::new("RetroArch.exe")).unwrap().id,
+        "retroarch"
+    );
+    assert!(catalog::identify(Path::new("retroarch_debug.exe")).is_none());
 }
 
 #[test]

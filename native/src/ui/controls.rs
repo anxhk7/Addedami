@@ -146,9 +146,7 @@ impl App {
                 Accept => {
                     self.confirm = None;
                     if self.trust_selected {
-                        let game = &self.lib.games[index];
-                        self.trusted
-                            .insert(self.lib.installs[game.install].path.clone());
+                        self.trust_launch(index);
                         self.launch(ctx, index);
                     }
                 }

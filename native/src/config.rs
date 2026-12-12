@@ -25,20 +25,102 @@ pub fn installed() -> Vec<PathBuf> {
                 continue;
             };
             for name in key.enum_keys().flatten() {
-                if let Ok(icon) = key
-                    .open_subkey(name)
-                    .and_then(|k| k.get_value::<String, _>("DisplayIcon"))
-                {
+                let Ok(app) = key.open_subkey(name) else {
+                    continue;
+                };
+                if let Ok(icon) = app.get_value::<String, _>("DisplayIcon") {
                     let file = icon
                         .rsplit_once(',')
                         .filter(|(_, suffix)| suffix.trim().parse::<i32>().is_ok())
                         .map_or(icon.as_str(), |(file, _)| file);
                     paths.push(PathBuf::from(file.trim().trim_matches('"')));
                 }
+                if app
+                    .get_value::<String, _>("DisplayName")
+                    .is_ok_and(|name| name.eq_ignore_ascii_case("RetroArch"))
+                    && let Ok(dir) = app.get_value::<String, _>("InstallLocation")
+                {
+                    paths.push(PathBuf::from(dir.trim_matches('"')).join("retroarch.exe"));
+                }
             }
         }
     }
     paths.sort();
+    for base in [dirs::data_dir(), dirs::data_local_dir()]
+        .into_iter()
+        .flatten()
+    {
+        paths.push(base.join("RetroArch/retroarch.exe"));
+    }
+    paths.extend(steam_retroarch(steam_roots()));
+    paths
+}
+
+fn steam_roots() -> impl Iterator<Item = PathBuf> {
+    let registered = [
+        (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+        (HKEY_LOCAL_MACHINE, r"Software\Valve\Steam", "InstallPath"),
+        (
+            HKEY_LOCAL_MACHINE,
+            r"Software\WOW6432Node\Valve\Steam",
+            "InstallPath",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(hive, key, value)| {
+        let key = RegKey::predef(hive).open_subkey(key).ok()?;
+        let path: String = key.get_value(value).ok()?;
+        Some(PathBuf::from(path.trim_matches('"').replace('/', r"\")))
+    });
+    let common = ["ProgramFiles(x86)", "ProgramFiles"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .map(|base| PathBuf::from(base).join("Steam"));
+    registered.chain(common)
+}
+
+// Steam writes one quoted key/value pair per line. Older files use numbered
+// keys for roots. In newer files numeric app IDs have byte counts as values.
+fn steam_library(line: &str) -> Option<PathBuf> {
+    let (key, rest) = line.trim().strip_prefix('"')?.split_once('"')?;
+    if !key.eq_ignore_ascii_case("path") && key.parse::<u32>().is_err() {
+        return None;
+    }
+    let (value, tail) = rest.trim_start().strip_prefix('"')?.split_once('"')?;
+    if !tail.trim().is_empty() && !tail.trim_start().starts_with("//") {
+        return None;
+    }
+    let path = PathBuf::from(value.replace(r"\\", r"\"));
+    (drive_path(&path) && !path.components().any(|c| c == Component::ParentDir)).then_some(path)
+}
+
+pub(crate) fn steam_retroarch(roots: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let key = |root: &Path| crate::library::key(root).trim_end_matches('\\').to_owned();
+    let mut seen = std::collections::HashSet::new();
+    let mut paths = Vec::new();
+    let mut add = |root: &Path| {
+        if seen.insert(key(root)) {
+            paths.push(root.join(r"steamapps\common\RetroArch\retroarch.exe"));
+        }
+    };
+    let mut clients = std::collections::HashSet::new();
+    for root in roots {
+        if !drive_path(&root) || !clients.insert(key(&root)) {
+            continue;
+        }
+        add(&root);
+        let Ok(file) = fs::File::open(root.join("steamapps/libraryfolders.vdf"))
+            .or_else(|_| fs::File::open(root.join("config/libraryfolders.vdf")))
+        else {
+            continue;
+        };
+        let mut text = String::new();
+        if file.take(4 * 1024 * 1024).read_to_string(&mut text).is_ok() {
+            for path in text.lines().filter_map(steam_library).take(64) {
+                add(&path);
+            }
+        }
+    }
     paths
 }
 
@@ -48,6 +130,8 @@ pub(crate) fn portable_roots(base: &Path) -> impl Iterator<Item = PathBuf> {
         "Games/Emulators",
         "Emulation/Emulators",
         "PortableApps",
+        "RetroArch",
+        "RetroArch-Win64",
     ]
     .into_iter()
     .map(|name| base.join(name))
@@ -138,7 +222,7 @@ pub fn search_roots() -> Vec<PathBuf> {
     roots
 }
 
-fn drive_path(path: &Path) -> bool {
+pub(crate) fn drive_path(path: &Path) -> bool {
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return false;
     };
@@ -352,6 +436,44 @@ pub fn parse(id: &str, text: &str) -> Vec<(PathBuf, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_finds_secondary_libraries_and_ignores_non_library_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("steamapps")).unwrap();
+        fs::write(
+            root.join("steamapps/libraryfolders.vdf"),
+            r#""libraryfolders"
+            {
+                "0"
+                {
+                    "path"  "D:\\Steam Library"
+                    "apps"
+                    {
+                        "1118310" "3291234"
+                    }
+                }
+                "1"  "E:\\Games"
+                "path" "d:/steam library/"
+                "path" "\\\\server\\Games"
+                "path" "C:\\Games\\..\\Other"
+                "path" "relative"
+                "label" "F:\\Games"
+                "path" "G:\\Truncated
+            }"#,
+        )
+        .unwrap();
+        let exe = r"steamapps\common\RetroArch\retroarch.exe";
+        assert_eq!(
+            steam_retroarch([root.to_owned(), root.to_owned()]),
+            [
+                root.join(exe),
+                Path::new(r"D:\Steam Library").join(exe),
+                Path::new(r"E:\Games").join(exe),
+            ]
+        );
+    }
 
     #[test]
     fn empty_reader_is_skipped_and_error_mode_restored() {

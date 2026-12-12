@@ -7,26 +7,63 @@ pub(super) struct Root {
     pub nested: Scope,
 }
 
-type Candidate = (usize, &'static str);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Candidate {
+    pub install: usize,
+    pub system: &'static str,
+    pub core: Option<usize>,
+}
+
+impl Install {
+    fn formats(&self, install: usize) -> impl Iterator<Item = (&'static str, Candidate)> + '_ {
+        let standalone = self.emu.systems.iter().flat_map(move |&system| {
+            catalog::formats(system).map(move |ext| {
+                (
+                    ext,
+                    Candidate {
+                        install,
+                        system,
+                        core: None,
+                    },
+                )
+            })
+        });
+        let cores = self.core_formats.iter().map(move |format| {
+            (
+                format.ext,
+                Candidate {
+                    install,
+                    system: format.system,
+                    core: Some(format.index),
+                },
+            )
+        });
+        standalone.chain(cores)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Scope {
     pub archives: bool,
     pub mixed: bool,
+    pub retroarch: bool,
     pub formats: HashMap<&'static str, Vec<Candidate>>,
 }
 
 impl Scope {
-    pub fn include(&mut self, index: usize, emu: &Emulator) {
-        for &system in emu.systems {
-            self.archives |= catalog::cartridge(system);
-            for ext in catalog::formats(system) {
-                let options = self.formats.entry(ext).or_default();
-                if !options.contains(&(index, system)) {
-                    options.push((index, system));
-                }
+    pub fn include(&mut self, index: usize, install: &Install) {
+        self.retroarch |= install.emu.id == "retroarch";
+        for (ext, candidate) in install.formats(index) {
+            self.archives |= catalog::cartridge(candidate.system);
+            let options = self.formats.entry(ext).or_default();
+            if !options.contains(&candidate) {
+                options.push(candidate);
             }
         }
+    }
+
+    pub fn saved_core(&self, path: &Path, cache: &ScanCache) -> bool {
+        self.retroarch && !cache.core_matches.is_empty() && cache.core_matches.contains(&key(path))
     }
 
     pub fn candidates(&self, path: &Path) -> Option<&[Candidate]> {
@@ -41,28 +78,29 @@ impl Scope {
 }
 
 pub(super) struct Selection {
-    pub install: usize,
-    pub system: &'static str,
+    pub target: Candidate,
     pub code: Option<String>,
 }
 
 impl Library {
+    fn plays_list(&self, candidate: Candidate, list: &sets::Playlist) -> bool {
+        list.systems.contains(&candidate.system)
+            && self.installs[candidate.install]
+                .core(candidate.core)
+                .is_none_or(|core| list.discs.iter().all(|p| core.accepts(candidate.system, p)))
+    }
+
     pub fn choices(&self, path: &Path) -> impl Iterator<Item = Candidate> {
         let list = self.playlists.get(&key(path));
+        let ext = catalog::format(path).unwrap_or_default();
         self.installs
             .iter()
             .enumerate()
-            .flat_map(move |(index, install)| {
-                install
-                    .emu
-                    .systems
-                    .iter()
-                    .copied()
-                    .filter(move |id| {
-                        catalog::accepts(id, path)
-                            && list.is_none_or(|list| list.systems.contains(id))
-                    })
-                    .map(move |id| (index, id))
+            .flat_map(|(i, install)| install.formats(i))
+            .filter_map(move |(format, target)| {
+                (format.eq_ignore_ascii_case(ext)
+                    && list.is_none_or(|l| self.plays_list(target, l)))
+                .then_some(target)
             })
     }
 
@@ -76,17 +114,20 @@ impl Library {
     ) -> Result<Selection, String> {
         let path = &entry.target;
         if let Some(saved) = cache.matches.get(id) {
-            let (install, system) = self
+            let target = self
                 .choices(path)
-                .find(|&(index, system)| {
-                    system == saved.system && self.installs[index].emu.id == saved.emulator
+                .find(|c| {
+                    c.system == saved.system
+                        && self.installs[c.install].match_id(c.core) == saved.emulator
                 })
-                .ok_or_else(|| "The saved emulator is unavailable or incompatible.".to_string())?;
-            return Ok(Selection {
-                install,
-                system,
-                code: None,
-            });
+                .ok_or_else(|| match saved.emulator.strip_prefix("retroarch:") {
+                    Some(core) => format!(
+                        "Saved RetroArch core {core} is missing or incompatible. \
+                         Choose another match or use automatic matching."
+                    ),
+                    None => "The saved emulator is unavailable or incompatible.".to_string(),
+                })?;
+            return Ok(Selection { target, code: None });
         }
         if let Some(list) = self.playlists.get(id) {
             let mut options = scope
@@ -94,66 +135,53 @@ impl Library {
                 .unwrap_or_default()
                 .iter()
                 .copied()
-                .filter(|(_, system)| list.systems.contains(system));
+                .filter(|&candidate| self.plays_list(candidate, list));
             let scoped = options.next();
-            let (install, system) = scoped
+            let target = scoped
                 .or_else(|| self.choices(path).next())
                 .ok_or("No compatible emulator found for the discs in this playlist.")?;
             if ((scope.mixed || scoped.is_none()) && list.systems.len() > 1)
-                || options.any(|(_, other)| other != system)
+                || options.any(|other| other.system != target.system)
             {
                 return Err("Choose one console and emulator for the entire playlist.".into());
             }
             return Ok(Selection {
-                install,
-                system,
+                target,
                 code: list.code.clone(),
             });
         }
         let options = scope
             .candidates(path)
             .ok_or("No compatible emulator found. Choose one in Emulators & folders.")?;
-        let (install, system) = options[0];
         let ext = catalog::format(path).unwrap_or_default();
         let is = |s: &str| ext.eq_ignore_ascii_case(s);
         let shared = is("iso") || is("cue") || is("pbp");
         if (shared || is("gcz") || is("ciso") || is("rvz") || is("wia"))
             && let Some((detected, code)) = self.probe(path, id, meta, cache)
         {
-            let (install, system) = options
+            let target = options
                 .iter()
                 .copied()
-                .find(|&(_, s)| s == detected)
-                .or_else(|| self.choices(path).find(|&(_, s)| s == detected))
+                .find(|c| c.system == detected)
+                .or_else(|| self.choices(path).find(|c| c.system == detected))
                 .ok_or_else(|| {
                     format!(
                         "Detected {}. No compatible emulator is available.",
                         catalog::system_name(detected)
                     )
                 })?;
-            return Ok(Selection {
-                install,
-                system,
-                code,
-            });
+            return Ok(Selection { target, code });
         }
-        if let Some(&(install, system)) = options.iter().find(|&&(_, s)| s == entry.system) {
-            return Ok(Selection {
-                install,
-                system,
-                code: None,
-            });
+        if let Some(&target) = options.iter().find(|c| c.system == entry.system) {
+            return Ok(Selection { target, code: None });
         }
-        if options.iter().any(|&(_, s)| s != system)
+        let target = options[0];
+        if options.iter().any(|c| c.system != target.system)
             || (scope.mixed && (shared || is("chd") || is("cso")))
         {
             return Err("The file format is shared by multiple consoles.".into());
         }
-        Ok(Selection {
-            install,
-            system,
-            code: None,
-        })
+        Ok(Selection { target, code: None })
     }
 
     fn probe(

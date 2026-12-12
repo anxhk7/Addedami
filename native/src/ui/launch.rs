@@ -6,14 +6,14 @@ type Outcome<T = ()> = Result<T, String>;
 pub(super) fn start_menu(
     ui: &mut Ui,
     game: &library::Game,
-    emulator: &catalog::Emulator,
+    install: &library::Install,
     mut choose: impl FnMut(Option<usize>),
 ) {
     if game.discs.is_empty() {
         return;
     }
     ui.menu_button("Start with", |ui| {
-        let native = game.native_playlist(emulator);
+        let native = game.native_playlist(install);
         if native
             && ui
                 .selectable_label(game.start_disc.is_none(), "M3U playlist")
@@ -114,12 +114,31 @@ impl App {
             ui.heading("Create desktop shortcut?");
             ui.add(Label::new(RichText::new(&game.name).color(MINT).strong()).truncate())
                 .on_hover_text(&game.name);
-            ui.label("This shortcut opens the game directly in the emulator, even when Addedami is closed. Only create it if you trust this executable.");
+            ui.label(
+                "This shortcut opens the game directly in the emulator, even when Addedami \
+                 is closed. Only create it if you trust the emulator and any listed core.",
+            );
             ScrollArea::vertical().max_height(205.).show(ui, |ui| {
                 ui.colored_label(MUTED, "Emulator");
-                ui.add(Label::new(plan.executable.display().to_string()).wrap().selectable(true));
+                ui.add(
+                    Label::new(plan.executable.display().to_string())
+                        .wrap()
+                        .selectable(true),
+                );
+                if let Some(core) = &plan.core {
+                    ui.colored_label(MUTED, "RetroArch core");
+                    ui.add(
+                        Label::new(core.path.display().to_string())
+                            .wrap()
+                            .selectable(true),
+                    );
+                }
                 ui.colored_label(MUTED, "Game");
-                ui.add(Label::new(plan.game.display().to_string()).wrap().selectable(true));
+                ui.add(
+                    Label::new(plan.game.display().to_string())
+                        .wrap()
+                        .selectable(true),
+                );
             });
             ui.label("The shortcut uses the save icon when available.");
             ui.horizontal(|ui| {
@@ -127,7 +146,8 @@ impl App {
                     self.shortcut = None;
                 }
                 ui.button("Create shortcut").clicked()
-            }).inner
+            })
+            .inner
         });
         if modal.inner {
             let game = game.clone();
@@ -143,6 +163,15 @@ impl App {
         }
     }
 
+    pub(super) fn trust_launch(&mut self, index: usize) {
+        let game = &self.lib.games[index];
+        let install = &self.lib.installs[game.install];
+        self.trusted.insert(install.path.clone());
+        if let Some(core) = install.core(game.core) {
+            self.trusted.insert(core.path.clone());
+        }
+    }
+
     pub(super) fn launch(&mut self, ctx: &Context, index: usize) {
         if self.starting.is_some() || self.scan.is_some() {
             return;
@@ -155,7 +184,12 @@ impl App {
             }
         };
         let game = &self.lib.games[index];
-        if self.lib.installs[game.install].automatic && !self.trusted.contains(&plan.executable) {
+        if (self.lib.installs[game.install].automatic && !self.trusted.contains(&plan.executable))
+            || plan
+                .core
+                .as_ref()
+                .is_some_and(|core| !self.trusted.contains(&core.path))
+        {
             self.trust_selected = false;
             self.confirm = Some(index);
             return;
@@ -213,7 +247,7 @@ impl App {
             ui.label(format!(
                 "{}   /   {}   /   {}",
                 catalog::system_name(plan.system),
-                plan.emulator.name,
+                self.lib.installs[game.install].label(game.core),
                 if automatic {
                     "Automatically detected"
                 } else {
@@ -227,6 +261,9 @@ impl App {
                     ui.add(Label::new(value).wrap().selectable(true));
                 };
                 field("Executable", plan.executable.display().to_string());
+                if let Some(core) = &plan.core {
+                    field("RetroArch core (-L)", core.path.display().to_string());
+                }
                 if let Some(dir) = plan.executable.parent() {
                     field("Working folder", dir.display().to_string());
                 }

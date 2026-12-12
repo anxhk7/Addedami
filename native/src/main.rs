@@ -9,6 +9,7 @@ mod identify;
 mod library;
 mod navigation;
 mod providers;
+mod retroarch;
 mod saves;
 mod shortcut;
 mod store;

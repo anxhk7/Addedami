@@ -416,6 +416,63 @@ fn search_owns_typing_and_enter_transfers_to_results_without_launching() {
 }
 
 #[test]
+fn retroarch_match_selects_a_core_and_requires_its_own_session_trust() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let mut ui = Preview::isolated(root.clone());
+    let exe = root.path().join("retroarch.exe");
+    let cores = root.path().join("cores");
+    fs::create_dir(&cores).unwrap();
+    fs::create_dir(root.path().join("roms")).unwrap();
+    let selected = cores.join("mgba_libretro.dll");
+    for path in [
+        &exe,
+        &root.path().join("retroarch.cfg"),
+        &selected,
+        &cores.join("gambatte_libretro.dll"),
+        &root.path().join("roms/Game.gb"),
+    ] {
+        fs::write(path, []).unwrap();
+    }
+    let size = vec2(800., 540.);
+    let update = ui
+        .app
+        .location
+        .run(Change::Emulator("retroarch".into(), Some(exe)), None)
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((update, None))).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame_at(size, vec![]);
+    ui.app.trust_launch(0);
+    assert!(!ui.app.trusted.contains(&selected));
+    ui.app.matching = Some(MatchDialog::Game(0));
+    ui.frame_at(size, vec![]);
+    let matches = ui.frame_at(size, vec![]);
+    let button = text_positions(&matches, "Game Boy    /    RetroArch / mgba")[0];
+    ui.click(size, button.center());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.scan.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame_at(size, vec![]);
+    }
+    assert!(ui.app.lib.games[0].manual);
+    assert_eq!(ui.app.lib.plan(0).unwrap().core.unwrap().path, selected);
+    ui.app.inspect(&ui.ctx, 0);
+    ui.frame_at(size, vec![]);
+    let details = ui.frame_at(size, vec![]);
+    assert_eq!(text_positions(&details, "RetroArch core (-L)").len(), 1);
+    ui.press(Key::Escape);
+    ui.app.launch(&ui.ctx, 0);
+    assert_eq!(ui.app.confirm, Some(0));
+    ui.frame_at(size, vec![]);
+    let trust = ui.frame_at(size, vec![]);
+    assert_eq!(text_positions(&trust, selected.to_str().unwrap()).len(), 1);
+    ui.press(Key::Escape);
+    assert!(ui.app.starting.is_none() && !ui.app.trusted.contains(&selected));
+}
+
+#[test]
 fn launch_needs_separate_trust_and_rechecks_missing_game() {
     let mut ui = Preview::new();
     ui.press(Key::Home);

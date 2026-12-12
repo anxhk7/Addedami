@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
-    config,
+    config, retroarch,
     store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
@@ -142,6 +142,26 @@ pub struct Install {
     pub emu: &'static Emulator,
     pub path: PathBuf,
     pub automatic: bool,
+    pub cores: Vec<retroarch::Core>,
+    core_formats: Vec<retroarch::CoreFormat>,
+    pub core_dir: Option<PathBuf>,
+}
+
+impl Install {
+    pub fn core(&self, index: Option<usize>) -> Option<&retroarch::Core> {
+        index.and_then(|i| self.cores.get(i))
+    }
+
+    pub fn match_id(&self, core: Option<usize>) -> &str {
+        self.core(core).map_or(self.emu.id, |c| &c.id)
+    }
+
+    pub fn label(&self, core: Option<usize>) -> String {
+        match self.core(core) {
+            Some(core) => format!("RetroArch / {}", core.name),
+            None => self.emu.name.into(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -149,6 +169,7 @@ pub struct Game {
     pub archive: Option<archive::Member>,
     pub manual: bool,
     pub install: usize,
+    pub core: Option<usize>,
     pub discs: Arc<[PathBuf]>,
     pub start_disc: Option<usize>,
     pub path: PathBuf,
@@ -171,8 +192,10 @@ impl Game {
         self.discs.first().unwrap_or(&self.path)
     }
 
-    pub fn native_playlist(&self, emulator: &Emulator) -> bool {
-        catalog::playlist(&self.path) && matches!(emulator.id, "duckstation" | "dolphin")
+    pub fn native_playlist(&self, install: &Install) -> bool {
+        catalog::playlist(&self.path)
+            && (matches!(install.emu.id, "duckstation" | "dolphin")
+                || install.core(self.core).is_some_and(|c| c.native_playlist))
     }
 
     pub fn apply(&mut self, edits: Edits) {
@@ -291,6 +314,14 @@ fn discover(lib: &mut Library, installed: Vec<PathBuf>, roots: Vec<PathBuf>) {
         if !root.is_dir() {
             continue;
         }
+        // A portable RetroArch distribution includes thousands of unrelated assets.
+        if root.file_name().is_some_and(|n| {
+            n.eq_ignore_ascii_case("RetroArch") || n.eq_ignore_ascii_case("RetroArch-Win64")
+        }) && root.join("retroarch.exe").is_file()
+        {
+            remember(root.join("retroarch.exe"));
+            continue;
+        }
         let programs = ["ProgramFiles", "ProgramFiles(x86)"]
             .iter()
             .filter_map(std::env::var_os)
@@ -315,7 +346,12 @@ fn discover(lib: &mut Library, installed: Vec<PathBuf>, roots: Vec<PathBuf>) {
         });
         let automatic = selected.is_none();
         if let Some(path) = selected.or_else(|| found.remove(emu.id)) {
+            let dirs = (emu.id == "retroarch").then(|| retroarch::Directories::read(&path));
+            let (cores, core_formats) = dirs.as_ref().map(|d| d.discover()).unwrap_or_default();
             lib.installs.push(Install {
+                cores,
+                core_formats,
+                core_dir: dirs.map(|d| d.cores),
                 emu,
                 path,
                 automatic,
@@ -388,6 +424,20 @@ pub(crate) fn collect(
         lib.sources = db.sources().map_err(&mut report).unwrap_or_default();
         cache.edits = db.edits().map_err(&mut report).unwrap_or_default();
         cache.matches = db.matches().map_err(&mut report).unwrap_or_default();
+        // Keep a missing saved core reviewable even if it was the only
+        // provider for this format. Archive members have virtual paths.
+        for (id, choice) in &cache.matches {
+            if choice.emulator.starts_with("retroarch:") {
+                cache.core_matches.insert(id.clone());
+                for parent in Path::new(id)
+                    .ancestors()
+                    .skip(1)
+                    .filter(|p| catalog::archive(p))
+                {
+                    cache.core_matches.insert(key(parent));
+                }
+            }
+        }
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()
     });
@@ -436,7 +486,7 @@ pub(crate) fn collect(
         {
             let scope = profiles.entry(index).or_insert_with(|| {
                 let mut scope = Scope::default();
-                scope.include(index, lib.installs[index].emu);
+                scope.include(index, &lib.installs[index]);
                 scope
             });
             lib.add(scope, entry.clone(), meta, &mut seen, &mut cache);
@@ -463,10 +513,10 @@ pub(crate) fn collect(
                 top: Scope::default(),
                 nested: Scope::default(),
             });
-            root.top.include(index, emu);
+            root.top.include(index, install);
             root.top.mixed |= mixed;
             if recursive {
-                root.nested.include(index, emu);
+                root.nested.include(index, install);
                 root.nested.mixed |= mixed;
             }
         }
@@ -475,7 +525,11 @@ pub(crate) fn collect(
     roots.sort_by(|a, b| b.path.cmp(&a.path));
     for root in roots {
         let mut files = vec![];
-        let depth = if root.nested.formats.is_empty() { 0 } else { 3 };
+        let depth = if root.nested.formats.is_empty() && !root.nested.retroarch {
+            0
+        } else {
+            3
+        };
         let result = walk(&root.path, depth, |file| {
             let path = file.path();
             let scope = if path.parent() == Some(&root.path) {
@@ -483,7 +537,9 @@ pub(crate) fn collect(
             } else {
                 &root.nested
             };
-            if (scope.candidates(&path).is_some() || (scope.archives && catalog::archive(&path)))
+            if (scope.candidates(&path).is_some()
+                || (scope.archives && catalog::archive(&path))
+                || scope.saved_core(&path, &cache))
                 && let Ok(meta) = file.metadata()
             {
                 files.push((path, meta, scope));
@@ -516,7 +572,7 @@ pub(crate) fn collect(
         ..Default::default()
     };
     for (index, install) in lib.installs.iter().enumerate() {
-        singles.include(index, install.emu);
+        singles.include(index, install);
     }
     for index in 0..lib.sources.files.len() {
         let target = &lib.sources.files[index];
@@ -561,6 +617,7 @@ pub(crate) fn collect(
 
 #[derive(Default)]
 struct ScanCache {
+    core_matches: HashSet<String>,
     archives: archive::Cache,
     explicit: HashSet<String>,
     matches: HashMap<String, GameMatch>,
@@ -619,7 +676,10 @@ impl Library {
             // the virtual member paths so a second scope can still add other ROMs.
             for member in members {
                 let target = member.identity();
-                if scope.mixed || scope.candidates(&target).is_some() {
+                if scope.mixed
+                    || scope.candidates(&target).is_some()
+                    || scope.saved_core(&target, cache)
+                {
                     self.add(
                         scope,
                         Entry {
@@ -657,8 +717,12 @@ impl Library {
         }
         let manual = cache.matches.contains_key(&path_key);
         let Selection {
-            install,
-            system,
+            target:
+                matching::Candidate {
+                    install,
+                    system,
+                    core,
+                },
             code: disc_code,
         } = match self.select(scope, &entry, &path_key, &meta, cache) {
             Ok(selection) => selection,
@@ -677,6 +741,7 @@ impl Library {
         let list = self.playlists.get(&path_key);
         seen.insert(path_key);
         let mut game = Game {
+            core,
             manual,
             install,
             system,
