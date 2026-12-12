@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+    tags: ['v*-beta.*', 'v*-rc.*']
 
 permissions:
   contents: read
@@ -13,21 +14,24 @@ jobs:
   native:
     name: Rust emulator preview
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: stable
     defaults:
       run:
         working-directory: native
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
+      - run: cargo +stable test --locked windows_launch_profiles -- --ignored --nocapture
       - run: cargo +stable build --locked
       - name: Build and test the per-user preview installer
         shell: pwsh
-        env:
-          RUSTUP_TOOLCHAIN: stable
         run: |
           $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NSIS\makensis.exe'
           if (-not (Test-Path -LiteralPath $compiler)) {
@@ -35,9 +39,54 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not install NSIS.' }
           }
           ./windows/Build-Installer.ps1 -MakeNsis $compiler -Test
+      - name: Verify the preview package and release notes
+        id: preview
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $installer = ./windows/Test-PreviewRelease.ps1 -Tag $env:GITHUB_REF_NAME
+          } else {
+            $installer = ./windows/Test-PreviewRelease.ps1
+          }
+          "installer=$installer" >> $env:GITHUB_OUTPUT
+      - name: Save the verified prerelease files
+        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-preview
+          if-no-files-found: error
+          path: |
+            native/target/installer/${{ steps.preview.outputs.installer }}
+            native/target/installer/${{ steps.preview.outputs.installer }}.sha256
+            native/releases/${{ github.ref_name }}.md
+
+  prerelease:
+    name: Publish the Windows prerelease
+    needs: native
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-preview
+      - name: Verify the download and publish the installer and checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd target/installer
+          installer="Addedami-Native-Preview-${GITHUB_REF_NAME#v}-x64-Setup.exe"
+          sha256sum --check "$installer.sha256"
+          gh release create "$GITHUB_REF_NAME" "$installer" "$installer.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "Addedami $GITHUB_REF_NAME" \
+            --notes-file "../../releases/$GITHUB_REF_NAME.md"
 
   validate:
     name: Windows validation
+    if: github.ref_type != 'tag'
     runs-on: windows-latest
     timeout-minutes: 20
 

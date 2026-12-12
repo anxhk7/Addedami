@@ -1,6 +1,6 @@
 # Addedami for emulators
 
-This Windows preview is the first stage of the Rust rewrite. The main screen
+The Windows x64 preview is preparing for **0.4.0-beta.1**. The main screen
 puts game covers, console filters and search together. The launcher runs as
 a single native process using Rust and egui through eframe. The 0.3.0
 installer, updater and Electron app remain separate.
@@ -9,7 +9,18 @@ installer, updater and Electron app remain separate.
 
 ### Install the Windows preview
 
-Run `Addedami-Native-Preview-<version>-x64-Setup.exe` and open **Addedami
+Find the [prerelease](https://github.com/anxhk7/Addedami/releases) for
+your version. Download the installer and its matching `.sha256` file
+into the same folder. In PowerShell, check the download from that folder.
+
+```powershell
+$setup = 'Addedami-Native-Preview-0.4.0-beta.1-x64-Setup.exe'
+$expected = (Get-Content -LiteralPath "$setup.sha256" -Raw).Trim()
+$actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+if ($expected -ne "$actual  $setup") { throw 'Checksum mismatch. Stop and download both files again.' }
+```
+
+If the check succeeds, run the installer and open **Addedami
 Native Preview** from Start. Setup installs for the current user under
 `%LOCALAPPDATA%\Programs\Addedami Native Preview`. The package includes the
 runtime and app icon. Installed copies can run without the Rust toolchain.
@@ -76,8 +87,7 @@ The script uses `makensis.exe` on PATH or in the default NSIS folder.
 For a custom location, pass `-MakeNsis 'C:\path\to\makensis.exe'`.
 It builds the locked x64 Rust release with a statically linked C runtime.
 The version comes from `native/Cargo.toml`. The installer and its SHA-256
-checksum go into `native/target/installer`. The script does not publish
-files or change the Electron release workflow.
+checksum go into `native/target/installer`. Local builds never publish files.
 
 `-Test` also builds a disposable installer with a unique name. It checks
 the installed executable, shortcut, Installed apps registration, in-use
@@ -93,6 +103,29 @@ restore, then switches back to live data and checks that the favorite
 survives. It skips system discovery and uses no personal games or profiles.
 Exit code zero indicates success. The check covers the storage operations
 behind the dialogs. Interactive review of the installed UI is separate.
+
+### Prepare a prerelease
+
+Update the package version in `native/Cargo.toml` and `native/Cargo.lock`.
+Add notes at `native/releases/v<version>.md`. After building the installer,
+verify the intended tag from the repository root.
+
+```powershell
+.\native\windows\Test-PreviewRelease.ps1 -Tag v0.4.0-beta.1
+```
+
+Pull requests and pushes to main run the Rust checks, Windows launch
+recorder, installer smoke test and package verification. The verifier
+checks the version, notes, installer metadata and checksum. It uses the
+Cargo version as the expected tag when you omit `-Tag`.
+
+After reviewing the merged commit, push its matching `vX.Y.Z-beta.N`
+or `vX.Y.Z-rc.N` tag to publish. The [Checks workflow](../.github/workflows/pr-checks.yml)
+rebuilds and tests that commit. Only the publishing job has write access.
+It rechecks the downloaded installer against its checksum and publishes
+both files as a GitHub prerelease. The stable download stays on 0.3.0.
+The [Electron workflow](../.github/workflows/release.yml) excludes these
+tags. Switching stable releases to Rust is a separate step.
 
 ## Keyboard and controller navigation
 
@@ -354,18 +387,18 @@ throughout the run. Repeat on the same machine and compare medians.
 4. **Navigation and release (in progress).** Keyboard and XInput library
    navigation, large-library profiling, a separate per-user installer and
    native backup and recovery are available. Tests cover compact layouts
-   and migration and rollback in the installed executable. Verify physical
-   controllers and the interactive migration flow before switching the
-   release workflow.
+   and migration and rollback in the installed executable. Physical
+   controller testing passed. Interactive migration and broader gameplay
+   checks remain open.
 
 ### 0.4.0 release targets
 
 These dates are provisional. Keep 0.3.0 available while testing the native
 Windows build.
 
-| Target       | Milestone      | Remaining work                                                                                        |
-| ------------ | -------------- | ----------------------------------------------------------------------------------------------------- |
-| Dec 14, 2026 | Feature freeze | Finish UI polish and check game launches, controller input and migration on installed builds.         |
-| Dec 16, 2026 | 0.4.0-beta.1   | Set the native version, prepare prerelease automation and update the download and setup instructions. |
-| Dec 21, 2026 | 0.4.0-rc.1     | Address beta findings and verify upgrades and rollback.                                               |
-| Dec 28, 2026 | 0.4.0          | Publish after the release candidate passes compatibility and migration checks.                        |
+| Target       | Milestone      | Remaining work                                                                  |
+| ------------ | -------------- | ------------------------------------------------------------------------------- |
+| Dec 14, 2026 | Feature freeze | Check interactive import, rollback and game launches in the installed preview.  |
+| Dec 16, 2026 | 0.4.0-beta.1   | Review the package, push the beta tag and check both published downloads.       |
+| Dec 21, 2026 | 0.4.0-rc.1     | Address beta findings and verify upgrades and rollback.                         |
+| Dec 28, 2026 | 0.4.0          | Switch stable publishing to Rust after compatibility and migration checks pass. |

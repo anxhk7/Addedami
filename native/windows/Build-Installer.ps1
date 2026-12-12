@@ -61,7 +61,8 @@ $name = "Addedami-Native-Preview-$version-x64-Setup.exe"
 $setup = Join-Path $dist $name
 New-PreviewInstaller $setup
 $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -LiteralPath "$setup.sha256" -Value "$hash  $name" -Encoding Ascii
+# Use LF so sha256sum on the Linux publishing runner reads the exact filename.
+[IO.File]::WriteAllText("$setup.sha256", "$hash  $name`n", [Text.Encoding]::ASCII)
 Write-Output "Installer $setup"
 Write-Output "SHA256 $hash"
 
