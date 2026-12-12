@@ -11,6 +11,7 @@ type Candidate = (usize, &'static str);
 
 #[derive(Default)]
 pub(super) struct Scope {
+    pub archives: bool,
     pub mixed: bool,
     pub formats: HashMap<&'static str, Vec<Candidate>>,
 }
@@ -18,6 +19,7 @@ pub(super) struct Scope {
 impl Scope {
     pub fn include(&mut self, index: usize, emu: &Emulator) {
         for &system in emu.systems {
+            self.archives |= catalog::cartridge(system);
             for ext in catalog::formats(system) {
                 let options = self.formats.entry(ext).or_default();
                 if !options.contains(&(index, system)) {

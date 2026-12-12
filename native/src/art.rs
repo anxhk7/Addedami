@@ -65,9 +65,64 @@ pub fn dolphin_disc(head: &[u8]) -> (Option<&'static str>, Option<String>) {
     (Some(system), code(head, 0, 6))
 }
 
+// These are the same identifiers used for loose cartridges. Never inflate
+// an entire archive member to find artwork, even with a bogus NCSD offset.
+pub fn cartridge_id(system: &str, mut input: impl Read) -> Option<String> {
+    if system == "n3ds" {
+        let mut pos = 0;
+        return crate::identify::n3ds_product(|at| {
+            let skip = at.checked_sub(pos)?;
+            if at > 1024 * 1024
+                || std::io::copy(&mut input.by_ref().take(skip), &mut std::io::sink()).ok()? != skip
+            {
+                return None;
+            }
+            let mut buf = vec![0; 0x60];
+            input.read_exact(&mut buf).ok()?;
+            pos = at + 0x60;
+            Some(buf)
+        });
+    }
+    let mut bytes = [0; 176];
+    let (len, offset) = match system {
+        "nds" => (16, 12),
+        "gba" => (176, 172),
+        "n64" => (64, 59),
+        _ => return None,
+    };
+    let head = &mut bytes[..len];
+    input.read_exact(head).ok()?;
+    if system == "n64" {
+        let group = match head[..4] {
+            [0x80, 0x37, 0x12, 0x40] => 1,
+            [0x37, 0x80, 0x40, 0x12] => 2,
+            [0x40, 0x12, 0x37, 0x80] => 4,
+            _ => return None,
+        };
+        for chunk in head.chunks_exact_mut(group) {
+            chunk.reverse();
+        }
+    }
+    code(head, offset, 4)
+}
+
 fn cache_key(game: &Game) -> Option<String> {
     let path = game.first_disc();
     let system = game.system;
+    if let Some(member) = &game.archive {
+        if matches!(system, "n3ds" | "nds" | "gba" | "n64") {
+            let prefix = match system {
+                "n3ds" => "3ds",
+                "nds" => "ds",
+                other => other,
+            };
+            return Some(format!("{prefix}-{}", member.product.as_deref()?));
+        }
+        if system == "snes" && member.size % 1024 == 512 {
+            return None;
+        }
+        return Some(format!("{system}-{:08X}", member.crc?));
+    }
     let id = match system {
         "ps1" | "psp" if path.extension()?.eq_ignore_ascii_case("pbp") => {
             crate::identify::pbp(path)?
@@ -82,21 +137,13 @@ fn cache_key(game: &Game) -> Option<String> {
         "n3ds" => return Some(format!("3ds-{}", crate::identify::n3ds(path)?)),
         "wiiu" if path.extension()?.eq_ignore_ascii_case("rpx") => crate::identify::wii_u(path)?,
         "ps3" => crate::identify::ps3(path)?,
-        "nds" => return Some(format!("ds-{}", code(&header(path, 16)?, 12, 4)?)),
-        "gba" => code(&header(path, 176)?, 172, 4)?,
-        "n64" => {
-            let mut head = header(path, 64)?;
-            let group = match head.get(..4)? {
-                [0x80, 0x37, 0x12, 0x40] => 1,
-                [0x37, 0x80, 0x40, 0x12] => 2,
-                [0x40, 0x12, 0x37, 0x80] => 4,
-                _ => return None,
-            };
-            for chunk in head.chunks_exact_mut(group) {
-                chunk.reverse();
-            }
-            code(&head, 59, 4)?
+        "nds" => {
+            return Some(format!(
+                "ds-{}",
+                cartridge_id(system, File::open(path).ok()?)?
+            ));
         }
+        "gba" | "n64" => cartridge_id(system, File::open(path).ok()?)?,
         "nes" | "snes" | "gb" | "gbc" | "genesis" | "atari2600" | "atari5200" | "atari7800"
         | "jaguar" => {
             if path.metadata().ok()?.len() > 16 * 1024 * 1024 {
@@ -189,6 +236,9 @@ pub fn local(
                 .iter()
                 .find_map(|ext| load(&path.with_extension(ext)))
         };
+        if let Some(member) = &game.archive {
+            return beside(&member.path);
+        }
         beside(&game.path).or_else(|| {
             game.discs
                 .first()
@@ -230,6 +280,9 @@ pub fn local(
 }
 
 pub fn icon(game: &Game, exe: &Path, saves: &mut crate::saves::Icons) -> Option<ColorImage> {
+    if game.archive.is_some() {
+        return None;
+    }
     if let Some(icon) =
         crate::icons::game(game.first_disc(), game.system).or_else(|| saves.get(game, exe))
     {

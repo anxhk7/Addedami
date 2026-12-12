@@ -65,6 +65,10 @@ matches** to resolve an uncertain match.
 matching disc numbers in sequence. You can also drop an existing `.m3u`
 playlist onto the library. See [disc naming and playlist examples](native/README.md#play-multi-disc-games-beta-2).
 
+**Compressed ROMs (beta 2)** appear as individual game cards when you
+drop a ZIP or 7z onto the library or scan a games folder. See
+[archive support and limits](native/README.md#play-compressed-roms-beta-2).
+
 ### Nintendo
 
 |                                                                  | Console          | Emulators                                                                                                                                                    | Game files                                         |

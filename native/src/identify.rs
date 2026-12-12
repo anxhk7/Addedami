@@ -54,16 +54,20 @@ fn valid(id: &str, n: usize) -> bool {
 
 pub fn n3ds(path: &Path) -> Option<String> {
     let file = File::open(path).ok()?;
-    let head = read(&file, 0x100, 0x60)?;
+    n3ds_product(|at| read(&file, at, 0x60))
+}
+
+pub fn n3ds_product(mut read_header: impl FnMut(u64) -> Option<Vec<u8>>) -> Option<String> {
+    let head = read_header(0x100)?;
     let partition = if head.starts_with(b"NCSD") {
-        read(&file, word(&head, 32)? as u64 * 512 + 256, 0x60)?
+        read_header(word(&head, 32)? as u64 * 512 + 256)?
     } else {
         head
     };
     if !partition.starts_with(b"NCCH") {
         return None;
     }
-    let product = std::str::from_utf8(&partition[0x50..0x5a]).ok()?;
+    let product = std::str::from_utf8(partition.get(0x50..0x5a)?).ok()?;
     let id = product.get(6..)?;
     (matches!(product.get(..4), Some("CTR-" | "KTR-"))
         && product.as_bytes()[5] == b'-'

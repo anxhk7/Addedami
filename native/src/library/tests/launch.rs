@@ -177,8 +177,70 @@ fn windows_launch_profiles() {
             format!("{}\n-batch\n--\n{}", folder.display(), expected.display())
         );
     }
+    let folder = dir.path().join("Archives");
+    file(&folder, "portable.txt", []);
+    fs::copy(&recorder, folder.join("mGBA.exe")).unwrap();
+    let direct = archives::pack(&folder, "roms/Single.zip", &[("A.gba", "direct")]);
+    archives::pack(
+        &folder,
+        "roms/Pack.7z",
+        &[("B.gba", "first"), ("Set/C & 星.gba", "selected")],
+    );
+    let mut db = Store::open(&dir.path().join("library.sqlite3")).unwrap();
+    let lib = collect(&folder, Some(&mut db), vec![], vec![folder.clone()]);
+    let received = || {
+        let log = fs::read_to_string(folder.join("received.txt")).unwrap();
+        PathBuf::from(log.lines().nth(1).unwrap())
+    };
+    lib.plan(0).unwrap().start().unwrap();
+    assert_eq!(received(), direct);
+    let plan = lib.plan(2).unwrap();
+    let fail = file(&folder, "fail", []);
+    assert!(plan.start().unwrap_err().contains("17"));
+    let staged = received();
+    assert!(staged.starts_with(dir.path().join("roms")));
+    assert_eq!(staged.file_name().unwrap(), "C & 星.gba");
+    assert!(!staged.parent().unwrap().exists());
+    fs::remove_file(fail).unwrap();
+    file(&folder, "stay-open", []);
+    plan.start().unwrap();
+    assert_eq!(received(), staged);
+    assert_eq!(fs::read(&staged).unwrap(), b"selected");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while staged.exists() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(folder.join("finished").exists());
+    // The receiver starts first but only gets the path after the sender exits.
+    use std::io::Write;
+    fs::remove_file(folder.join("stay-open")).unwrap();
+    let mut receiver = Command::new(&plan.executable)
+        .arg("--receive")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    plan.start().unwrap();
+    assert_eq!(received(), staged);
+    assert_eq!(fs::read(&staged).unwrap(), b"selected");
+    let root = dir.path().join("roms");
+    archive::cleanup(&root);
+    assert!(staged.exists());
+    let marker = staged.parent().unwrap().with_added_extension("json");
+    fs::File::options()
+        .write(true)
+        .open(marker)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    archive::cleanup(&root);
+    writeln!(receiver.stdin.take().unwrap(), "{}", received().display()).unwrap();
+    assert!(receiver.wait().unwrap().success());
+    assert_eq!(fs::read(folder.join("loaded")).unwrap(), b"selected");
+    archive::sweep(&root, || Some(HashSet::new()));
+    assert!(!staged.exists());
     println!(
-        "Checked {} Windows launch profiles, a failed startup, a playlist and a selected disc",
+        "Checked {} Windows launch profiles, a failed startup, playlists, discs, direct and extracted archives",
         CASES.len()
     );
 }

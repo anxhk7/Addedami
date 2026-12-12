@@ -1,4 +1,4 @@
-use super::{Emulator, Library, catalog, sets::Playlist, tracks};
+use super::{Emulator, Library, archive, catalog, sets::Playlist, tracks};
 use std::{
     fs, io,
     os::windows::io::AsRawHandle,
@@ -19,6 +19,8 @@ pub struct Plan {
     pub executable: PathBuf,
     pub game: PathBuf,
     pub system: &'static str,
+    archive: Option<archive::Member>,
+    staging: Option<PathBuf>,
     playlist: Option<(PathBuf, Arc<[PathBuf]>)>,
 }
 
@@ -33,7 +35,9 @@ impl Library {
             .get(game.install)
             .ok_or("Emulator is no longer available")?;
         let mut playlist = None;
-        let target = if let Some(disc) = game.start_disc {
+        let target = if let Some(member) = &game.archive {
+            &member.path
+        } else if let Some(disc) = game.start_disc {
             game.discs
                 .get(disc)
                 .ok_or("Disc is no longer available. Scan again.")?
@@ -51,6 +55,12 @@ impl Library {
             emulator: install.emu,
             executable: install.path.clone(),
             game: target.to_owned(),
+            archive: game.archive.clone(),
+            staging: self
+                .database
+                .as_deref()
+                .and_then(Path::parent)
+                .map(|p| p.join("roms")),
             playlist,
             system: game.system,
         })
@@ -68,7 +78,19 @@ fn require_file(path: &Path, label: &str, advice: &str) -> Result<(), String> {
 }
 
 impl Plan {
+    pub fn rom_folder(&self) -> Option<PathBuf> {
+        let member = self.archive.as_ref()?;
+        if member.direct(self.emulator) {
+            return None;
+        }
+        Some(member.folder(self.staging.as_deref()?))
+    }
+
     pub fn check(&self) -> Result<(), String> {
+        self.checked_reader().map(drop)
+    }
+
+    fn checked_reader(&self) -> Result<Option<archive::Reader>, String> {
         if !self.executable.is_absolute()
             || catalog::identify(&self.executable).map(|e| e.id) != Some(self.emulator.id)
         {
@@ -76,7 +98,12 @@ impl Plan {
         }
         if !self.game.is_absolute()
             || !self.emulator.systems.contains(&self.system)
-            || !catalog::accepts(self.system, &self.game)
+            || !catalog::accepts(
+                self.system,
+                self.archive
+                    .as_ref()
+                    .map_or(&self.game, |m| Path::new(&m.name)),
+            )
         {
             return Err("Check the game’s console and emulator match.".into());
         }
@@ -99,6 +126,12 @@ impl Plan {
             "Game file",
             "Reconnect its folder and scan again.",
         )?;
+        if let Some(member) = &self.archive {
+            if self.game != member.path {
+                return Err("Check the archive path and scan again.".into());
+            }
+            return member.open().map(Some);
+        }
         if let Some(files) = tracks(&self.game) {
             if files.is_empty() {
                 return Err(
@@ -114,16 +147,29 @@ impl Plan {
                 )?;
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn command(&self) -> Result<Command, String> {
+        if self
+            .archive
+            .as_ref()
+            .is_some_and(|m| !m.direct(self.emulator))
+        {
+            return Err(
+                "A desktop shortcut cannot extract this ROM. Play it from Addedami.".into(),
+            );
+        }
         self.check()?;
+        self.command_for(&self.game)
+    }
+
+    fn command_for(&self, target: &Path) -> Result<Command, String> {
         let mut command = Command::new(&self.executable);
         command
             .current_dir(self.executable.parent().ok_or("Missing emulator folder")?)
             .args(self.emulator.args)
-            .arg(&self.game)
+            .arg(target)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -131,18 +177,44 @@ impl Plan {
     }
 
     pub fn start(&self) -> Result<(), String> {
+        let reader = self.checked_reader()?;
+        let staged = match (&self.archive, reader) {
+            (Some(member), Some(reader)) if !member.direct(self.emulator) => {
+                let root = self
+                    .staging
+                    .as_deref()
+                    .ok_or("Local ROM storage unavailable.")?;
+                Some(reader.stage(member, root, self.emulator.id)?)
+            }
+            _ => None,
+        };
+        let target = staged.as_ref().map_or(&self.game, |s| &s.path);
         let mut child = self
-            .command()?
+            .command_for(target)?
             .spawn()
             .map_err(|e| format!("Windows could not start {}. {e}", self.emulator.name))?;
         // Match the 0.3.0 startup window. A successful early exit can mean
         // another instance accepted the game. Leave running emulators alone.
         // SAFETY: child owns the process handle for the entire bounded wait.
         match unsafe { WaitForSingleObject(child.as_raw_handle(), 1000) } {
-            WAIT_TIMEOUT => Ok(()),
+            WAIT_TIMEOUT => {
+                if let Some(rom) = staged {
+                    std::thread::spawn(move || {
+                        if child.wait().is_err() {
+                            rom.defer_cleanup();
+                        }
+                    });
+                }
+                Ok(())
+            }
             WAIT_OBJECT_0 => {
                 let status = child.wait().map_err(|e| e.to_string())?;
                 if status.success() {
+                    // The recipient can open the ROM after the sender exits.
+                    // Leave its lifetime to the same cleanup as an interrupted session.
+                    if let Some(rom) = staged {
+                        rom.defer_cleanup();
+                    }
                     Ok(())
                 } else {
                     Err(format!(
@@ -151,10 +223,13 @@ impl Plan {
                     ))
                 }
             }
-            _ => Err(format!(
-                "Could not check emulator startup. {}",
-                io::Error::last_os_error()
-            )),
+            _ => {
+                let error = io::Error::last_os_error();
+                if let Some(rom) = staged {
+                    rom.defer_cleanup();
+                }
+                Err(format!("Could not check emulator startup. {error}"))
+            }
         }
     }
 }

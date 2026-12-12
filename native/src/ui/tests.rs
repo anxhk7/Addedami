@@ -111,6 +111,46 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
 }
 
 #[test]
+fn compact_archive_cards_show_the_rom_and_extraction_plan_without_launching() {
+    use std::io::Write;
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let path = root.path();
+    fs::create_dir(path.join("roms")).unwrap();
+    fs::write(path.join("mGBA.exe"), []).unwrap();
+    let pack = path.join("roms/Collection.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&pack).unwrap());
+    for name in ["First.gba", "Second.gbc"] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"rom").unwrap();
+    }
+    zip.finish().unwrap();
+    let mut db = store::Store::open(&path.join("library.sqlite3")).unwrap();
+    let lib = library::collect(path, Some(&mut db), vec![], vec![path.into()]);
+    drop(db);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    let size = vec2(800., 540.);
+    let frame = ui.frame_at(size, vec![]);
+    assert_eq!(text_positions(&frame, "ZIP").len(), 2);
+    ui.app.inspect(&ui.ctx, 1);
+    ui.frame_at(size, vec![]);
+    let details = ui.frame_at(size, vec![]);
+    for label in [
+        "Archive",
+        "ROM (temporary copy for play)",
+        "Second.gbc",
+        "Temporary ROM and adjacent saves",
+    ] {
+        let rect = text_positions(&details, label)[0];
+        assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(rect));
+    }
+    assert!(ui.app.trusted.is_empty() && ui.app.starting.is_none());
+}
+
+#[test]
 fn compact_card_can_select_the_second_disc_without_granting_trust() {
     let root = Arc::new(tempfile::tempdir().unwrap());
     let path = root.path();

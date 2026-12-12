@@ -129,6 +129,49 @@ details** shows the launch target and disc order. Desktop shortcuts use
 the current target. To change discs during play, use the emulator's own
 disc controls.
 
+### Play compressed ROMs (beta 2)
+
+Drop a `.zip` or `.7z` on the library, use **Add game files…** or put it
+in a scanned games folder. Each supported cartridge ROM gets a card with
+a ZIP or 7Z badge. Names, console matches, favorites and cover choices
+belong to each ROM. Removing an individual archive path removes that source
+for all its games. Scans read archive listings and small portions of ZIP
+entries for GBA, DS, Nintendo 64 and 3DS cover matching. No games are
+written to disk during discovery.
+
+Addedami caches listings and cover IDs in `library.archives.sqlite3` next
+to the library. It reuses them when the archive path, size, creation time
+and last write time match. **Scan notes** shows the reuse count. Play
+rechecks the selected entry directly in the archive.
+
+**Launch details** shows the archive, the ROM inside and how it will open.
+For one ROM at the top level with no other entries, [mGBA](https://github.com/mgba-emu/mgba#features)
+opens ZIP and 7z directly, and [Snes9x for Windows](https://github.com/snes9xgit/snes9x/blob/master/win32/docs/readme-windows.txt)
+opens ZIP directly. These games also support desktop shortcuts.
+
+For other emulators, nested folders or multiple entries, play from Addedami.
+It extracts the selected ROM under `%LOCALAPPDATA%\Addedami Native\roms`.
+**Launch details** shows the exact folder. Emulators that save beside the
+ROM can find those saves after you rename or move the archive. The folder
+depends on the ROM's name and path inside the archive, size and checksum
+when available. Changing the internal path or ROM can change the folder.
+
+Normally Addedami removes the temporary ROM when the emulator exits.
+If the emulator immediately hands the game to an existing instance, or
+you close Addedami first, a later startup or scan checks for leftover
+copies. Cleanup waits at least one minute and skips active emulator
+sessions, changed files and saves. A running instance of the same
+emulator can delay cleanup until you close it and scan again.
+
+Use unencrypted ZIPs (stored or Deflate) or 7z archives such as LZMA
+and LZMA2. Limits are 4,096 entries, 512 MiB on disk and 512 MiB unpacked
+in total. A 128 MiB limit applies to 7z header parsing and decoder
+dictionary memory. Extract disc images,
+playlists, nested archives or larger games yourself before adding them.
+Folder scans quietly skip unreadable or unsupported archives. Add a file
+explicitly to see the reason in **Scan notes**. Open **Review matches**
+for ROMs without a compatible emulator.
+
 ### Create a desktop shortcut (beta 2)
 
 Right-click a game and choose **Create desktop shortcut…**. Verify both
@@ -496,7 +539,7 @@ Release when the build is ready. Keep 0.3.0 available while the native
 preview is in testing. The first beta shipped on December 11, 2026.
 
 - **Next beta** — Desktop shortcuts with miniature save icons, expanded
-  discovery, file and folder imports, multi-disc games, M3U playlists,
+  discovery, file and folder imports, multi-disc games, M3U playlists, compressed ROMs,
   fixes from beta feedback and more checks with real emulators.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
@@ -511,10 +554,9 @@ These priorities guide development independently of release dates.
 1. **Discovery and importing (beta 2).** Individual game files, drag and
    drop, additional portable locations, Snes9x ROM folders and PPSSPP
    pinned folders are available.
-2. **Game formats and launch options (in progress).** Multi-disc grouping
-   and M3U playlists are available in beta 2. Remaining work includes ZIP
-   and 7z archives, RetroArch core discovery and selection, and per-game
-   launch settings.
+2. **Game formats and launch options (in progress).** Multi-disc grouping,
+   M3U playlists and ZIP and 7z ROMs are available in beta 2. RetroArch
+   core discovery and selection and per-game launch settings remain.
 3. **Library maintenance.** Detect duplicates across folders, reduce
    repeated scanning and provide automatic updates for the native app.
 4. **Browsing and personalization.** Add recently played games and playtime,

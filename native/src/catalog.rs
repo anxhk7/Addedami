@@ -139,6 +139,33 @@ pub const DISC_SYSTEMS: &[&str] = &[
     "xbox360",
 ];
 
+pub const ARCHIVES: [&str; 2] = ["zip", "7z"];
+
+pub fn windows_device(name: &str) -> bool {
+    let device = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        device.as_str(),
+        "AUX" | "CON" | "NUL" | "PRN" | "CONIN$" | "CONOUT$"
+    ) || ["LPT", "COM"].iter().any(|prefix| {
+        device
+            .strip_prefix(prefix)
+            .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
+    })
+}
+
+pub fn archive(path: &Path) -> bool {
+    format(path).is_some_and(|ext| ARCHIVES.iter().any(|x| ext.eq_ignore_ascii_case(x)))
+}
+
+pub fn cartridge(system: &str) -> bool {
+    system != "ps3" && !DISC_SYSTEMS.contains(&system)
+}
+
 pub fn playlist(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("m3u"))

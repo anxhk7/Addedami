@@ -95,20 +95,7 @@ fn filename(title: &str) -> String {
     if stem.is_empty() {
         return "Addedami game".into();
     }
-    let device = stem
-        .split('.')
-        .next()
-        .unwrap()
-        .trim_end()
-        .to_ascii_uppercase();
-    if matches!(
-        device.as_str(),
-        "AUX" | "CON" | "NUL" | "PRN" | "CONIN$" | "CONOUT$"
-    ) || ["LPT", "COM"].iter().any(|prefix| {
-        device
-            .strip_prefix(prefix)
-            .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
-    }) {
+    if crate::catalog::windows_device(stem) {
         return format!("_{stem}");
     }
     stem.to_owned()
