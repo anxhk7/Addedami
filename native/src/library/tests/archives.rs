@@ -89,6 +89,20 @@ fn drops_keep_one_source_and_independent_games_matches_and_edits() {
     let id = lib.games[0].path.clone();
     location
         .run(
+            Change::Launch(
+                0,
+                id.clone(),
+                "mgba".into(),
+                options::LaunchSettings {
+                    fullscreen: Some(true),
+                    ..Default::default()
+                },
+            ),
+            None,
+        )
+        .unwrap();
+    location
+        .run(
             Change::Edit(
                 0,
                 id.clone(),
@@ -111,6 +125,8 @@ fn drops_keep_one_source_and_independent_games_matches_and_edits() {
     let lib = scan(Change::Refresh);
     assert_eq!(lib.games.len(), 2);
     assert_eq!(lib.games[0].path, id);
+    assert_eq!(lib.plan(0).unwrap().flags, ["-f"]);
+    assert!(lib.plan(1).unwrap().flags.is_empty());
     assert!(lib.games[0].manual && lib.games[0].favorite);
     assert!(!lib.games[1].manual && !lib.games[1].favorite);
     assert!(!location.root().unwrap().join("roms").exists());

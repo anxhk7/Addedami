@@ -131,7 +131,9 @@ fn windows_names_stay_in_the_desktop_folder() {
 #[test]
 #[ignore = "opens a temporary .lnk with the Windows shell and a test recorder"]
 fn windows_launch_profiles_desktop_shortcut() -> Result<()> {
-    let (location, lib, desktop) = fixture();
+    let (location, mut lib, desktop) = fixture();
+    lib.games[0].launch.fullscreen = Some(false);
+    lib.games[0].launch.arguments = "--user\n%APPDATA%\\Test & 星\\".into();
     let plan = lib.plan(0)?;
     let folder = plan.executable.parent().unwrap();
     assert!(
@@ -142,7 +144,19 @@ fn windows_launch_profiles_desktop_shortcut() -> Result<()> {
             .success()
     );
     let link = desktop.join(create(&plan, &lib.games[0], &lib.covers, &location)?);
-    check_link(&link, folder, ["-b", "-e", plan.game.to_str().unwrap()])?;
+    check_link(
+        &link,
+        folder,
+        [
+            "-C",
+            "Dolphin.Display.Fullscreen=False",
+            "--user",
+            r"%APPDATA%\Test & 星\",
+            "-b",
+            "-e",
+            plan.game.to_str().unwrap(),
+        ],
+    )?;
 
     let ra = folder.join("RetroArch & cores");
     fs::create_dir_all(ra.join("cores"))?;
@@ -151,7 +165,7 @@ fn windows_launch_profiles_desktop_shortcut() -> Result<()> {
     fs::write(ra.join("retroarch.cfg"), [])?;
     fs::copy(&plan.executable, &exe)?;
     let core = ra.join("cores").join("mgba_libretro.dll");
-    let game = ra.join("roms").join("Second & 星.gba");
+    let game = ra.join("roms").join("%APPDATA% & 星 %TEMP%.gba");
     fs::write(&core, [])?;
     fs::write(&game, [])?;
     let lib = library::collect(&ra, None, vec![exe], vec![]);
@@ -168,7 +182,7 @@ fn windows_launch_profiles_desktop_shortcut() -> Result<()> {
     )
 }
 
-fn check_link(link: &Path, folder: &Path, expected: [&str; 3]) -> Result<()> {
+fn check_link<const N: usize>(link: &Path, folder: &Path, expected: [&str; N]) -> Result<()> {
     let log = folder.join("received.txt");
     assert!(!log.exists());
     let _apartment = Apartment::open()?;
@@ -178,7 +192,7 @@ fn check_link(link: &Path, folder: &Path, expected: [&str; 3]) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     let record = loop {
         if let Ok(text) = fs::read_to_string(&log)
-            && text.lines().count() >= 4
+            && text.lines().count() > N
         {
             break text;
         }

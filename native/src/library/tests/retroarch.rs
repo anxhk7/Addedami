@@ -60,13 +60,24 @@ fn playlist_default_applies_to_one_console_and_saved_game_still_wins() {
         .to_string(),
     );
     let mut db = Store::open(&root.join("library.sqlite3")).unwrap();
+    db.save_launch(
+        &game,
+        "retroarch:gpsp",
+        &options::LaunchSettings {
+            arguments: "--verbose".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let scan = |db: &mut Store| collect(root, Some(db), vec![exe.clone()], vec![]);
     let lib = scan(&mut db);
     assert_eq!(lib.plan(0).unwrap().core.unwrap().path, gpsp);
+    assert_eq!(lib.plan(0).unwrap().flags, ["--verbose"]);
+    assert!(lib.plan(1).unwrap().flags.is_empty());
     assert_eq!(lib.plan(1).unwrap().core.unwrap().path, gpsp);
     assert_eq!(lib.plan(2).unwrap().core.unwrap().name, "gambatte");
     db.change(Change::Match(
-        game,
+        game.clone(),
         Some(GameMatch {
             emulator: "retroarch:mgba".into(),
             system: "gba".into(),
@@ -75,7 +86,21 @@ fn playlist_default_applies_to_one_console_and_saved_game_still_wins() {
     .unwrap();
     let lib = scan(&mut db);
     assert_eq!(lib.plan(0).unwrap().core.unwrap().path, mgba);
+    assert!(lib.plan(0).unwrap().flags.is_empty());
     assert_eq!(lib.plan(1).unwrap().core.unwrap().path, gpsp);
+    db.save_launch(
+        &game,
+        "retroarch:mgba",
+        &options::LaunchSettings {
+            fullscreen: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    db.change(Change::Match(game, None)).unwrap();
+    let lib = scan(&mut db);
+    assert_eq!(lib.plan(0).unwrap().core.unwrap().path, gpsp);
+    assert_eq!(lib.plan(0).unwrap().flags, ["--verbose"]);
     for invalid in [
         r#"{"default_core_path":"unknown_libretro.dll"}"#,
         r#"{"default_core_path":"gambatte_libretro.dll"}"#,
@@ -84,6 +109,7 @@ fn playlist_default_applies_to_one_console_and_saved_game_still_wins() {
     ] {
         fs::write(&list, invalid).unwrap();
         let lib = scan(&mut db);
+        assert_eq!(lib.plan(0).unwrap().flags, ["-f"]);
         assert_eq!(lib.plan(1).unwrap().core.unwrap().path, mgba);
         assert!(lib.issues.is_empty());
     }

@@ -65,6 +65,12 @@ fn missing_folder_retains_edits_and_reconnects_by_relative_path() {
         .unwrap();
     db.change(Change::AddFolder("mgba".into(), old.clone()))
         .unwrap();
+    let settings = options::LaunchSettings {
+        fullscreen: Some(true),
+        arguments: "--scale\n2".into(),
+        ..Default::default()
+    };
+    db.save_launch(&game, "mgba", &settings).unwrap();
     db.save_edit(
         &game,
         &Edits {
@@ -79,7 +85,10 @@ fn missing_folder_retains_edits_and_reconnects_by_relative_path() {
     assert!(missing.issues.iter().any(|s| s.contains("old")));
     db.change(Change::Locate(missing.sources.folders[0].clone(), new))
         .unwrap();
-    assert!(restart(&dir).games[0].favorite);
+    let lib = restart(&dir);
+    assert!(lib.games[0].favorite);
+    assert_eq!(lib.games[0].launch, settings);
+    assert_eq!(lib.plan(0).unwrap().flags, ["-f", "--scale", "2"]);
 }
 
 #[test]

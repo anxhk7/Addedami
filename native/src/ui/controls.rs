@@ -8,6 +8,7 @@ impl App {
     pub(super) fn dialog_open(&self, ctx: &Context) -> bool {
         matches!(self.shortcut, Some(launch::Shortcut::Confirm(_)))
             || self.details.is_some()
+            || self.launch_editor.is_some()
             || self.backups.is_some()
             || self.review
             || self.rename.is_some()
@@ -49,6 +50,8 @@ impl App {
                     self.shortcut = None;
                 } else if self.details.is_some() {
                     self.details = None;
+                } else if self.launch_editor.is_some() {
+                    self.launch_editor = None;
                 } else if self.backups.is_some() {
                     if self.scan.is_none() && self.restore.take().is_none() {
                         self.backups = None;

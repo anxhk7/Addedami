@@ -90,6 +90,43 @@ The Rust app saves its own changes in
 - Right-click a game and choose **Choose cover** to save a local PNG or
   JPEG. **Reset cover** removes that choice and restores automatic selection.
 
+### Set launch options for a game (beta 2)
+
+Right-click a game and choose **Launch settings**. The settings apply to
+this game with its current emulator or RetroArch core. Switching back to a
+previous match brings back its settings. Each ROM in an archive has its
+own settings. A multi-disc card shares one set for all its starting discs.
+
+| Emulator            | Display                | Boot             |
+| ------------------- | ---------------------- | ---------------- |
+| DuckStation, PCSX2  | Fullscreen or windowed | Fast or full     |
+| Dolphin, Cemu, mGBA | Fullscreen or windowed | Emulator default |
+| RetroArch, Snes9x   | Fullscreen             | Emulator default |
+
+**Default** leaves the choice to the emulator. Some emulators remember
+their last display mode. Select **Reset to defaults** and **Save settings**
+to clear all overrides for the current game and emulator or core.
+
+All profiles accept custom arguments. Enter one argument per line without
+quotes. **Put each switch’s value on the next line.** A missing value can
+make the emulator treat the game path as the value. Addedami catches
+common incomplete switches, but each emulator has its own options.
+For example, to request 2× scaling in mGBA, enter
+
+```text
+--scale
+2
+```
+
+Spaces within a line stay together. Use full paths because environment
+variables such as `%APPDATA%` are passed literally. Addedami supplies the
+game path, required launch switches and RetroArch core. Use **Choose console &
+emulator** to change cores. Avoid repeating switches set by the controls.
+Only use arguments you trust. They can change emulator settings or load
+other files. Addedami asks you to review custom arguments the first time
+you play with them each session. **Launch details** shows the resulting
+options. Recreate existing desktop shortcuts to pick up changes.
+
 ### Use RetroArch cores (beta 2)
 
 1. Open **Emulators & folders** and look for RetroArch. If needed, use
@@ -426,8 +463,9 @@ Addedami keeps backups in `%LOCALAPPDATA%\Addedami Native\backups` until
 you remove them. To keep an off-device copy, copy a completed `.sqlite3`
 backup to another drive. Put it back in this folder to restore it.
 
-Beta 2 uses SQLite schema version 4 for individual game paths. A backup
-is saved before upgrading an existing library. Beta 1 cannot open version 4.
+Beta 2 uses SQLite schema version 5 for individual game paths and launch
+settings. Addedami saves a backup before upgrading an existing library.
+Older builds that support only versions 1 through 4 cannot open version 5.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 
@@ -535,6 +573,17 @@ argument in the emulator directory. The third asks the Windows shell to
 open a temporary desktop shortcut and checks the arguments and working
 directory received by the recorder. All three use disposable files.
 
+To check display overrides with Dolphin Qt, point this optional test at
+a trusted Windows executable. It runs a generated GameCube program twice
+with isolated user folders, each set to the opposite display preference.
+The test compares the render window sizes after startup. It needs a
+desktop larger than the 640 × 480 window and a working graphics backend.
+
+```powershell
+$env:ADDEDAMI_TEST_DOLPHIN = 'C:\path\to\Dolphin.exe'
+cargo test --locked dolphin_display_smoke -- --ignored --nocapture
+```
+
 To check real RetroArch launches, prepare a disposable portable Windows
 build with trusted Gambatte and mGBA cores. This optional test runs a
 generated cartridge for 30 frames per core with video and audio disabled.
@@ -598,8 +647,8 @@ preview is in testing. The first beta shipped on December 11, 2026.
 
 - **Next beta** — Desktop shortcuts with miniature save icons, expanded
   discovery, file and folder imports, multi-disc games, M3U playlists,
-  compressed ROMs, RetroArch cores, fixes from beta feedback and more
-  checks with real emulators.
+  compressed ROMs, RetroArch cores, per-game launch settings, fixes from
+  beta feedback and more checks with real emulators.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
   outstanding release blockers.
@@ -613,9 +662,10 @@ These priorities guide development independently of release dates.
 1. **Discovery and importing (beta 2).** Individual game files, drag and
    drop, additional portable locations, Snes9x ROM folders and PPSSPP
    pinned folders are available.
-2. **Game formats and launch options (in progress).** Beta 2 includes
+2. **Game formats and launch options (beta 2).** Beta 2 includes
    multi-disc grouping, M3U playlists, ZIP and 7z ROMs, and RetroArch
-   core discovery and selection. Per-game launch settings remain.
+   core discovery and selection. Per-game launch settings include display
+   and boot controls for supported emulators and custom arguments.
 3. **Library maintenance.** Detect duplicates across folders, reduce
    repeated scanning and provide automatic updates for the native app.
 4. **Browsing and personalization.** Add recently played games and playtime,

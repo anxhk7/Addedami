@@ -3,6 +3,7 @@ use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
 mod archives;
+mod dolphin;
 mod imports;
 mod launch;
 mod mixed;

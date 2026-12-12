@@ -21,6 +21,11 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
     db.0.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
         .unwrap();
     db.change(Change::Downloads(false)).unwrap();
+    let options = crate::library::options::LaunchSettings {
+        fullscreen: Some(true),
+        ..Default::default()
+    };
+    db.save_launch(&game, "mgba", &options).unwrap();
     db.change(Change::Match(
         game.clone(),
         Some(GameMatch {
@@ -54,6 +59,7 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
     let bytes = fs::read(root.join("backups").join(original)).unwrap();
     db.change(Change::Downloads(true)).unwrap();
     db.change(Change::RemoveFile(game.clone())).unwrap();
+    db.save_launch(&game, "mgba", &Default::default()).unwrap();
     db.change(Change::Match(game.clone(), None)).unwrap();
     db.save_edit(&game, &Edits::default()).unwrap();
     db.set_cover(&game, None).unwrap();
@@ -66,6 +72,10 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
         Some("First")
     );
     assert_eq!(db.matches().unwrap()[&key(&game)].emulator, "mgba");
+    assert_eq!(
+        db.launch_settings(&mut vec![]).unwrap()[&key(&game)]["mgba"],
+        options
+    );
     assert_eq!(reader.cover(&game).as_ref(), Some(&cover));
     assert_eq!(
         fs::read(root.join("backups").join(original)).unwrap(),
@@ -79,8 +89,52 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
     restore(&file, &undo.name).unwrap();
     assert!(db.artwork().unwrap().1);
     assert!(db.edits().unwrap().is_empty());
+    assert!(db.launch_settings(&mut vec![]).unwrap().is_empty());
     assert!(db.sources().unwrap().files.is_empty());
     assert!(reader.cover(&game).is_none());
+}
+
+#[test]
+fn v4_upgrade_preserves_files_and_skips_bad_launch_settings_individually() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let file = root.join("library.sqlite3");
+    let game = root.join("Puzzle.gba");
+    fs::write(root.join("mGBA.exe"), []).unwrap();
+    fs::write(&game, []).unwrap();
+    let mut db = Store::open(&file).unwrap();
+    db.add_paths(
+        crate::store::checked_paths(std::slice::from_ref(&game), None, Path::metadata).unwrap(),
+    )
+    .unwrap();
+    db.0.execute_batch("DROP TABLE launch_settings; PRAGMA user_version=4;")
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(&file).unwrap();
+    let before = list(root).unwrap();
+    assert_eq!(before.len(), 1);
+    let old = Store::reader(&root.join("backups").join(&before[0].name)).unwrap();
+    assert_eq!(old.sources().unwrap().files, std::slice::from_ref(&game));
+    assert_eq!(
+        old.0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        4
+    );
+    let settings = crate::library::options::LaunchSettings {
+        fullscreen: Some(true),
+        ..Default::default()
+    };
+    db.save_launch(&game, "mgba", &settings).unwrap();
+    db.0.execute_batch(
+        "INSERT INTO launch_settings VALUES ('other','mgba','broken'),
+         ('another','mgba','{\"fast_boot\":true}');",
+    )
+    .unwrap();
+    let lib = crate::library::collect(root, Some(&mut db), vec![root.join("mGBA.exe")], vec![]);
+    assert_eq!(lib.games[0].launch, settings);
+    assert!(!lib.recovery_needed);
+    assert_eq!(lib.issues.len(), 2);
 }
 
 #[test]
@@ -98,7 +152,7 @@ fn upgrade_from_beta_one_keeps_manual_matches_and_backs_up_v3() {
         }),
     ))
     .unwrap();
-    db.0.execute_batch("DROP TABLE game_files; PRAGMA user_version=3;")
+    db.0.execute_batch("DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
         .unwrap();
     drop(db);
     let db = Store::open(&path).unwrap();
@@ -123,7 +177,8 @@ fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "DROP TABLE game_files; DROP TABLE game_matches; UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
+        "DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
+         UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
     )
     .unwrap();
     drop(db);
@@ -230,8 +285,11 @@ fn backup_failure_prevents_import_and_schema_changes() {
             .is_err()
     );
     assert!(db.snapshot().unwrap().is_none());
-    db.0.execute_batch("DROP TABLE game_files; DROP TABLE game_matches; PRAGMA user_version=2;")
-        .unwrap();
+    db.0.execute_batch(
+        "DROP TABLE launch_settings; DROP TABLE game_files;
+         DROP TABLE game_matches; PRAGMA user_version=2;",
+    )
+    .unwrap();
     drop(db);
     assert!(Store::open(&path).is_err());
     assert_eq!(
