@@ -44,7 +44,7 @@ pub fn create(
     let root = location.root().ok_or("Local AppData is unavailable.")?;
     let icon = saves::Icons::default()
         .get(game, &plan.executable)
-        .or_else(|| icons::game(&game.path, game.system))
+        .or_else(|| icons::game(game.first_disc(), game.system))
         .or_else(|| art::imported_icon(game))
         .or_else(|| {
             let db = store::Store::reader(&root.join("library.sqlite3")).ok()?;

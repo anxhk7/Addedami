@@ -145,6 +145,8 @@ pub struct Install {
 pub struct Game {
     pub manual: bool,
     pub install: usize,
+    pub discs: Arc<[PathBuf]>,
+    pub start_disc: Option<usize>,
     pub path: PathBuf,
     pub name: String,
     pub search: String,
@@ -161,6 +163,14 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn first_disc(&self) -> &Path {
+        self.discs.first().unwrap_or(&self.path)
+    }
+
+    pub fn native_playlist(&self, emulator: &Emulator) -> bool {
+        catalog::playlist(&self.path) && matches!(emulator.id, "duckstation" | "dolphin")
+    }
+
     pub fn apply(&mut self, edits: Edits) {
         self.favorite = edits.favorite.unwrap_or(self.default_favorite);
         self.hidden = edits.hidden.unwrap_or(self.default_hidden);
@@ -193,6 +203,7 @@ pub struct Library {
     pub reused_headers: usize,
     pub installs: Vec<Install>,
     pub games: Vec<Game>,
+    pub(crate) playlists: HashMap<String, sets::Playlist>,
     pub pending: Vec<Pending>,
     pub issues: Vec<String>,
     pub elapsed: Duration,
@@ -516,6 +527,7 @@ pub(crate) fn collect(
                 .push(format!("Game file unavailable. {}", target.display())),
         }
     }
+    lib.group_discs();
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -543,6 +555,7 @@ struct ScanCache {
 
 pub mod launch;
 mod matching;
+mod sets;
 use matching::{Root, Scope, Selection};
 
 impl Library {
@@ -561,6 +574,23 @@ impl Library {
         }
         if is_bios(path, meta.len()) {
             return;
+        }
+        if catalog::playlist(path) {
+            match sets::Playlist::read(path) {
+                Ok(Some(list)) => {
+                    self.playlists.insert(path_key.clone(), list);
+                }
+                Ok(None) => {
+                    seen.insert(path_key);
+                    return;
+                }
+                Err(reason) => {
+                    seen.insert(path_key);
+                    self.issues
+                        .push(format!("Skipped playlist {}. {reason}", path.display()));
+                    return;
+                }
+            }
         }
         let manual = cache.matches.contains_key(&path_key);
         let Selection {
@@ -581,6 +611,7 @@ impl Library {
         };
         let name = catalog::title(path, entry.name.trim());
         let edits = cache.edits.remove(&path_key);
+        let list = self.playlists.get(&path_key);
         seen.insert(path_key);
         let mut game = Game {
             manual,
@@ -591,7 +622,9 @@ impl Library {
             default_hidden: entry.hidden,
             hidden: entry.hidden,
             edits: Edits::default(),
-            disc_code,
+            discs: list.map(|list| list.discs.clone()).unwrap_or_default(),
+            start_disc: None,
+            disc_code: disc_code.or_else(|| list.and_then(|list| list.code.clone())),
             search: name.to_lowercase(),
             name,
             favorite: entry.favorite,

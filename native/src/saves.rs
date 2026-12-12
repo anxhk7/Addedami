@@ -36,11 +36,11 @@ impl Icons {
             "gamecube" | "wii" => game
                 .disc_code
                 .clone()
-                .or_else(|| art::dolphin_header(&game.path).1)?,
+                .or_else(|| art::dolphin_header(game.first_disc()).1)?,
             "ps1" => game
                 .disc_code
                 .clone()
-                .or_else(|| disc::serial(&game.path, system))?
+                .or_else(|| disc::serial(game.first_disc(), system))?
                 .replace('-', ""),
             _ => return None,
         };

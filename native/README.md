@@ -90,6 +90,45 @@ The Rust app saves its own changes in
 - Right-click a game and choose **Choose cover** to save a local PNG or
   JPEG. **Reset cover** removes that choice and restores automatic selection.
 
+### Play multi-disc games (beta 2)
+
+Put numbered discs together in one folder. For example, `Voyage (Disc 1).chd`
+and `Voyage (Disc 2).chd` share a card with a **2 discs** badge. Numbers
+must start at 1 and be consecutive. Labels such as `[Disk 2 of 3]` and
+`Voyage - Disc 02 (USA).chd` also work. Region and revision tags can
+follow the disc number. The other tags, extension, console and emulator
+must match. In a mixed folder, resolve uncertain matches first.
+
+To set an explicit order, drop an existing UTF-8 `.m3u` file onto the
+library or place it in a scanned games folder. Each line names a disc
+relative to the playlist folder. For example, `Voyage.m3u` could contain
+
+```text
+# Play the main story before the bonus disc
+Main/Story.cue
+Bonus/Extras.cue
+```
+
+Use one unquoted filename per line. Blank lines and comments starting
+with `#` are fine. The scanner ignores playlists without disc entries,
+including soundtrack lists. List CUE or GDI sheets and keep their tracks
+beside them. The scanner accepts up to 32 discs and 64 KiB per playlist. It
+skips broken playlists, nested playlists, absolute paths, links and
+references outside the playlist folder. Check **Scan notes** for details.
+
+A matched playlist takes priority over numbered filenames. **Review
+matches** lets you choose one console and emulator for the playlist.
+The playlist path identifies the card for edits and custom covers.
+Without a playlist, the first disc identifies the card. Grouping leaves
+the files and any edits for other discs intact.
+
+DuckStation and Dolphin open the M3U directly. Other emulators and
+numbered sets start with the first disc. Right-click the card and choose
+**Start with** to select a specific disc until the next scan. **Launch
+details** shows the launch target and disc order. Desktop shortcuts use
+the current target. To change discs during play, use the emulator's own
+disc controls.
+
 ### Create a desktop shortcut (beta 2)
 
 Right-click a game and choose **Create desktop shortcut…**. Verify both
@@ -457,8 +496,8 @@ Release when the build is ready. Keep 0.3.0 available while the native
 preview is in testing. The first beta shipped on December 11, 2026.
 
 - **Next beta** — Desktop shortcuts with miniature save icons, expanded
-  discovery, file and folder imports, fixes from beta feedback and more
-  checks with real emulators.
+  discovery, file and folder imports, multi-disc games, M3U playlists,
+  fixes from beta feedback and more checks with real emulators.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
   outstanding release blockers.
@@ -472,9 +511,10 @@ These priorities guide development independently of release dates.
 1. **Discovery and importing (beta 2).** Individual game files, drag and
    drop, additional portable locations, Snes9x ROM folders and PPSSPP
    pinned folders are available.
-2. **Game formats and launch options.** Group multi-disc games and support
-   M3U playlists, compressed ROMs in ZIP and 7z archives, RetroArch core
-   discovery and selection, and per-game launch settings.
+2. **Game formats and launch options (in progress).** Multi-disc grouping
+   and M3U playlists are available in beta 2. Remaining work includes ZIP
+   and 7z archives, RetroArch core discovery and selection, and per-game
+   launch settings.
 3. **Library maintenance.** Detect duplicates across folders, reduce
    repeated scanning and provide automatic updates for the native app.
 4. **Browsing and personalization.** Add recently played games and playtime,

@@ -61,6 +61,10 @@ These are recognized file types. Gameplay compatibility depends on
 the game and emulator. For shared formats such as `.iso`, use **Review
 matches** to resolve an uncertain match.
 
+**Multi-disc games (beta 2)** share one card when their filenames have
+matching disc numbers in sequence. You can also drop an existing `.m3u`
+playlist onto the library. See [disc naming and playlist examples](native/README.md#play-multi-disc-games-beta-2).
+
 ### Nintendo
 
 |                                                                  | Console          | Emulators                                                                                                                                                    | Game files                                         |

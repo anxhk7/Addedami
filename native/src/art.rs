@@ -66,7 +66,7 @@ pub fn dolphin_disc(head: &[u8]) -> (Option<&'static str>, Option<String>) {
 }
 
 fn cache_key(game: &Game) -> Option<String> {
-    let path = &game.path;
+    let path = game.first_disc();
     let system = game.system;
     let id = match system {
         "ps1" | "psp" if path.extension()?.eq_ignore_ascii_case("pbp") => {
@@ -183,11 +183,18 @@ pub fn local(
     legacy: &Path,
     native: Option<&Path>,
 ) -> (Option<ColorImage>, Option<Lookup>) {
-    let beside = |ext: &str| game.path.with_extension(ext);
     let selected = game.custom.iter().find_map(|file| load(file)).or_else(|| {
-        ["png", "jpg", "jpeg"]
-            .iter()
-            .find_map(|ext| load(&beside(ext)))
+        let beside = |path: &Path| {
+            ["png", "jpg", "jpeg"]
+                .iter()
+                .find_map(|ext| load(&path.with_extension(ext)))
+        };
+        beside(&game.path).or_else(|| {
+            game.discs
+                .first()
+                .filter(|p| **p != game.path)
+                .and_then(|path| beside(path))
+        })
     });
     if selected.is_some() {
         return (selected, None);
@@ -223,7 +230,8 @@ pub fn local(
 }
 
 pub fn icon(game: &Game, exe: &Path, saves: &mut crate::saves::Icons) -> Option<ColorImage> {
-    if let Some(icon) = crate::icons::game(&game.path, game.system).or_else(|| saves.get(game, exe))
+    if let Some(icon) =
+        crate::icons::game(game.first_disc(), game.system).or_else(|| saves.get(game, exe))
     {
         return Some(icon);
     }

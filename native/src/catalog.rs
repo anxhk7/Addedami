@@ -126,13 +126,33 @@ fn system(id: &str) -> (&'static str, &'static str) {
     }
 }
 
+pub const DISC_SYSTEMS: &[&str] = &[
+    "gamecube",
+    "wii",
+    "wiiu",
+    "ps1",
+    "ps2",
+    "psp",
+    "saturn",
+    "dreamcast",
+    "xbox",
+    "xbox360",
+];
+
+pub fn playlist(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("m3u"))
+}
+
 pub fn formats(id: &str) -> impl Iterator<Item = &'static str> {
     let formats = if id == "ps3" {
         "eboot.bin"
     } else {
         system(id).1
     };
-    formats.split_whitespace()
+    formats
+        .split_whitespace()
+        .chain(DISC_SYSTEMS.contains(&id).then_some("m3u"))
 }
 
 pub fn format(path: &Path) -> Option<&str> {

@@ -3,6 +3,46 @@ use crate::library::launch::Plan;
 
 type Outcome<T = ()> = Result<T, String>;
 
+pub(super) fn start_menu(
+    ui: &mut Ui,
+    game: &library::Game,
+    emulator: &catalog::Emulator,
+    mut choose: impl FnMut(Option<usize>),
+) {
+    if game.discs.is_empty() {
+        return;
+    }
+    ui.menu_button("Start with", |ui| {
+        let native = game.native_playlist(emulator);
+        if native
+            && ui
+                .selectable_label(game.start_disc.is_none(), "M3U playlist")
+                .clicked()
+        {
+            choose(None);
+            ui.close();
+        }
+        ScrollArea::vertical().max_height(250.).show(ui, |ui| {
+            for (i, path) in game.discs.iter().enumerate() {
+                let selected = game.start_disc.map_or(!native && i == 0, |disc| disc == i);
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let button = Button::new(format!("Disc {}   /   {name}", i + 1))
+                    .truncate()
+                    .selected(selected);
+                if ui
+                    .add_sized([270., 30.], button)
+                    .on_hover_text(path.display().to_string())
+                    .clicked()
+                {
+                    choose(Some(i));
+                    ui.close();
+                }
+            }
+        });
+        ui.colored_label(MUTED, "Resets on the next scan.");
+    });
+}
+
 pub(super) enum Shortcut {
     Confirm(usize),
     Writing(Receiver<Outcome<String>>),
@@ -194,6 +234,12 @@ impl App {
                     field("Options before game file", plan.emulator.args.join("  "));
                 }
                 field("Game file", plan.game.display().to_string());
+                if catalog::playlist(&game.path) && plan.game != game.path {
+                    field("Playlist", game.path.display().to_string());
+                }
+                for (i, disc) in game.discs.iter().enumerate() {
+                    field(&format!("Disc {}", i + 1), disc.display().to_string());
+                }
             });
             ui.separator();
             match &details.result {
