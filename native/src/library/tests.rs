@@ -2,6 +2,7 @@ use super::*;
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
+mod imports;
 mod launch;
 mod mixed;
 mod persistence;

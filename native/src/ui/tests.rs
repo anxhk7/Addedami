@@ -24,6 +24,93 @@ impl Preview {
 }
 
 #[test]
+fn import_notice_distinguishes_existing_cards_and_pending_matches() {
+    let preview = Preview::new();
+    let lib = &preview.app.lib;
+    let mut rescanned = Library {
+        games: lib.games.clone(),
+        ..Default::default()
+    };
+    let saved = "Saved 1 file path.";
+    assert_eq!(
+        import_notice(lib, &rescanned, saved.into()),
+        "No new cards. Saved 1 file path."
+    );
+    rescanned.pending.push(library::Pending {
+        path: PathBuf::from("Unknown.chd"),
+        reason: String::new(),
+        manual: false,
+    });
+    assert_eq!(
+        import_notice(lib, &rescanned, saved.into()),
+        "No new cards. 1 file needs review. Saved 1 file path."
+    );
+    assert!(!import_notice(&rescanned, &rescanned, saved.into()).contains("needs review"));
+}
+
+#[test]
+fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let mut ui = Preview::isolated(root.clone());
+    let path = root.path();
+    let exe = path.join("mGBA.exe");
+    let single = path.join("Selected.gba");
+    let folder = path.join("Collection");
+    fs::create_dir(&folder).unwrap();
+    for file in [
+        &exe,
+        &single,
+        &path.join("Not selected.gba"),
+        &folder.join("Other.gb"),
+    ] {
+        fs::write(file, []).unwrap();
+    }
+    ui.app
+        .location
+        .run(Change::Emulator("mgba".into(), Some(exe.clone())), None)
+        .unwrap();
+    let size = vec2(800., 540.);
+    ui.app.settings = true;
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let button = text_positions(&frame, "Add game files…")[0];
+    assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(button));
+    let drop_files = |ui: &mut Preview| {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            dropped_files: [&single, &folder, &exe]
+                .into_iter()
+                .map(|path| DroppedFile {
+                    path: Some(path.clone()),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let _ = ui.ctx.run(raw, |ctx| ui.app.draw(ctx));
+    };
+    ui.app.review = true;
+    drop_files(&mut ui);
+    assert!(ui.app.scan.is_none());
+    ui.app.review = false;
+    drop_files(&mut ui);
+    assert!(ui.app.scan.is_some());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.scan.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame_at(size, vec![]);
+    }
+    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert!(ui.app.notice.as_deref().unwrap().contains("Skipped 1"));
+    assert!(ui.app.notice.as_deref().unwrap().contains("2 new cards"));
+    assert!(!ui.app.settings && ui.app.trusted.is_empty() && ui.app.starting.is_none());
+    assert_eq!(ui.app.lib.sources.files, [single]);
+    assert_eq!(ui.app.lib.sources.folders[0].path, folder);
+    assert_eq!(ui.app.visible.len(), 2);
+}
+
+#[test]
 fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
     let mut ui = Preview::new();
     let store::Location::Temporary(root) = &ui.app.location else {

@@ -40,12 +40,46 @@ enum MatchDialog {
 
 type Loaded = Result<(Update, Option<Thumbnails>), String>;
 
+fn import_notice(previous: &Library, current: &Library, report: String) -> String {
+    let before: HashSet<_> = previous
+        .games
+        .iter()
+        .filter(|g| !g.hidden)
+        .map(|g| library::key(&g.path))
+        .collect();
+    let added = current
+        .games
+        .iter()
+        .filter(|g| !g.hidden && !before.contains(&library::key(&g.path)))
+        .count();
+    let pending: HashSet<_> = previous
+        .pending
+        .iter()
+        .map(|f| library::key(&f.path))
+        .collect();
+    let review = current
+        .pending
+        .iter()
+        .filter(|f| !pending.contains(&library::key(&f.path)))
+        .count();
+    let cards = match added {
+        0 => "No new cards.".into(),
+        1 => "1 new card.".into(),
+        n => format!("{n} new cards."),
+    };
+    match review {
+        0 => format!("{cards} {report}"),
+        1 => format!("{cards} 1 file needs review. {report}"),
+        n => format!("{cards} {n} files need review. {report}"),
+    }
+}
+
 pub struct App {
     location: store::Location,
     logo: TextureHandle,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
-    saving: Option<Receiver<()>>,
+    saving: Option<store::PendingSave>,
     art: Option<Thumbnails>,
     query: String,
     filter: &'static str,
@@ -175,7 +209,7 @@ impl App {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        let (saving, done) = mpsc::channel();
+        let (done, saving) = store::PendingSave::new(&change);
         self.saving = (!matches!(change, Change::Refresh)).then_some(done);
         self.scan = Some(rx);
         self.message = None;
@@ -210,9 +244,14 @@ impl App {
                             }
                             return;
                         }
-                        Update::Scanned(lib) => {
+                        Update::Scanned(mut lib) => {
                             self.details = None;
-                            if lib.restored {
+                            if let Some(report) = lib.add_report.take() {
+                                self.notice = Some(import_notice(&self.lib, &lib, report));
+                                self.settings = false;
+                                self.query.clear();
+                                self.filter = "All games";
+                            } else if lib.restored {
                                 self.backups = None;
                                 self.restore = None;
                                 self.trusted.clear();
@@ -487,7 +526,7 @@ impl App {
                     ui.heading("Set up your game library");
                     ui.colored_label(
                         MUTED,
-                        "Choose an emulator and point it to your games folder.",
+                        "Choose an emulator, then drop game files or folders here.",
                     );
                     if ui.button("Emulators & folders").clicked() {
                         self.scan_notes = false;
@@ -819,6 +858,16 @@ impl App {
                     }
                 }
                 if ui
+                    .button("Add game files…")
+                    .on_hover_text(
+                        "Add just the selected files, or drop games and folders into the library",
+                    )
+                    .clicked()
+                    && let Some(paths) = pick_games()
+                {
+                    action = Some(Change::AddPaths(paths));
+                }
+                if ui
                     .button("Add mixed folder…")
                     .on_hover_text("Find games for all installed emulators in one folder")
                     .clicked()
@@ -834,7 +883,10 @@ impl App {
                     self.matching = Some(MatchDialog::Pending(0));
                 }
             });
-            if !lib.sources.folders.is_empty() || !lib.sources.executables.is_empty() {
+            if !lib.sources.folders.is_empty()
+                || !lib.sources.executables.is_empty()
+                || !lib.sources.files.is_empty()
+            {
                 ui.heading("Saved choices");
                 ui.colored_label(MUTED, "Removing a choice leaves all files on disk.");
             }
@@ -864,6 +916,21 @@ impl App {
                             .wrap(),
                     );
                 });
+            }
+            if !lib.sources.files.is_empty() {
+                ui.collapsing(
+                    format!("Individual game files ({})", lib.sources.files.len()),
+                    |ui| {
+                        for path in &lib.sources.files {
+                            ui.horizontal(|ui| {
+                                if ui.button("Remove").clicked() {
+                                    action = Some(Change::RemoveFile(path.clone()));
+                                }
+                                ui.add(Label::new(path.display().to_string()).wrap());
+                            });
+                        }
+                    },
+                );
             }
             for install in &lib.installs {
                 ui.separator();
@@ -928,7 +995,11 @@ impl App {
                 ui.colored_label(MUTED, parent.display().to_string());
             }
             ui.separator();
-            ui.label("Select a match to save it for this file.");
+            if lib.choices(path).next().is_some() {
+                ui.label("Select a match to save it for this file.");
+            } else {
+                ui.label("Add a compatible emulator in Emulators & folders.");
+            }
             ScrollArea::vertical().max_height(230.).show(ui, |ui| {
                 for (index, system) in lib.choices(path) {
                     let install = &lib.installs[index];
@@ -1109,6 +1180,20 @@ impl App {
     }
 }
 
+fn pick_games() -> Option<Vec<PathBuf>> {
+    let mut formats: Vec<_> = catalog::EMULATORS
+        .iter()
+        .flat_map(|e| e.systems)
+        .flat_map(|system| catalog::formats(system))
+        .collect();
+    formats.sort_unstable();
+    formats.dedup();
+    rfd::FileDialog::new()
+        .set_title("Add game files")
+        .add_filter("Game files", &formats)
+        .pick_files()
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
         self.read_controls(ctx, raw);
@@ -1116,7 +1201,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(done) = self.saving.take() {
-            let _ = done.recv();
+            done.finish();
         }
     }
 
@@ -1126,10 +1211,55 @@ impl eframe::App for App {
 }
 
 impl App {
+    fn handle_drop(&mut self, ctx: &Context) {
+        let (hover, files) = ctx.input_mut(|input| {
+            (
+                !input.raw.hovered_files.is_empty(),
+                std::mem::take(&mut input.raw.dropped_files),
+            )
+        });
+        if !hover && files.is_empty() {
+            return;
+        }
+        let blocked = self.scan.is_some()
+            || self.confirm.is_some()
+            || self.dialog_open(ctx)
+            || self.lib.recovery_needed;
+        if hover {
+            let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("drop games")));
+            let rect = ctx.content_rect().shrink(12.);
+            painter.rect_filled(rect, 10., CANVAS.gamma_multiply(0.94));
+            painter.rect_stroke(rect, 10., Stroke::new(2_f32, MINT), StrokeKind::Inside);
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                if blocked {
+                    "Return to the library when it’s ready"
+                } else {
+                    "Drop game files or folders to add them"
+                },
+                FontId::proportional(22.),
+                PEARL,
+            );
+        }
+        if files.is_empty() {
+            return;
+        }
+        if blocked {
+            self.message = Some(
+                "Drop skipped. Close dialogs and wait for the library to finish loading.".into(),
+            );
+            return;
+        }
+        let paths = files.into_iter().filter_map(|file| file.path).collect();
+        self.run(ctx, Change::AddPaths(paths));
+    }
+
     fn draw(&mut self, ctx: &Context) {
         self.check_startup();
         self.navigate(ctx);
         self.refresh(ctx);
+        self.handle_drop(ctx);
         SidePanel::left("navigation")
             .exact_width(215.)
             .resizable(false)

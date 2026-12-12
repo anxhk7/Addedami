@@ -4,14 +4,18 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, mpsc::Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 #[derive(Clone, Default)]
 pub struct Edits {
@@ -27,6 +31,8 @@ pub enum Change {
     Restore(String),
     Emulator(String, Option<PathBuf>),
     AddFolder(String, PathBuf),
+    AddPaths(Vec<PathBuf>),
+    RemoveFile(PathBuf),
     RemoveFolder(Folder),
     Locate(Folder, PathBuf),
     Match(PathBuf, Option<GameMatch>),
@@ -42,6 +48,41 @@ pub enum Update {
     Scanned(Box<Library>),
     Edited(usize, Edits),
     Cover(usize),
+}
+
+// While import paths are being checked, closing the window can cancel the
+// operation. Once the worker claims the write, shutdown waits for it to finish.
+pub struct PendingSave {
+    checking: Arc<AtomicBool>,
+    done: mpsc::Receiver<()>,
+}
+
+pub struct SaveGuard {
+    checking: Arc<AtomicBool>,
+    _done: mpsc::Sender<()>,
+}
+
+impl PendingSave {
+    pub fn new(change: &Change) -> (Self, SaveGuard) {
+        let checking = Arc::new(AtomicBool::new(matches!(change, Change::AddPaths(_))));
+        let (tx, done) = mpsc::channel();
+        (
+            Self {
+                checking: checking.clone(),
+                done,
+            },
+            SaveGuard {
+                checking,
+                _done: tx,
+            },
+        )
+    }
+
+    pub fn finish(self) {
+        if !self.checking.swap(false, Ordering::AcqRel) {
+            let _ = self.done.recv();
+        }
+    }
 }
 
 // Each worker keeps its own reference to the disposable profile. A refresh or
@@ -64,7 +105,7 @@ impl Location {
     pub fn run(
         &self,
         change: Change,
-        saving: Option<Sender<()>>,
+        saving: Option<SaveGuard>,
     ) -> std::result::Result<Update, String> {
         let root = self.root().ok_or("Local AppData is unavailable")?;
         let profile = match self {
@@ -78,7 +119,7 @@ impl Location {
 fn run_at(
     root: &Path,
     change: Change,
-    saving: Option<Sender<()>>,
+    saving: Option<SaveGuard>,
     isolated: Option<&Path>,
 ) -> Result<Update> {
     let scan = |store: Option<&mut Store>| match isolated {
@@ -103,6 +144,13 @@ fn run_at(
         };
         validate_live(&profile)?;
     }
+    let batch = if let Change::AddPaths(paths) = &change {
+        Some(crate::config::without_media_dialogs(|| {
+            checked_paths(paths, saving.as_ref(), Path::metadata)
+        })?)
+    } else {
+        None
+    };
     let mut db = match fs::create_dir_all(root)
         .map_err(Into::into)
         .and_then(|_| Store::open(&path))
@@ -130,18 +178,61 @@ fn run_at(
         db.set_cover(&game, source.as_deref())?;
         return Ok(Update::Cover(index));
     }
-    if !restoring {
+    let mut report = None;
+    if let Some(batch) = batch {
+        report = Some(db.add_paths(batch)?);
+    } else if !restoring {
         db.change(change)?;
     }
-    // Shutdown only waits for the transaction, never for filesystem discovery.
+    // The write is complete. Shutdown never waits for the subsequent scan.
     drop(saving);
     let mut lib = scan(Some(&mut db));
+    lib.add_report = report;
     lib.first_run = first_run;
     lib.restored = restoring;
     Ok(Update::Scanned(Box::new(lib)))
 }
 
 pub struct Store(Connection);
+
+struct CheckedPaths<'a> {
+    valid: Vec<(&'a Path, bool)>,
+    skipped: usize,
+}
+
+fn checked_paths<'a>(
+    paths: &'a [PathBuf],
+    saving: Option<&SaveGuard>,
+    metadata: impl Fn(&Path) -> std::io::Result<fs::Metadata>,
+) -> Result<CheckedPaths<'a>> {
+    let mut valid = Vec::new();
+    for path in paths {
+        if saving.is_some_and(|s| !s.checking.load(Ordering::Acquire)) {
+            return Err("Import cancelled.".into());
+        }
+        if !path.is_absolute() || path.to_str().is_none() {
+            continue;
+        }
+        if let Ok(meta) = metadata(path)
+            && (meta.is_dir()
+                || (meta.is_file()
+                    && library::supported_file(path)
+                    && !library::is_bios(path, meta.len())))
+        {
+            valid.push((path.as_path(), meta.is_dir()));
+        }
+    }
+    if valid.is_empty() {
+        return Err("Choose supported game files or folders that are available on disk.".into());
+    }
+    if saving.is_some_and(|s| !s.checking.swap(false, Ordering::AcqRel)) {
+        return Err("Import cancelled.".into());
+    }
+    Ok(CheckedPaths {
+        skipped: paths.len() - valid.len(),
+        valid,
+    })
+}
 
 fn validate_live(profile: &Path) -> Result<()> {
     let mut issues = Vec::new();
@@ -199,11 +290,14 @@ impl Store {
                 CREATE TABLE artwork_settings (id INTEGER PRIMARY KEY CHECK(id=1), downloads INTEGER NOT NULL);
                 INSERT INTO artwork_settings VALUES (1,1);")?;
             }
-            tx.execute_batch(
-                "CREATE TABLE game_matches (id TEXT PRIMARY KEY,
-                emulator TEXT NOT NULL, system TEXT NOT NULL);
-                PRAGMA user_version=3;",
-            )?;
+            if version < 3 {
+                tx.execute_batch(
+                    "CREATE TABLE game_matches (id TEXT PRIMARY KEY,
+                    emulator TEXT NOT NULL, system TEXT NOT NULL);",
+                )?;
+            }
+            tx.execute_batch("CREATE TABLE game_files (id TEXT PRIMARY KEY, path TEXT NOT NULL);")?;
+            tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
         }
         Ok(Self(db))
@@ -266,6 +360,25 @@ impl Store {
         })? {
             sources.folders.push(row?);
         }
+        let mut stmt = self.0.prepare("SELECT path FROM game_files ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let Ok(value) = row.get::<_, String>(0) else {
+                sources
+                    .warnings
+                    .push("Skipped an unreadable saved game path.".into());
+                continue;
+            };
+            let path = PathBuf::from(value);
+            if !library::supported_file(&path) {
+                sources.warnings.push(format!(
+                    "Skipped unsupported saved game file. {}",
+                    path.display()
+                ));
+                continue;
+            }
+            sources.files.push(path);
+        }
         Ok(sources)
     }
 
@@ -326,6 +439,53 @@ impl Store {
         Ok(())
     }
 
+    fn add_paths(&mut self, batch: CheckedPaths<'_>) -> Result<String> {
+        let CheckedPaths { valid, skipped } = batch;
+        let count = valid.len();
+        let tx = self.0.transaction()?;
+        let mut folders = 0;
+        let mut files = 0;
+        for (path, folder) in valid {
+            let id = key(path);
+            let path = path.to_str().ok_or("Invalid path")?;
+            if folder {
+                folders += tx.execute(
+                    "INSERT OR IGNORE INTO folders VALUES (?,?,?)",
+                    params![library::MIXED, id, path],
+                )?;
+            } else {
+                files += tx.execute(
+                    "INSERT OR IGNORE INTO game_files VALUES (?,?)",
+                    params![id, path],
+                )?;
+            }
+        }
+        tx.commit()?;
+        let known = count - files - folders;
+        let mut notes = Vec::new();
+        if files > 0 {
+            notes.push(if files == 1 {
+                "Saved 1 file path.".into()
+            } else {
+                format!("Saved {files} file paths.")
+            });
+        }
+        if folders > 0 {
+            notes.push(if folders == 1 {
+                "Saved 1 folder.".into()
+            } else {
+                format!("Saved {folders} folders.")
+            });
+        }
+        if known > 0 {
+            notes.push(format!("{known} already saved."));
+        }
+        if skipped > 0 {
+            notes.push(format!("Skipped {skipped} unsupported or unavailable."));
+        }
+        Ok(notes.join(" "))
+    }
+
     pub fn change(&mut self, change: Change) -> Result<()> {
         match &change {
             Change::Refresh => return Ok(()),
@@ -364,6 +524,9 @@ impl Store {
                     params![folder.emulator, key(&folder.path)],
                 )?;
             }
+            Change::RemoveFile(path) => {
+                tx.execute("DELETE FROM game_files WHERE id=?", [key(&path)])?;
+            }
             Change::Locate(folder, new) => {
                 let old = key(&folder.path);
                 let target = key(&new);
@@ -388,6 +551,22 @@ impl Store {
                     params![replacement,prefix])?;
                 tx.execute("UPDATE game_matches SET id=?1 || substr(id,length(?2)+1) WHERE substr(id,1,length(?2))=?2",
                     params![replacement,prefix])?;
+                // Unicode lowercasing can expand a character. Slice the display
+                // path using the original prefix, independently of the lookup key.
+                let original = folder
+                    .path
+                    .to_str()
+                    .ok_or("Invalid path")?
+                    .trim_end_matches(['\\', '/']);
+                let destination = new
+                    .to_str()
+                    .ok_or("Invalid path")?
+                    .trim_end_matches(['\\', '/']);
+                tx.execute(
+                    "UPDATE game_files SET id=?1 || substr(id,length(?2)+1),
+                    path=?3 || substr(path,length(?4)+1) WHERE substr(id,1,length(?2))=?2",
+                    params![replacement, prefix, destination, original],
+                )?;
             }
             Change::Match(path, Some(choice)) => {
                 tx.execute(
@@ -414,6 +593,7 @@ impl Store {
                 )?;
             }
             Change::Backups
+            | Change::AddPaths(_)
             | Change::Backup
             | Change::Restore(..)
             | Change::Refresh
@@ -479,5 +659,51 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+
+    #[test]
+    fn close_during_blocked_metadata_cancels_before_the_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Game.gba");
+        fs::write(&game, []).unwrap();
+        let paths = vec![game];
+        let (pending, guard) = PendingSave::new(&Change::AddPaths(paths.clone()));
+        let (entered, checking) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let result = checked_paths(&paths, Some(&guard), |path| {
+                entered.send(()).unwrap();
+                blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+                path.metadata()
+            });
+            assert!(result.is_err());
+        });
+        checking.recv_timeout(Duration::from_secs(5)).unwrap();
+        pending.finish();
+        release.send(()).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn validated_import_waits_for_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = vec![dir.path().to_path_buf()];
+        let (pending, guard) = PendingSave::new(&Change::AddPaths(paths.clone()));
+        let batch = checked_paths(&paths, Some(&guard), Path::metadata).unwrap();
+        assert!(!pending.checking.load(Ordering::Acquire));
+        assert!(matches!(
+            pending.done.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+        let mut db = Store::open(&dir.path().join("library.sqlite3")).unwrap();
+        db.add_paths(batch).unwrap();
+        drop(guard);
+        pending.finish();
+        assert_eq!(db.sources().unwrap().folders.len(), 1);
     }
 }

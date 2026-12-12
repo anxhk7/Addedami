@@ -13,6 +13,11 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
     let file = root.join("library.sqlite3");
     let game = root.join("Puzzle.gba");
     let mut db = Store::open(&file).unwrap();
+    fs::write(&game, []).unwrap();
+    db.add_paths(
+        crate::store::checked_paths(std::slice::from_ref(&game), None, Path::metadata).unwrap(),
+    )
+    .unwrap();
     db.0.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
         .unwrap();
     db.change(Change::Downloads(false)).unwrap();
@@ -48,12 +53,14 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
     let original = &files[0].name;
     let bytes = fs::read(root.join("backups").join(original)).unwrap();
     db.change(Change::Downloads(true)).unwrap();
+    db.change(Change::RemoveFile(game.clone())).unwrap();
     db.change(Change::Match(game.clone(), None)).unwrap();
     db.save_edit(&game, &Edits::default()).unwrap();
     db.set_cover(&game, None).unwrap();
     let reader = Store::reader(&file).unwrap();
     restore(&file, original).unwrap();
     assert!(!db.artwork().unwrap().1);
+    assert_eq!(db.sources().unwrap().files, std::slice::from_ref(&game));
     assert_eq!(
         db.edits().unwrap()[&key(&game)].title.as_deref(),
         Some("First")
@@ -72,7 +79,41 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
     restore(&file, &undo.name).unwrap();
     assert!(db.artwork().unwrap().1);
     assert!(db.edits().unwrap().is_empty());
+    assert!(db.sources().unwrap().files.is_empty());
     assert!(reader.cover(&game).is_none());
+}
+
+#[test]
+fn upgrade_from_beta_one_keeps_manual_matches_and_backs_up_v3() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    let game = root.join("Disc.chd");
+    db.change(Change::Match(
+        game.clone(),
+        Some(GameMatch {
+            emulator: "duckstation".into(),
+            system: "ps1".into(),
+        }),
+    ))
+    .unwrap();
+    db.0.execute_batch("DROP TABLE game_files; PRAGMA user_version=3;")
+        .unwrap();
+    drop(db);
+    let db = Store::open(&path).unwrap();
+    assert_eq!(db.matches().unwrap()[&key(&game)].system, "ps1");
+    assert!(db.sources().unwrap().files.is_empty());
+    let backups = list(root).unwrap();
+    assert_eq!(backups.len(), 1);
+    let old = Store::reader(&root.join("backups").join(&backups[0].name)).unwrap();
+    assert_eq!(
+        old.0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    assert_eq!(old.matches().unwrap()[&key(&game)].system, "ps1");
 }
 
 #[test]
@@ -82,7 +123,7 @@ fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "DROP TABLE game_matches; UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
+        "DROP TABLE game_files; DROP TABLE game_matches; UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
     )
     .unwrap();
     drop(db);
@@ -189,7 +230,7 @@ fn backup_failure_prevents_import_and_schema_changes() {
             .is_err()
     );
     assert!(db.snapshot().unwrap().is_none());
-    db.0.execute_batch("DROP TABLE game_matches; PRAGMA user_version=2;")
+    db.0.execute_batch("DROP TABLE game_files; DROP TABLE game_matches; PRAGMA user_version=2;")
         .unwrap();
     drop(db);
     assert!(Store::open(&path).is_err());
