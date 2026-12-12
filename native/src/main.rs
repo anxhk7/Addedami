@@ -35,7 +35,7 @@ fn main() -> eframe::Result {
             rgba: icon.into_raw(),
         });
     eframe::run_native(
-        "Addedami  /  Rust preview",
+        concat!("Addedami Native Preview  /  ", env!("CARGO_PKG_VERSION")),
         eframe::NativeOptions {
             viewport,
             ..Default::default()
