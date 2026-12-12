@@ -229,13 +229,13 @@ impl Library {
             }
             if let Some((base, number, total)) = numbered(&game.path) {
                 groups
-                    .entry((game.install, game.system, key(&base), total))
+                    .entry((game.install, game.core, game.system, key(&base), total))
                     .or_insert_with(Vec::new)
                     .push((number, index, base));
             }
         }
         let mut grouped = HashSet::new();
-        for ((_, _, _, total), mut set) in groups {
+        for ((_, _, _, _, total), mut set) in groups {
             if set.len() < 2 || total.is_some_and(|n| n != set.len()) {
                 continue;
             }

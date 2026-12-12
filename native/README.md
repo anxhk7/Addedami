@@ -90,6 +90,53 @@ The Rust app saves its own changes in
 - Right-click a game and choose **Choose cover** to save a local PNG or
   JPEG. **Reset cover** removes that choice and restores automatic selection.
 
+### Use RetroArch cores (beta 2)
+
+1. Open **Emulators & folders** and look for RetroArch. If needed, use
+   **Choose emulator…** to select `retroarch.exe`. Addedami recognizes
+   installed copies, Steam libraries listed in `libraryfolders.vdf` and
+   portable folders named `RetroArch` or `RetroArch-Win64` under your
+   profile or at the root of a drive.
+2. Expand **Compatible cores** to see installed cores and consoles.
+   If the list is empty, check the folder shown, install a core in
+   RetroArch and choose **Scan again**. Addedami checks for `retroarch.cfg`
+   beside the executable, then in `%APPDATA%` and finally in
+   `%APPDATA%\RetroArch`. The settings `libretro_directory`,
+   `libretro_info_path` and `playlist_directory` default to `cores`,
+   `info` and `playlists` beside the executable.
+3. Add a games folder to RetroArch or use the regular file and folder
+   import options. In a shared folder, compatible standalone emulators
+   keep priority. Shared disc formats can need **Review matches**.
+4. To change the selection for one game, right-click it, select
+   **Choose console & emulator** and pick a RetroArch core. The choice
+   survives rescans. A missing saved core sends the game to **Review
+   matches**. Reinstall it, select another match or use **Use automatic
+   matching**.
+
+To set a default for a whole console, choose a default core for its
+system playlist in RetroArch and scan again in Addedami. Addedami reads
+`default_core_path` from standard JSON playlists such as
+`Nintendo - Game Boy Advance.lpl` (up to 16 MiB). It uses only the DLL
+filename to select an installed, compatible core. Saved choices for
+individual games still take priority.
+
+If the playlist has no usable default, Addedami prefers cores by console,
+including mGBA for Game Boy Advance, Snes9x for SNES and PCSX ReARMed
+for PlayStation. Other compatible cores break ties by filename.
+
+Addedami scans `*_libretro.dll` filenames and matching `.info` files
+without loading the DLLs. It uses the supported extensions and console
+metadata together. A limited set of common cores can also be identified
+by filename when metadata is missing. Only formats in Addedami's catalog
+are eligible.
+
+**Launch details** shows both paths. Addedami passes the full core DLL
+path with [RetroArch's `-L` option](https://docs.libretro.com/guides/cli-intro/)
+and checks it again before launch. Verify each core the first time you
+play with it in a session, even if you selected RetroArch yourself.
+Desktop shortcuts capture the selected core and bypass the session
+prompt. Recreate a shortcut if you switch cores or move the DLL.
+
 ### Play multi-disc games (beta 2)
 
 Put numbered discs together in one folder. For example, `Voyage (Disc 1).chd`
@@ -122,7 +169,8 @@ The playlist path identifies the card for edits and custom covers.
 Without a playlist, the first disc identifies the card. Grouping leaves
 the files and any edits for other discs intact.
 
-DuckStation and Dolphin open the M3U directly. Other emulators and
+DuckStation, Dolphin and RetroArch cores with M3U support open the
+playlist directly. Other emulators and
 numbered sets start with the first disc. Right-click the card and choose
 **Start with** to select a specific disc until the next scan. **Launch
 details** shows the launch target and disc order. Desktop shortcuts use
@@ -385,8 +433,8 @@ leaves the selected file unchanged. It refuses to replace a newer library.
 
 ## Discovery and launch
 
-The catalog lists 32 emulator profiles and 24 consoles. Each profile defines
-executable names, compatible systems and fixed launch arguments. Native
+The catalog lists 32 standalone emulators and RetroArch across 24 consoles.
+RetroArch's available systems depend on its installed cores. Native
 overrides take precedence over 0.3.0 paths, Windows uninstall records and
 common install folders. The scanner checks Program Files and local Programs.
 It also checks `Emulators`, `Games\Emulators`, `Emulation\Emulators` and
@@ -477,7 +525,7 @@ through sorting. Neither test measures time to the first rendered frame.
 
 `windows_launch_profiles` runs three checks. The first compiles a temporary
 argument recorder with `rustc` and runs it under the Windows filename of
-each of the 32 profiles.
+each standalone profile and RetroArch in a simulated secondary Steam library.
 It checks the working directory, argument boundaries, Unicode paths,
 early errors and a process that stays open past the startup check. The test
 uses synthetic game files. The second imports a game, removes its entry
@@ -486,6 +534,16 @@ It verifies that the recorder receives the original path as a single
 argument in the emulator directory. The third asks the Windows shell to
 open a temporary desktop shortcut and checks the arguments and working
 directory received by the recorder. All three use disposable files.
+
+To check real RetroArch launches, prepare a disposable portable Windows
+build with trusted Gambatte and mGBA cores. This optional test runs a
+generated cartridge for 30 frames per core with video and audio disabled.
+RetroArch may create settings and runtime files in the portable folder.
+
+```powershell
+$env:ADDEDAMI_TEST_RETROARCH = 'C:\path\to\portable\retroarch.exe'
+cargo test --locked portable_retroarch_smoke -- --ignored --nocapture
+```
 
 `live_providers` checks all three artwork sources over the network with
 fixed public IDs and a temporary cache.
@@ -539,8 +597,9 @@ Release when the build is ready. Keep 0.3.0 available while the native
 preview is in testing. The first beta shipped on December 11, 2026.
 
 - **Next beta** — Desktop shortcuts with miniature save icons, expanded
-  discovery, file and folder imports, multi-disc games, M3U playlists, compressed ROMs,
-  fixes from beta feedback and more checks with real emulators.
+  discovery, file and folder imports, multi-disc games, M3U playlists,
+  compressed ROMs, RetroArch cores, fixes from beta feedback and more
+  checks with real emulators.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
   outstanding release blockers.
@@ -554,9 +613,9 @@ These priorities guide development independently of release dates.
 1. **Discovery and importing (beta 2).** Individual game files, drag and
    drop, additional portable locations, Snes9x ROM folders and PPSSPP
    pinned folders are available.
-2. **Game formats and launch options (in progress).** Multi-disc grouping,
-   M3U playlists and ZIP and 7z ROMs are available in beta 2. RetroArch
-   core discovery and selection and per-game launch settings remain.
+2. **Game formats and launch options (in progress).** Beta 2 includes
+   multi-disc grouping, M3U playlists, ZIP and 7z ROMs, and RetroArch
+   core discovery and selection. Per-game launch settings remain.
 3. **Library maintenance.** Detect duplicates across folders, reduce
    repeated scanning and provide automatic updates for the native app.
 4. **Browsing and personalization.** Add recently played games and playtime,

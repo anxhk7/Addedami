@@ -142,20 +142,38 @@ fn windows_launch_profiles_desktop_shortcut() -> Result<()> {
             .success()
     );
     let link = desktop.join(create(&plan, &lib.games[0], &lib.covers, &location)?);
+    check_link(&link, folder, ["-b", "-e", plan.game.to_str().unwrap()])?;
+
+    let ra = folder.join("RetroArch & cores");
+    fs::create_dir_all(ra.join("cores"))?;
+    fs::create_dir_all(ra.join("roms"))?;
+    let exe = ra.join("retroarch.exe");
+    fs::write(ra.join("retroarch.cfg"), [])?;
+    fs::copy(&plan.executable, &exe)?;
+    let core = ra.join("cores").join("mgba_libretro.dll");
+    let game = ra.join("roms").join("Second & 星.gba");
+    fs::write(&core, [])?;
+    fs::write(&game, [])?;
+    let lib = library::collect(&ra, None, vec![exe], vec![]);
+    let link = desktop.join(create(
+        &lib.plan(0)?,
+        &lib.games[0],
+        &lib.covers,
+        &location,
+    )?);
+    check_link(
+        &link,
+        &ra,
+        ["-L", core.to_str().unwrap(), game.to_str().unwrap()],
+    )
+}
+
+fn check_link(link: &Path, folder: &Path, expected: [&str; 3]) -> Result<()> {
     let log = folder.join("received.txt");
     assert!(!log.exists());
     let _apartment = Apartment::open()?;
     // SAFETY: The only target is the locally compiled recorder in this fixture.
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            None,
-            &HSTRING::from(link.as_path()),
-            None,
-            None,
-            SW_HIDE,
-        )
-    };
+    let result = unsafe { ShellExecuteW(None, None, &HSTRING::from(link), None, None, SW_HIDE) };
     assert!(result.0 as usize > 32);
     let deadline = Instant::now() + Duration::from_secs(5);
     let record = loop {
@@ -176,9 +194,6 @@ fn windows_launch_profiles_desktop_shortcut() -> Result<()> {
         fs::canonicalize(lines.next().unwrap())?,
         folder.canonicalize()?
     );
-    assert_eq!(
-        lines.collect::<Vec<_>>(),
-        ["-b", "-e", plan.game.to_str().unwrap()]
-    );
+    assert_eq!(lines.collect::<Vec<_>>(), expected);
     Ok(())
 }

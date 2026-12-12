@@ -16,6 +16,7 @@ use windows_sys::Win32::{
 #[derive(Clone)]
 pub struct Plan {
     pub emulator: &'static Emulator,
+    pub core: Option<crate::retroarch::Core>,
     pub executable: PathBuf,
     pub game: PathBuf,
     pub system: &'static str,
@@ -43,7 +44,7 @@ impl Library {
                 .ok_or("Disc is no longer available. Scan again.")?
         } else if catalog::playlist(&game.path) {
             playlist = Some((game.path.clone(), game.discs.clone()));
-            if game.native_playlist(install.emu) {
+            if game.native_playlist(install) {
                 &game.path
             } else {
                 game.first_disc()
@@ -53,6 +54,7 @@ impl Library {
         };
         Ok(Plan {
             emulator: install.emu,
+            core: install.core(game.core).cloned(),
             executable: install.path.clone(),
             game: target.to_owned(),
             archive: game.archive.clone(),
@@ -96,15 +98,16 @@ impl Plan {
         {
             return Err("Choose the correct executable in Emulators & folders.".into());
         }
-        if !self.game.is_absolute()
-            || !self.emulator.systems.contains(&self.system)
-            || !catalog::accepts(
-                self.system,
-                self.archive
-                    .as_ref()
-                    .map_or(&self.game, |m| Path::new(&m.name)),
-            )
-        {
+        let content = self
+            .archive
+            .as_ref()
+            .map_or(self.game.as_path(), |m| Path::new(&m.name));
+        let compatible = match (&self.core, self.emulator.id) {
+            (Some(core), "retroarch") => core.accepts(self.system, content),
+            (None, _) => self.emulator.systems.contains(&self.system),
+            _ => false,
+        };
+        if !self.game.is_absolute() || !compatible || !catalog::accepts(self.system, content) {
             return Err("Check the game’s console and emulator match.".into());
         }
         require_file(
@@ -112,6 +115,9 @@ impl Plan {
             self.emulator.name,
             "Check Emulators & folders.",
         )?;
+        if let Some(core) = &self.core {
+            core.check(&self.executable)?;
+        }
         if let Some((path, expected)) = &self.playlist {
             if !Playlist::read(path)?
                 .is_some_and(|list| list.discs == *expected && list.systems.contains(&self.system))
@@ -168,7 +174,11 @@ impl Plan {
         let mut command = Command::new(&self.executable);
         command
             .current_dir(self.executable.parent().ok_or("Missing emulator folder")?)
-            .args(self.emulator.args)
+            .args(self.emulator.args);
+        if let Some(core) = &self.core {
+            command.arg("-L").arg(&core.path);
+        }
+        command
             .arg(target)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

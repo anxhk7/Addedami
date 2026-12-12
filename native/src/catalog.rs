@@ -59,6 +59,8 @@ pub static EMULATORS: &[Emulator] = &[
     emulator("altirra", "Altirra", "altirra altirra64 altirraarm64", &["atari5200"], &[]),
     emulator("a7800", "A7800", "a7800", &["atari7800"], &["a7800", "-cart"]),
     emulator("bigpemu", "BigPEmu", "bigpemu", &["jaguar"], &[]),
+    // RetroArch's installed cores determine the systems and file formats.
+    emulator("retroarch", "RetroArch", "retroarch", &[], &[]),
 ];
 
 pub fn identify(path: &Path) -> Option<&'static Emulator> {

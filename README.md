@@ -56,7 +56,8 @@ and use your own PNGs or JPEGs.
 
 ## Consoles and emulators
 
-The native catalog includes 32 emulator profiles for 24 consoles.
+The native catalog includes 32 standalone emulator profiles and RetroArch
+for 24 consoles.
 These are recognized file types. Gameplay compatibility depends on
 the game and emulator. For shared formats such as `.iso`, use **Review
 matches** to resolve an uncertain match.
@@ -68,6 +69,11 @@ playlist onto the library. See [disc naming and playlist examples](native/README
 **Compressed ROMs (beta 2)** appear as individual game cards when you
 drop a ZIP or 7z onto the library or scan a games folder. See
 [archive support and limits](native/README.md#play-compressed-roms-beta-2).
+
+**RetroArch (beta 2)** detects installed cores and uses compatible
+system playlist defaults. Right-click a game and
+select **Choose console & emulator** to save a specific core. See
+[RetroArch setup and matching](native/README.md#use-retroarch-cores-beta-2).
 
 ### Nintendo
 

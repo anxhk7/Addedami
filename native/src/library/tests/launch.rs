@@ -65,7 +65,12 @@ fn profiles(mut verify: impl FnMut(Plan, Vec<String>)) {
         args.push(game.to_str().unwrap().into());
         verify(plan, args);
     }
-    assert_eq!(tested.len(), EMULATORS.len());
+    // RetroArch has dynamic core arguments and a separate recorder case.
+    assert!(
+        EMULATORS
+            .iter()
+            .all(|e| tested.contains(e.id) || e.id == "retroarch")
+    );
 }
 
 #[test]
@@ -161,6 +166,33 @@ fn windows_launch_profiles() {
             }
         }
     });
+    let steam = dir.path().join("Steam");
+    let library = dir.path().join("Steam & games");
+    file(
+        &steam,
+        "steamapps/libraryfolders.vdf",
+        format!(
+            r#""path"  "{}""#,
+            library.display().to_string().replace('\\', r"\\")
+        ),
+    );
+    let folder = library.join(r"steamapps\common\RetroArch");
+    let exe = file(&folder, "retroarch.exe", []);
+    file(&folder, "retroarch.cfg", []);
+    fs::copy(&recorder, &exe).unwrap();
+    let core = file(&folder, r"cores\mgba_libretro.dll", []);
+    let game = file(&folder, r"roms\Étoile & 星.gba", []);
+    let lib = collect(&folder, None, config::steam_retroarch([steam]), vec![]);
+    lib.plan(0).unwrap().start().unwrap();
+    assert_eq!(
+        fs::read_to_string(folder.join("received.txt")).unwrap(),
+        format!(
+            "{}\n-L\n{}\n{}",
+            folder.display(),
+            core.display(),
+            game.display()
+        )
+    );
     let folder = dir.path().join("Playlist");
     file(&folder, "portable.txt", []);
     fs::copy(&recorder, folder.join("duckstation-qt.exe")).unwrap();
@@ -240,7 +272,8 @@ fn windows_launch_profiles() {
     archive::sweep(&root, || Some(HashSet::new()));
     assert!(!staged.exists());
     println!(
-        "Checked {} Windows launch profiles, a failed startup, playlists, discs, direct and extracted archives",
+        "Checked {} standalone profiles, RetroArch, a failed startup, playlists, \
+         discs, direct and extracted archives",
         CASES.len()
     );
 }
