@@ -587,6 +587,7 @@ impl App {
             scroll = scroll.vertical_scroll_offset(offset);
         }
         let mut clicked = None;
+        let mut start_with = None;
         let mut inspect = None;
         let mut retry = None;
         let mut change = None;
@@ -633,6 +634,9 @@ impl App {
                     let problem = self.art.as_ref().and_then(|art| art.problem(index));
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
+                            launch::start_menu(ui, game, install.emu, |disc| {
+                                start_with = Some((index, disc));
+                            });
                             if ui.button("Launch details…").clicked() {
                                 inspect = Some(index);
                                 ui.close();
@@ -712,7 +716,14 @@ impl App {
                     if self.cursor.area == Area::Mouse && response.hovered() {
                         response.on_hover_ui(|ui| {
                             ui.label(format!("Play {} with {}", game.name, install.emu.name));
-                            ui.label(game.path.display().to_string());
+                            if game.discs.is_empty() {
+                                ui.label(game.path.display().to_string());
+                            } else {
+                                if let Ok(plan) = self.lib.plan(index) {
+                                    ui.label(plan.game.display().to_string());
+                                }
+                                ui.label("Right-click → Start with to choose a disc");
+                            }
                             if let Some(problem) = problem {
                                 ui.label(problem);
                                 ui.label("Right-click to retry or choose a cover");
@@ -725,6 +736,15 @@ impl App {
             }
         });
         self.cursor.scrolled(result.state.offset.y);
+        if let Some((index, disc)) = start_with {
+            self.lib.games[index].start_disc = disc;
+            let target = disc.map_or_else(|| "the playlist".into(), |i| format!("disc {}", i + 1));
+            self.notice = Some(format!(
+                "{} will start with {target} until the next scan.",
+                self.lib.games[index].name
+            ));
+            Popup::close_all(ui.ctx());
+        }
         if let (Some(art), Some(index)) = (&mut self.art, retry) {
             art.retry(index);
             ui.ctx().request_repaint();
@@ -1431,6 +1451,22 @@ fn paint_card(
                 );
             }
         }
+    }
+    if !game.discs.is_empty() {
+        let text = if game.discs.len() == 1 {
+            "M3U".into()
+        } else {
+            format!("{} discs", game.discs.len())
+        };
+        let badge = Rect::from_min_size(poster.right_top() + vec2(-77., 7.), vec2(70., 23.));
+        p.rect_filled(badge, 6, NAVY);
+        p.text(
+            badge.center(),
+            Align2::CENTER_CENTER,
+            text,
+            FontId::proportional(13.),
+            MINT,
+        );
     }
     if game.favorite {
         p.circle_filled(poster.left_top() + vec2(18., 18.), 12., NAVY);

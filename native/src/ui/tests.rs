@@ -111,6 +111,53 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
 }
 
 #[test]
+fn compact_card_can_select_the_second_disc_without_granting_trust() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let path = root.path();
+    fs::create_dir(path.join("roms")).unwrap();
+    fs::write(path.join("duckstation-qt.exe"), []).unwrap();
+    fs::write(path.join("portable.txt"), []).unwrap();
+    fs::write(path.join("roms/A.chd"), []).unwrap();
+    let second = path.join("roms/B.chd");
+    fs::write(&second, []).unwrap();
+    fs::write(path.join("roms/Adventure.m3u"), "A.chd\nB.chd").unwrap();
+    let lib = library::collect(path, None, vec![], vec![path.into()]);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    let size = vec2(800., 540.);
+    let frame = ui.frame_at(size, vec![]);
+    assert_eq!(text_positions(&frame, "2 discs").len(), 1);
+    let pos = text_positions(&frame, "Adventure")[0].center();
+    ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        ui.frame_at(
+            size,
+            vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    let start = text_positions(&menu, "Start with")[0].center();
+    ui.frame_at(size, vec![Event::PointerMoved(start)]);
+    ui.frame_at(size, vec![]);
+    let submenu = ui.frame_at(size, vec![]);
+    let choice = text_positions(&submenu, "Disc 2   /   B.chd")[0];
+    assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(choice));
+    ui.click(size, choice.center());
+    assert_eq!(ui.app.lib.plan(0).unwrap().game, second);
+    assert!(ui.app.trusted.is_empty() && ui.app.starting.is_none());
+    ui.app.launch(&ui.ctx, 0);
+    assert_eq!(ui.app.confirm, Some(0));
+}
+
+#[test]
 fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
     let mut ui = Preview::new();
     let store::Location::Temporary(root) = &ui.app.location else {

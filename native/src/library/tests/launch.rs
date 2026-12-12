@@ -161,8 +161,24 @@ fn windows_launch_profiles() {
             }
         }
     });
+    let folder = dir.path().join("Playlist");
+    file(&folder, "portable.txt", []);
+    fs::copy(&recorder, folder.join("duckstation-qt.exe")).unwrap();
+    file(&folder, "roms/Start.chd", []);
+    let second = file(&folder, r"roms\Part 2.chd", []);
+    let list = file(&folder, r"roms\Étoile & 星.m3u", "Start.chd\nPart 2.chd");
+    let mut lib = collect(&folder, None, vec![], vec![folder.clone()]);
+    for (disc, expected) in [(None, list), (Some(1), second)] {
+        lib.games[0].start_disc = disc;
+        lib.plan(0).unwrap().start().unwrap();
+        let log = fs::read_to_string(folder.join("received.txt")).unwrap();
+        assert_eq!(
+            log,
+            format!("{}\n-batch\n--\n{}", folder.display(), expected.display())
+        );
+    }
     println!(
-        "Checked {} Windows launch profiles and a failed startup",
+        "Checked {} Windows launch profiles, a failed startup, a playlist and a selected disc",
         CASES.len()
     );
 }

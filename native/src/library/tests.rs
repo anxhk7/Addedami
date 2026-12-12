@@ -6,6 +6,7 @@ mod imports;
 mod launch;
 mod mixed;
 mod persistence;
+mod sets;
 
 fn file(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
     let path = root.join(relative);

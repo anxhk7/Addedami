@@ -1,9 +1,10 @@
-use super::{Emulator, Library, catalog, tracks};
+use super::{Emulator, Library, catalog, sets::Playlist, tracks};
 use std::{
     fs, io,
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Arc,
 };
 use windows_sys::Win32::{
     Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
@@ -18,6 +19,7 @@ pub struct Plan {
     pub executable: PathBuf,
     pub game: PathBuf,
     pub system: &'static str,
+    playlist: Option<(PathBuf, Arc<[PathBuf]>)>,
 }
 
 impl Library {
@@ -30,10 +32,26 @@ impl Library {
             .installs
             .get(game.install)
             .ok_or("Emulator is no longer available")?;
+        let mut playlist = None;
+        let target = if let Some(disc) = game.start_disc {
+            game.discs
+                .get(disc)
+                .ok_or("Disc is no longer available. Scan again.")?
+        } else if catalog::playlist(&game.path) {
+            playlist = Some((game.path.clone(), game.discs.clone()));
+            if game.native_playlist(install.emu) {
+                &game.path
+            } else {
+                game.first_disc()
+            }
+        } else {
+            &game.path
+        };
         Ok(Plan {
             emulator: install.emu,
             executable: install.path.clone(),
-            game: game.path.clone(),
+            game: target.to_owned(),
+            playlist,
             system: game.system,
         })
     }
@@ -67,6 +85,15 @@ impl Plan {
             self.emulator.name,
             "Check Emulators & folders.",
         )?;
+        if let Some((path, expected)) = &self.playlist {
+            if !Playlist::read(path)?
+                .is_some_and(|list| list.discs == *expected && list.systems.contains(&self.system))
+            {
+                return Err("The playlist changed. Scan again before playing.".into());
+            }
+        } else if catalog::playlist(&self.game) {
+            return Err("Scan again to check this playlist.".into());
+        }
         require_file(
             &self.game,
             "Game file",

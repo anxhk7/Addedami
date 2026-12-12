@@ -46,6 +46,7 @@ pub(super) struct Selection {
 
 impl Library {
     pub fn choices(&self, path: &Path) -> impl Iterator<Item = Candidate> {
+        let list = self.playlists.get(&key(path));
         self.installs
             .iter()
             .enumerate()
@@ -55,7 +56,10 @@ impl Library {
                     .systems
                     .iter()
                     .copied()
-                    .filter(move |id| catalog::accepts(id, path))
+                    .filter(move |id| {
+                        catalog::accepts(id, path)
+                            && list.is_none_or(|list| list.systems.contains(id))
+                    })
                     .map(move |id| (index, id))
             })
     }
@@ -80,6 +84,28 @@ impl Library {
                 install,
                 system,
                 code: None,
+            });
+        }
+        if let Some(list) = self.playlists.get(id) {
+            let mut options = scope
+                .candidates(path)
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .filter(|(_, system)| list.systems.contains(system));
+            let scoped = options.next();
+            let (install, system) = scoped
+                .or_else(|| self.choices(path).next())
+                .ok_or("No compatible emulator found for the discs in this playlist.")?;
+            if ((scope.mixed || scoped.is_none()) && list.systems.len() > 1)
+                || options.any(|(_, other)| other != system)
+            {
+                return Err("Choose one console and emulator for the entire playlist.".into());
+            }
+            return Ok(Selection {
+                install,
+                system,
+                code: list.code.clone(),
             });
         }
         let options = scope
