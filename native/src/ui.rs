@@ -71,6 +71,7 @@ pub struct App {
     trusted: HashSet<PathBuf>,
     details: Option<launch::Details>,
     starting: Option<launch::Startup>,
+    shortcut: Option<launch::Shortcut>,
 }
 
 impl App {
@@ -165,6 +166,7 @@ impl App {
             trusted: HashSet::new(),
             details: None,
             starting: None,
+            shortcut: None,
         }
     }
 
@@ -432,6 +434,12 @@ impl App {
                 ui.add(Label::new(format!("Starting {}…", startup.title)).truncate());
             });
         }
+        if matches!(self.shortcut, Some(launch::Shortcut::Writing(_))) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Creating desktop shortcut…");
+            });
+        }
         if let Some(message) = self.message.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(Color32::LIGHT_RED, message);
@@ -588,6 +596,17 @@ impl App {
                         response.context_menu(|ui| {
                             if ui.button("Launch details…").clicked() {
                                 inspect = Some(index);
+                                ui.close();
+                                return;
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.shortcut.is_none(),
+                                    Button::new("Create desktop shortcut…"),
+                                )
+                                .clicked()
+                            {
+                                self.shortcut = Some(launch::Shortcut::Confirm(index));
                                 ui.close();
                                 return;
                             }
@@ -1138,6 +1157,7 @@ impl App {
         self.rename_game(ctx);
         self.choose_match(ctx);
         self.launch_details(ctx);
+        self.desktop_shortcut(ctx);
         if let Some(index) = self.confirm {
             let exe = &self.lib.installs[self.lib.games[index].install].path;
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {

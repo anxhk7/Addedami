@@ -28,8 +28,8 @@ favorite with an XInput controller.
   supports PC games, desktop apps and emulators.
   [Read the 0.3.0 guide](https://github.com/anxhk7/Addedami/blob/v0.3.0/README.md).
 - **[Native preview](https://github.com/anxhk7/Addedami/releases)** focuses
-  on emulators. Look for `v0.4.0-beta.1` under prereleases when available.
-  [Read the beta notes](native/releases/v0.4.0-beta.1.md).
+  on emulators. Choose the latest Windows x64 prerelease.
+  [Read the first beta notes](native/releases/v0.4.0-beta.1.md).
 
 ## Try the native preview
 
@@ -120,7 +120,7 @@ cargo run --manifest-path native/Cargo.toml --release --locked
 ```
 
 See the [native guide](native/README.md) for tests, performance checks,
-installer builds and release targets.
+installer builds and the [roadmap](native/README.md#roadmap).
 
 ## License
 

@@ -24,6 +24,64 @@ impl Preview {
 }
 
 #[test]
+fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
+    let mut ui = Preview::new();
+    let store::Location::Temporary(root) = &ui.app.location else {
+        unreachable!()
+    };
+    let desktop = root.path().join("Desktop");
+    fs::create_dir(&desktop).unwrap();
+    let size = vec2(800., 540.);
+    let title = ui.app.lib.games[0].name.clone();
+    let open = |ui: &mut Preview| {
+        let frame = ui.frame_at(size, vec![]);
+        let pos = text_positions(&frame, &title)[0].center();
+        ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            ui.frame_at(
+                size,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Secondary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        ui.frame_at(size, vec![]);
+        let menu = ui.frame_at(size, vec![]);
+        ui.click(
+            size,
+            text_positions(&menu, "Create desktop shortcut…")[0].center(),
+        );
+        ui.frame_at(size, vec![]);
+        let modal = ui.frame_at(size, vec![]);
+        assert!(matches!(
+            ui.app.shortcut,
+            Some(launch::Shortcut::Confirm(0))
+        ));
+        let button = text_positions(&modal, "Create shortcut")[0];
+        assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(button));
+        button.center()
+    };
+    open(&mut ui);
+    ui.press(Key::Escape);
+    assert!(ui.app.shortcut.is_none());
+    assert_eq!(fs::read_dir(&desktop).unwrap().count(), 0);
+    let pos = open(&mut ui);
+    ui.click(size, pos);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.shortcut.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame_at(size, vec![]);
+    }
+    assert!(ui.app.notice.is_some(), "{:?}", ui.app.message);
+    assert!(desktop.join(format!("{title}.lnk")).is_file());
+    assert!(ui.app.trusted.is_empty() && ui.app.starting.is_none());
+}
+
+#[test]
 fn compact_import_review_keeps_actions_visible_and_can_be_declined() {
     let mut ui = Preview::new();
     let size = vec2(800., 540.);

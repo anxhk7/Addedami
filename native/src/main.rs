@@ -10,6 +10,7 @@ mod library;
 mod navigation;
 mod providers;
 mod saves;
+mod shortcut;
 mod store;
 mod thumbnails;
 mod ui;

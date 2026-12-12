@@ -3,6 +3,7 @@ use super::*;
 impl App {
     pub(super) fn obstructed(&self, ctx: &Context) -> bool {
         self.settings
+            || matches!(self.shortcut, Some(launch::Shortcut::Confirm(_)))
             || self.details.is_some()
             || self.backups.is_some()
             || self.review
@@ -47,6 +48,8 @@ impl App {
             if close {
                 if Popup::is_any_open(ctx) {
                     Popup::close_all(ctx);
+                } else if matches!(self.shortcut, Some(launch::Shortcut::Confirm(_))) {
+                    self.shortcut = None;
                 } else if self.details.is_some() {
                     self.details = None;
                 } else if self.backups.is_some() {

@@ -1,6 +1,7 @@
 # Addedami for emulators
 
-The Windows x64 preview is preparing for **0.4.0-beta.1**. The main screen
+The [first Windows x64 beta](https://github.com/anxhk7/Addedami/releases/tag/v0.4.0-beta.1)
+is available. This branch includes changes for **0.4.0-beta.2**. The main screen
 puts game covers, console filters and search together. The launcher runs as
 a single native process using Rust and egui through eframe. The 0.3.0
 installer, updater and Electron app remain separate.
@@ -12,6 +13,7 @@ installer, updater and Electron app remain separate.
 Find the [prerelease](https://github.com/anxhk7/Addedami/releases) for
 your version. Download the installer and its matching `.sha256` file
 into the same folder. In PowerShell, check the download from that folder.
+Set `$setup` to the exact filename of the version you downloaded.
 
 ```powershell
 $setup = 'Addedami-Native-Preview-0.4.0-beta.1-x64-Setup.exe'
@@ -74,6 +76,27 @@ The Rust app saves its own changes in
 - Right-click a game and choose **Choose cover** to save a local PNG or
   JPEG. **Reset cover** removes that choice and restores automatic selection.
 
+### Create a desktop shortcut (beta 2)
+
+Right-click a game and choose **Create desktop shortcut…**. Verify both
+paths, then choose **Create shortcut**. Open the new Windows shortcut to
+start the game with the same emulator, options and working directory as
+the cover in Addedami. Addedami can stay closed. Windows starts the
+emulator directly, so the shortcut skips Addedami's session trust prompt.
+Creating it does not grant trust inside Addedami.
+
+Addedami checks for a miniature save icon first, including GameCube and
+Wii saves in Dolphin and PlayStation memory cards in DuckStation. It uses
+the first readable frame. If no save icon is available, it tries an
+embedded or imported game icon, a local or cached cover, then the
+emulator's own icon. It never downloads art to create a shortcut.
+Generated icons live under `%LOCALAPPDATA%\Addedami Native\shortcut-icons`.
+
+Each shortcut captures the paths and artwork at creation time. Recreate
+it after moving files, changing the emulator or creating a new save.
+Existing desktop files stay in place. Name collisions get a number.
+Removing the shortcut leaves the library, game and saves intact.
+
 ## Build the Windows installer
 
 Install NSIS 3 alongside the Windows build tools listed above. In
@@ -120,7 +143,7 @@ Add notes at `native/releases/v<version>.md`. After building the installer,
 verify the intended tag from the repository root.
 
 ```powershell
-.\native\windows\Test-PreviewRelease.ps1 -Tag v0.4.0-beta.1
+.\native\windows\Test-PreviewRelease.ps1 -Tag v0.4.0-beta.2
 ```
 
 Pull requests and pushes to main run the Rust checks, Windows launch
@@ -350,7 +373,7 @@ database, reports header reuse, counts available art and validates launch
 commands by emulator without starting one. Its timer covers discovery
 through sorting. Neither test measures time to the first rendered frame.
 
-`windows_launch_profiles` runs two checks. The first compiles a temporary
+`windows_launch_profiles` runs three checks. The first compiles a temporary
 argument recorder with `rustc` and runs it under the Windows filename of
 each of the 32 profiles.
 It checks the working directory, argument boundaries, Unicode paths,
@@ -358,7 +381,9 @@ early errors and a process that stays open past the startup check. The test
 uses synthetic game files. The second imports a game, removes its entry
 from the temporary source profile, rescans and clicks the imported card.
 It verifies that the recorder receives the original path as a single
-argument in the emulator directory. Neither check opens a real emulator.
+argument in the emulator directory. The third asks the Windows shell to
+open a temporary desktop shortcut and checks the arguments and working
+directory received by the recorder. All three use disposable files.
 
 `live_providers` checks all three artwork sources over the network with
 fixed public IDs and a temporary cache.
@@ -406,14 +431,32 @@ throughout the run. Repeat on the same machine and compare medians.
    Physical controller testing passed. Visual review of the installed
    preview and broader gameplay checks remain open.
 
-### 0.4.0 release targets
+### Release plan
 
-These dates are provisional. Keep 0.3.0 available while testing the native
-Windows build.
+Release when the build is ready. Keep 0.3.0 available while the native
+preview is in testing. The first beta shipped on December 11, 2026.
 
-| Target       | Milestone      | Remaining work                                                                      |
-| ------------ | -------------- | ----------------------------------------------------------------------------------- |
-| Dec 14, 2026 | Feature freeze | Review the installed dialogs at Windows display scale and spot-check more consoles. |
-| Dec 16, 2026 | 0.4.0-beta.1   | Review the package, push the beta tag and check both published downloads.           |
-| Dec 21, 2026 | 0.4.0-rc.1     | Address beta findings and verify upgrades and rollback.                             |
-| Dec 28, 2026 | 0.4.0          | Switch stable publishing to Rust after compatibility and migration checks pass.     |
+- **Next beta** — Desktop shortcuts with miniature save icons, fixes from
+  beta feedback and more checks with real emulators.
+- **Release candidate** — Verify upgrades and rollback, review the
+  installed interface at different Windows display scales and resolve
+  outstanding release blockers.
+- **Stable 0.4.0** — Switch stable publishing to Rust once the release
+  candidate passes compatibility and migration checks.
+
+### Feature priorities
+
+These priorities guide development independently of release dates.
+
+1. **Discovery and importing.** Find more portable installations and
+   read game directories from more emulator settings. Add individual game
+   files and support dragging files and folders into the library.
+2. **Game formats and launch options.** Group multi-disc games and support
+   M3U playlists, compressed ROMs in ZIP and 7z archives, RetroArch core
+   discovery and selection, and per-game launch settings.
+3. **Library maintenance.** Detect duplicates across folders, reduce
+   repeated scanning and provide automatic updates for the native app.
+4. **Browsing and personalization.** Add recently played games and playtime,
+   richer game metadata, artwork selection, custom collections and sorting.
+5. **Later controller work.** Build a fullscreen interface navigable
+   entirely by controller. Keep current keyboard, mouse and XInput support.
