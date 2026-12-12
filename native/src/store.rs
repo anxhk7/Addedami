@@ -9,9 +9,7 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-mod migration;
 mod recovery;
-pub use migration::check_migration;
 pub use recovery::BackupFile;
 const VERSION: i64 = 3;
 
@@ -46,11 +44,35 @@ pub enum Update {
     Cover(usize),
 }
 
-pub fn run(change: Change, saving: Option<Sender<()>>) -> std::result::Result<Update, String> {
-    let root = dirs::data_local_dir()
-        .ok_or("Local AppData is unavailable")?
-        .join("Addedami Native");
-    run_at(&root, change, saving, None).map_err(|e| e.to_string())
+// Each worker keeps its own reference to the disposable profile. A refresh or
+// restore in the installed check must never fall back to the Windows profile.
+#[derive(Clone)]
+pub enum Location {
+    User,
+    Temporary(Arc<tempfile::TempDir>),
+}
+
+impl Location {
+    pub fn root(&self) -> Option<PathBuf> {
+        let base = match self {
+            Self::User => dirs::data_local_dir()?,
+            Self::Temporary(dir) => dir.path().to_owned(),
+        };
+        Some(base.join("Addedami Native"))
+    }
+
+    pub fn run(
+        &self,
+        change: Change,
+        saving: Option<Sender<()>>,
+    ) -> std::result::Result<Update, String> {
+        let root = self.root().ok_or("Local AppData is unavailable")?;
+        let profile = match self {
+            Self::User => None,
+            Self::Temporary(dir) => Some(dir.path().join("Addedami")),
+        };
+        run_at(&root, change, saving, profile.as_deref()).map_err(|e| e.to_string())
+    }
 }
 
 fn run_at(

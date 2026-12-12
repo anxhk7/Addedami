@@ -1,27 +1,10 @@
+use super::preview::{Preview, key, text_positions};
 use super::*;
-use std::fs;
-
-struct Preview {
-    ctx: Context,
-    app: App,
-    _root: tempfile::TempDir,
-}
-
-fn key(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers,
-    }
-}
+use std::{fs, sync::Arc};
 
 impl Preview {
     fn new() -> Self {
-        let ctx = Context::default();
-        let mut app = App::empty(&ctx);
-        let root = tempfile::tempdir().unwrap();
+        let root = Arc::new(tempfile::tempdir().unwrap());
         let path = root.path();
         fs::create_dir(path.join("roms")).unwrap();
         fs::write(path.join("mGBA.exe"), []).unwrap();
@@ -33,64 +16,43 @@ impl Preview {
         let lib = library::collect(path, None, vec![], vec![path.into()]);
         let (tx, rx) = mpsc::channel();
         tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
-        app.scan = Some(rx);
-        let mut preview = Self {
-            ctx,
-            app,
-            _root: root,
-        };
+        let mut preview = Self::isolated(root);
+        preview.app.scan = Some(rx);
         preview.frame(vec![]);
         preview
     }
-
-    fn frame(&mut self, events: Vec<Event>) {
-        self.frame_at(vec2(1180., 760.), events);
-    }
-
-    fn frame_at(&mut self, size: Vec2, events: Vec<Event>) -> FullOutput {
-        let mut raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-            events,
-            ..Default::default()
-        };
-        self.app.read_controls(&self.ctx, &mut raw);
-        self.ctx.run(raw, |ctx| self.app.draw(ctx))
-    }
-
-    fn click(&mut self, size: Vec2, pos: Pos2) {
-        self.frame_at(size, vec![Event::PointerMoved(pos)]);
-        for pressed in [true, false] {
-            self.frame_at(
-                size,
-                vec![Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                }],
-            );
-        }
-    }
-
-    fn press(&mut self, button: Key) {
-        self.frame(vec![
-            key(button, true, Modifiers::NONE),
-            key(button, false, Modifiers::NONE),
-        ]);
-    }
 }
 
-fn text_positions(frame: &FullOutput, label: &str) -> Vec<Rect> {
-    frame
-        .shapes
-        .iter()
-        .filter_map(|item| {
-            let Shape::Text(text) = &item.shape else {
-                return None;
-            };
-            (text.galley.text() == label).then(|| text.galley.rect.translate(text.pos.to_vec2()))
-        })
-        .collect()
+#[test]
+fn compact_import_review_keeps_actions_visible_and_can_be_declined() {
+    let mut ui = Preview::new();
+    let size = vec2(800., 540.);
+    let mut legacy = library::Legacy::default();
+    for game in &ui.app.lib.games {
+        let mut entry = library::Entry::default();
+        entry.target = game.path.clone();
+        entry.emulator = ui.app.lib.installs[game.install].emu.id.into();
+        legacy.entries.push(entry);
+    }
+    legacy.skipped = 2;
+    ui.app.lib.legacy = Arc::new(legacy);
+    ui.app.lib.first_run = true;
+    let frame = ui.frame_at(size, vec![]);
+    ui.click(size, text_positions(&frame, "Review import…")[0].center());
+    assert!(ui.app.review);
+    ui.frame_at(size, vec![]);
+    let review = ui.frame_at(size, vec![]);
+    let bounds = Rect::from_min_size(Pos2::ZERO, size);
+    let import = text_positions(&review, "Import snapshot")[0];
+    assert!(bounds.contains_rect(import.expand(8.)));
+    ui.click(size, text_positions(&review, "Close")[0].center());
+    assert!(!ui.app.review && ui.app.lib.first_run);
+    let frame = ui.frame_at(size, vec![]);
+    ui.click(
+        size,
+        text_positions(&frame, "Keep reading live")[0].center(),
+    );
+    assert!(!ui.app.lib.first_run && !ui.app.lib.imported && ui.app.scan.is_none());
 }
 
 #[test]
