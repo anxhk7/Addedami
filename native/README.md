@@ -653,8 +653,8 @@ preview is in testing. The first beta shipped on December 11, 2026.
 
 - **Next beta** — Desktop shortcuts with miniature save icons, expanded
   discovery, file and folder imports, multi-disc games, M3U playlists,
-  compressed ROMs, RetroArch cores, per-game launch settings, fixes from
-  beta feedback and more checks with real emulators.
+  compressed ROMs, RetroArch cores, per-game launch settings, a carousel
+  layout, fixes from beta feedback and more checks with real emulators.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
   outstanding release blockers.
