@@ -643,3 +643,274 @@ fn favorite_edit_keeps_selection_after_filter_shrinks() {
     assert_eq!(ui.app.visible, vec![0]);
     assert_eq!(ui.app.cursor.pos, 0);
 }
+
+#[test]
+fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_grid() {
+    use crate::store::ViewLayout;
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let path = root.path();
+    fs::create_dir(path.join("roms")).unwrap();
+    fs::write(path.join("mGBA.exe"), []).unwrap();
+    fs::write(path.join("Snes9x.exe"), []).unwrap();
+    fs::write(path.join("roms/Alpha.gba"), []).unwrap();
+    fs::write(path.join("roms/Beta.gba"), []).unwrap();
+    fs::write(path.join("roms/Final.sfc"), []).unwrap();
+
+    let wait_scan = |ui: &mut Preview| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.app.scan.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+            ui.frame(vec![]);
+        }
+        assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    };
+
+    let mut ui = Preview::isolated(root.clone());
+    ui.app
+        .location
+        .run(
+            Change::Emulator("mgba".into(), Some(path.join("mGBA.exe"))),
+            None,
+        )
+        .unwrap();
+    ui.app
+        .location
+        .run(
+            Change::Emulator("snes9x".into(), Some(path.join("Snes9x.exe"))),
+            None,
+        )
+        .unwrap();
+    ui.app
+        .location
+        .run(Change::AddFolder("mgba".into(), path.join("roms")), None)
+        .unwrap();
+    ui.app
+        .location
+        .run(Change::AddFolder("snes9x".into(), path.join("roms")), None)
+        .unwrap();
+    ui.app.run(&ui.ctx, Change::Refresh);
+    wait_scan(&mut ui);
+    assert_eq!(ui.app.layout(), ViewLayout::Grid);
+
+    let frame = ui.frame_at(vec2(1180., 760.), vec![]);
+    let gba = text_positions(&frame, "Game Boy Advance")[0].center();
+    ui.click(vec2(1180., 760.), gba);
+    assert_eq!(ui.app.filter, "Game Boy Advance");
+    assert_eq!(ui.app.layout(), ViewLayout::Grid);
+
+    let chip = ui
+        .ctx
+        .read_response(Id::new("layout carousel"))
+        .unwrap()
+        .rect;
+    ui.click(vec2(1180., 760.), chip.center());
+    assert!(ui.app.scan.is_none());
+    assert_eq!(ui.app.layout(), ViewLayout::Carousel);
+
+    let snes =
+        text_positions(&ui.frame_at(vec2(1180., 760.), vec![]), "Super Nintendo")[0].center();
+    ui.click(vec2(1180., 760.), snes);
+    assert_eq!(ui.app.layout(), ViewLayout::Grid);
+
+    // Choices made during a scan survive its result and are all saved.
+    let rescanned = ui.app.location.run(Change::Refresh, None).unwrap();
+    let (tx, rx) = mpsc::channel();
+    ui.app.scan = Some(rx);
+    ui.app.set_layout(ViewLayout::Carousel);
+    ui.app.filter = "All games";
+    ui.app.filter_games();
+    ui.app.set_layout(ViewLayout::Carousel);
+    tx.send(Ok((rescanned, None))).unwrap();
+    ui.frame(vec![]);
+    assert!(ui.app.scan.is_none());
+    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert_eq!(ui.app.layout(), ViewLayout::Carousel);
+    ui.app.filter = "Super Nintendo";
+    ui.app.filter_games();
+    assert_eq!(ui.app.layout(), ViewLayout::Carousel);
+    ui.app.set_layout(ViewLayout::Grid);
+
+    // Dropping the app waits for queued saves.
+    drop(ui);
+
+    let mut restarted = Preview::isolated(root);
+    restarted.app.run(&restarted.ctx, Change::Refresh);
+    wait_scan(&mut restarted);
+    assert_eq!(restarted.app.filter, "All games");
+    restarted.app.filter = "Game Boy Advance";
+    restarted.app.filter_games();
+    assert_eq!(restarted.app.layout(), ViewLayout::Carousel);
+    restarted.app.filter = "All games";
+    restarted.app.filter_games();
+    assert_eq!(restarted.app.layout(), ViewLayout::Carousel);
+    restarted.app.filter = "Super Nintendo";
+    restarted.app.filter_games();
+    assert_eq!(restarted.app.layout(), ViewLayout::Grid);
+}
+
+#[test]
+fn carousel_right_then_enter_launches_second_game_and_asks_for_trust() {
+    let mut ui = Preview::new();
+    ui.press(Key::V);
+    // Saving the layout must not hold up play.
+    assert!(ui.app.scan.is_none());
+    assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
+    let second = ui.app.visible[1];
+    ui.press(Key::ArrowRight);
+    assert_eq!(ui.app.cursor.pos, 1);
+    ui.press(Key::Enter);
+    assert_eq!(ui.app.confirm, Some(second));
+    assert!(ui.app.trusted.is_empty() && ui.app.starting.is_none());
+}
+
+#[test]
+fn layout_stays_put_when_it_could_not_be_saved() {
+    let mut ui = Preview::new();
+    ui.app.lib.recovery_needed = true;
+    ui.press(Key::V);
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    let chip = ui
+        .ctx
+        .read_response(Id::new("layout carousel"))
+        .unwrap()
+        .rect;
+    ui.click(size, chip.center());
+    assert_eq!(ui.app.layout(), store::ViewLayout::Grid);
+    assert!(ui.app.layouts.is_none());
+}
+
+#[test]
+fn toggling_layout_keeps_the_same_selected_game() {
+    let mut ui = Preview::new();
+    ui.press(Key::Home);
+    for _ in 0..3 {
+        ui.press(Key::ArrowRight);
+    }
+    assert_eq!(ui.app.cursor.pos, 3);
+    let selected_name = ui.app.lib.games[ui.app.visible[3]].name.clone();
+
+    ui.press(Key::V);
+    assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
+    assert_eq!(ui.app.cursor.pos, 3);
+    let frame = ui.frame_at(vec2(1180., 760.), vec![]);
+    assert!(!text_positions(&frame, &selected_name).is_empty());
+    assert!(!text_positions(&frame, "4 of 41").is_empty());
+
+    ui.press(Key::V);
+    assert_eq!(ui.app.layout(), store::ViewLayout::Grid);
+    assert_eq!(ui.app.cursor.pos, 3);
+}
+
+#[test]
+fn layout_toggle_chips_keep_the_same_rect_across_layouts_and_search() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let measure = |ui: &mut Preview| {
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        (
+            ui.ctx.read_response(Id::new("layout grid")).unwrap().rect,
+            ui.ctx
+                .read_response(Id::new("layout carousel"))
+                .unwrap()
+                .rect,
+            text_positions(&frame, "Grid")[0],
+            text_positions(&frame, "Carousel")[0],
+        )
+    };
+
+    let baseline = measure(&mut ui);
+    ui.press(Key::V);
+    assert_eq!(measure(&mut ui), baseline);
+
+    ui.app.query = "Game 0".into();
+    ui.app.filter_games();
+    assert_eq!(measure(&mut ui), baseline);
+
+    ui.app.query = "no matches anywhere".into();
+    ui.app.filter_games();
+    assert_eq!(measure(&mut ui), baseline);
+
+    ui.press(Key::V);
+    assert_eq!(measure(&mut ui), baseline);
+}
+
+#[test]
+fn carousel_mouse_click_wheel_and_context_menu_work() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.press(Key::V);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&frame, "1 of 41").is_empty());
+
+    // Clicking a side case selects it instead of launching.
+    let second_index = ui.app.visible[1];
+    let side = ui
+        .ctx
+        .read_response(Id::new(("carousel", second_index)))
+        .unwrap()
+        .rect;
+    ui.click(size, pos2(side.right() - 12.0, side.center().y));
+    assert_eq!(ui.app.cursor.pos, 1);
+    assert!(ui.app.confirm.is_none());
+
+    // Scrolling the wheel steps to the next case.
+    let center = ui
+        .ctx
+        .read_response(Id::new(("carousel", second_index)))
+        .unwrap()
+        .rect
+        .center();
+    ui.frame_at(size, vec![Event::PointerMoved(center)]);
+    ui.frame_at(
+        size,
+        vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, -1.0),
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    assert_eq!(ui.app.cursor.pos, 2);
+
+    // Right-clicking opens the shared game context menu.
+    let third_index = ui.app.visible[2];
+    ui.frame_at(size, vec![]);
+    let third_center = ui
+        .ctx
+        .read_response(Id::new(("carousel", third_index)))
+        .unwrap()
+        .rect
+        .center();
+    ui.frame_at(size, vec![Event::PointerMoved(third_center)]);
+    for pressed in [true, false] {
+        ui.frame_at(
+            size,
+            vec![Event::PointerButton {
+                pos: third_center,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    let details = text_positions(&menu, "Launch details…")[0].center();
+    ui.click(size, details);
+    assert!(ui.app.details.is_some());
+    ui.press(Key::Escape);
+    assert!(ui.app.details.is_none());
+
+    // Clicking the centre case asks for session trust before launching.
+    ui.frame_at(size, vec![]);
+    let center_rect = ui
+        .ctx
+        .read_response(Id::new(("carousel", third_index)))
+        .unwrap()
+        .rect;
+    ui.click(size, center_rect.center());
+    assert_eq!(ui.app.confirm, Some(third_index));
+}

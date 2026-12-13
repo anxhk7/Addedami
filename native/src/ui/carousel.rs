@@ -1,0 +1,675 @@
+use super::*;
+use crate::catalog;
+use eframe::egui::epaint::{Mesh, Vertex};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+};
+
+/// Distance from the center case to its neighbor, in case widths.
+pub const FIRST_GAP: f32 = 0.8;
+/// Distance between cases past the first neighbor, in case widths.
+pub const GAP: f32 = 0.58;
+/// Height of the reflection under the cases, in case widths.
+pub const REFLECTION: f32 = 0.16;
+/// Room above the center case, in case widths.
+const HEADROOM: f32 = 0.06;
+/// The widest a standard case gets, in px.
+const MAX_CASE: f32 = 300.0;
+/// The stage height at which cases reach full size; more is empty room.
+pub const MAX_STAGE: f32 = MAX_CASE * (1.5 + REFLECTION + HEADROOM);
+/// Wheel travel that moves one cover, for a touchpad's small deltas.
+const WHEEL_STEP: f32 = 60.0;
+/// Glide time constant in seconds: quick, never floaty.
+const GLIDE_SECONDS: f32 = 0.065;
+/// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
+const STRIPS: usize = 8;
+/// Height reserved below the stage for the title, console, play action and counter.
+const CAPTION_HEIGHT: f32 = 108.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CoverLayout {
+    pub case_width: f32,
+    pub reach: usize,
+    pub perspective: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelResult {
+    pub steps: i32,
+    pub left: f32,
+}
+
+#[derive(Default)]
+pub struct State {
+    position: Option<f32>,
+    wheel: f32,
+}
+
+impl State {
+    pub fn snap(&mut self) {
+        self.position = None;
+        self.wheel = 0.0;
+    }
+
+    pub fn advance(&mut self, ctx: &Context, target: usize) -> f32 {
+        let target = target as f32;
+        let current = match self.position {
+            Some(pos) => pos,
+            None => {
+                self.position = Some(target);
+                return target;
+            }
+        };
+        if (current - target).abs() < f32::EPSILON {
+            self.position = Some(target);
+            return target;
+        }
+        let dt = ctx.input(|i| i.stable_dt);
+        let next = glide_step(current, target, dt, animations_enabled());
+        self.position = Some(next);
+        if (next - target).abs() > 0.0 {
+            ctx.request_repaint();
+        }
+        next
+    }
+}
+
+pub fn glide_step(current: f32, target: f32, dt: f32, animate: bool) -> f32 {
+    if !animate {
+        return target;
+    }
+    let dt = dt.max(0.0);
+    let eased = target + (current - target) * (-dt / GLIDE_SECONDS).exp();
+    if (eased - target).abs() < 0.002 {
+        target
+    } else {
+        eased
+    }
+}
+
+fn animations_enabled() -> bool {
+    let mut enabled: i32 = 1;
+    // SAFETY: `enabled` is a writable 32-bit BOOL for SPI_GETCLIENTAREAANIMATION.
+    let ok = unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0)
+    };
+    ok == 0 || enabled != 0
+}
+
+pub fn cover_layout(stage_width: f32, stage_height: f32) -> CoverLayout {
+    let case_width = (stage_height / (1.5 + REFLECTION + HEADROOM)).clamp(60.0, MAX_CASE);
+    let room = stage_width / 2.0 - case_width * FIRST_GAP;
+    let extra = (room / (case_width * GAP)).ceil().max(0.0) as usize;
+    let reach = 1 + extra + 1;
+    let perspective = (stage_width * 1.1).max(1500.0);
+    CoverLayout {
+        case_width,
+        reach,
+        perspective,
+    }
+}
+
+pub fn case_scale(shape: f32) -> f32 {
+    if shape <= 2.0 / 3.0 {
+        shape * 1.5
+    } else {
+        (shape * 1.5).sqrt()
+    }
+}
+
+pub fn wheel_steps(carried: f32, delta: f32) -> WheelResult {
+    if delta == 0.0 {
+        return WheelResult {
+            steps: 0,
+            left: carried,
+        };
+    }
+    if delta.abs() >= WHEEL_STEP {
+        return WheelResult {
+            steps: delta.signum() as i32,
+            left: 0.0,
+        };
+    }
+    let travel = carried + delta;
+    let steps = (travel / WHEEL_STEP).trunc() as i32;
+    WheelResult {
+        steps,
+        left: travel - steps as f32 * WHEEL_STEP,
+    }
+}
+
+/// Covers to move for one frame's wheel events. Each event counts on its own:
+/// summed first, three mouse notches in one frame would move one cover.
+pub fn wheel_frame(carried: f32, deltas: impl IntoIterator<Item = f32>) -> WheelResult {
+    deltas.into_iter().fold(
+        WheelResult {
+            steps: 0,
+            left: carried,
+        },
+        |total, delta| {
+            let step = wheel_steps(total.left, delta);
+            WheelResult {
+                steps: total.steps + step.steps,
+                left: step.left,
+            }
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+struct CaseGeometry {
+    stage_center_x: f32,
+    floor_y: f32,
+    origin_y: f32,
+    perspective: f32,
+    tx: f32,
+    ty: f32,
+    tz: f32,
+    cos_a: f32,
+    sin_a: f32,
+    scale: f32,
+    case_w: f32,
+    case_h: f32,
+    brightness: f32,
+}
+
+impl CaseGeometry {
+    fn new(stage: Rect, layout: CoverLayout, offset: f32, shape: f32) -> Self {
+        let a = offset.abs();
+        let s = if offset == 0.0 { 0.0 } else { offset.signum() };
+        let w = layout.case_width;
+        let tx = s * (a.min(1.0) * FIRST_GAP + (a - 1.0).max(0.0) * GAP) * w;
+        let ty = a.min(4.0).powi(2) * w * 0.008;
+        let tz = a.min(3.0) * w * -0.2;
+        let angle = offset.clamp(-1.4, 1.4) * 26.0_f32.to_radians();
+        let scale = 1.0 - a.min(3.0) * 0.02;
+        let brightness = (1.0 - a.min(3.0) * 0.06).clamp(0.75, 1.0);
+        let case_w = w * case_scale(shape);
+        let case_h = case_w / shape;
+        let floor_y = stage.bottom() - w * REFLECTION;
+        let origin_y = floor_y - w * 0.75;
+        Self {
+            stage_center_x: stage.center().x,
+            floor_y,
+            origin_y,
+            perspective: layout.perspective,
+            tx,
+            ty,
+            tz,
+            cos_a: angle.cos(),
+            sin_a: angle.sin(),
+            scale,
+            case_w,
+            case_h,
+            brightness,
+        }
+    }
+
+    fn project(&self, u: f32, ly: f32) -> Pos2 {
+        let lx = (u - 0.5) * self.case_w;
+        let rx = lx * self.scale * self.cos_a;
+        let rz = -lx * self.scale * self.sin_a;
+        let wx = self.tx + rx;
+        let wy = (self.floor_y - self.origin_y) + self.ty + ly * self.scale;
+        let wz = self.tz + rz;
+        let denom = (self.perspective - wz).max(1.0);
+        let k = self.perspective / denom;
+        pos2(self.stage_center_x + wx * k, self.origin_y + wy * k)
+    }
+
+    fn corners(&self) -> [Pos2; 4] {
+        [
+            self.project(0.0, -self.case_h),
+            self.project(1.0, -self.case_h),
+            self.project(1.0, 0.0),
+            self.project(0.0, 0.0),
+        ]
+    }
+
+    fn bounds(&self) -> Rect {
+        let [tl, tr, br, bl] = self.corners();
+        Rect::from_min_max(
+            pos2(tl.x.min(bl.x), tl.y.min(tr.y)),
+            pos2(tr.x.max(br.x), bl.y.max(br.y)),
+        )
+    }
+
+    fn inner_rect(&self) -> Rect {
+        let [tl, tr, br, bl] = self.corners();
+        let left = tl.x.max(bl.x);
+        let right = tr.x.min(br.x);
+        let top = tl.y.max(tr.y);
+        let bottom = bl.y.min(br.y);
+        Rect::from_min_max(pos2(left, top), pos2(right.max(left), bottom.max(top)))
+    }
+    fn paint_quad(
+        &self,
+        painter: &Painter,
+        texture: Option<TextureId>,
+        ly: [f32; 2],
+        v: [f32; 2],
+        colors: [Color32; 2],
+    ) {
+        let mut mesh = match texture {
+            Some(id) => Mesh::with_texture(id),
+            None => Mesh::default(),
+        };
+        for step in 0..=STRIPS {
+            let u = step as f32 / STRIPS as f32;
+            let (uv_top, uv_bottom) = if texture.is_some() {
+                (pos2(u, v[0]), pos2(u, v[1]))
+            } else {
+                (Pos2::ZERO, Pos2::ZERO)
+            };
+            mesh.vertices.push(Vertex {
+                pos: self.project(u, ly[0]),
+                uv: uv_top,
+                color: colors[0],
+            });
+            mesh.vertices.push(Vertex {
+                pos: self.project(u, ly[1]),
+                uv: uv_bottom,
+                color: colors[1],
+            });
+        }
+        for step in 0..STRIPS {
+            let base = (step * 2) as u32;
+            mesh.indices
+                .extend_from_slice(&[base, base + 1, base + 3, base, base + 3, base + 2]);
+        }
+        painter.add(Shape::mesh(mesh));
+    }
+}
+
+fn shaded(color: Color32, brightness: f32, alpha: u8) -> Color32 {
+    let scale = brightness * (alpha as f32 / 255.0);
+    Color32::from_rgba_premultiplied(
+        (color.r() as f32 * scale).round() as u8,
+        (color.g() as f32 * scale).round() as u8,
+        (color.b() as f32 * scale).round() as u8,
+        alpha,
+    )
+}
+
+impl App {
+    pub(super) fn carousel_view(&mut self, ui: &mut Ui) {
+        let len = self.visible.len();
+        if len == 0 {
+            return;
+        }
+        let target = self.cursor.pos.min(len - 1);
+        self.cursor.pos = target;
+        let position = self.carousel.advance(ui.ctx(), target);
+
+        let avail = ui.available_size();
+        let stage_height = (avail.y - CAPTION_HEIGHT).clamp(160.0, MAX_STAGE);
+        let total_height = stage_height + CAPTION_HEIGHT;
+        if avail.y > total_height {
+            ui.add_space((avail.y - total_height) * 0.45);
+        }
+
+        let (stage_rect, _) = ui.allocate_exact_size(vec2(avail.x, stage_height), Sense::hover());
+        let layout = cover_layout(stage_rect.width(), stage_rect.height());
+
+        if !self.obstructed(ui.ctx())
+            && self.confirm.is_none()
+            && ui.input(|i| {
+                i.pointer
+                    .hover_pos()
+                    .is_some_and(|p| stage_rect.contains(p))
+            })
+        {
+            let deltas: Vec<f32> = ui.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::MouseWheel { unit, delta, .. } => {
+                            let scale = match unit {
+                                MouseWheelUnit::Point => 1.0,
+                                MouseWheelUnit::Line | MouseWheelUnit::Page => WHEEL_STEP,
+                            };
+                            let axis = if delta.x.abs() > delta.y.abs() {
+                                delta.x
+                            } else {
+                                delta.y
+                            };
+                            Some(-axis * scale)
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            });
+            let step = wheel_frame(self.carousel.wheel, deltas);
+            self.carousel.wheel = step.left;
+            if step.steps != 0 {
+                self.cursor.pos = (self.cursor.pos as isize + step.steps as isize)
+                    .clamp(0, (len - 1) as isize) as usize;
+                self.cursor.reveal = true;
+            }
+        }
+
+        let center_slot = (position.round() as isize).clamp(0, (len - 1) as isize) as usize;
+        let first = center_slot.saturating_sub(layout.reach);
+        let last = (center_slot + layout.reach).min(len - 1);
+        if let Some(art) = &mut self.art {
+            art.set_view(&self.visible[first..=last]);
+        }
+
+        let mut order: Vec<usize> = (first..=last).collect();
+        order.sort_by(|&a, &b| {
+            let da = (a as f32 - position).abs();
+            let db = (b as f32 - position).abs();
+            db.total_cmp(&da)
+        });
+
+        let mut actions = GameActions::default();
+        let stage_painter = ui.painter_at(stage_rect);
+
+        for slot in order {
+            let index = self.visible[slot];
+            let offset = slot as f32 - position;
+            let (cover_tex, icon_tex, chosen) = {
+                let game = &self.lib.games[index];
+                let art = self.art.as_mut().and_then(|a| a.get(index, game));
+                (
+                    art.and_then(|a| a.cover.clone()),
+                    art.and_then(|a| a.icon.clone()),
+                    art.is_some_and(|a| a.chosen),
+                )
+            };
+            let shape = cover_tex
+                .as_ref()
+                .map(|tex| {
+                    let size = tex.size_vec2();
+                    if size.y > 0.0 {
+                        (size.x / size.y).clamp(0.55, 1.5)
+                    } else {
+                        2.0 / 3.0
+                    }
+                })
+                .unwrap_or(2.0 / 3.0);
+
+            let geom = CaseGeometry::new(stage_rect, layout, offset, shape);
+            let bounds = geom.bounds();
+            let response = ui
+                .interact(bounds, Id::new(("carousel", index)), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+
+            let refl_h = (layout.case_width * REFLECTION).min(geom.case_h);
+            let refl_top_alpha = (72.0 * geom.brightness).round() as u8;
+            if let Some(tex) = &cover_tex {
+                let tint = shaded(Color32::WHITE, geom.brightness, 255);
+                let refl_top = shaded(Color32::WHITE, geom.brightness, refl_top_alpha);
+                let v_bottom = 1.0 - refl_h / geom.case_h;
+                geom.paint_quad(
+                    &stage_painter,
+                    Some(tex.id()),
+                    [2.0, 2.0 + refl_h],
+                    [1.0, v_bottom],
+                    [refl_top, Color32::TRANSPARENT],
+                );
+                geom.paint_quad(
+                    &stage_painter,
+                    Some(tex.id()),
+                    [-geom.case_h, 0.0],
+                    [0.0, 1.0],
+                    [tint, tint],
+                );
+            } else {
+                let fill = shaded(SURFACE, geom.brightness, 255);
+                let refl_top = shaded(SURFACE, geom.brightness, refl_top_alpha);
+                geom.paint_quad(
+                    &stage_painter,
+                    None,
+                    [2.0, 2.0 + refl_h],
+                    [1.0, 0.0],
+                    [refl_top, Color32::TRANSPARENT],
+                );
+                geom.paint_quad(
+                    &stage_painter,
+                    None,
+                    [-geom.case_h, 0.0],
+                    [0.0, 1.0],
+                    [fill, fill],
+                );
+                let inner = geom.inner_rect().shrink(4.0);
+                if inner.width() >= 36.0 && inner.height() >= 36.0 {
+                    let game = &self.lib.games[index];
+                    let mut inner_ui = ui.new_child(UiBuilder::new().max_rect(inner));
+                    inner_ui.set_clip_rect(inner.intersect(stage_rect));
+                    paint_placeholder(&inner_ui, inner, game, icon_tex.as_ref());
+                }
+            }
+
+            let is_center = slot == target;
+            let active_border = (is_center && self.cursor.area == Area::Grid)
+                || (self.cursor.area == Area::Mouse && response.hovered());
+            let stroke = if active_border {
+                Stroke::new(if is_center { 2.5 } else { 2.0_f32 }, MINT)
+            } else {
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(154, 178, 205, 64))
+            };
+            stage_painter.add(Shape::closed_line(geom.corners().to_vec(), stroke));
+
+            if is_center && offset.abs() < 0.25 {
+                let game = &self.lib.games[index];
+                paint_badges(&stage_painter, geom.inner_rect(), game);
+            }
+
+            if response.clicked() {
+                if slot == target {
+                    actions.clicked = Some(index);
+                } else {
+                    self.cursor.pos = slot;
+                }
+            } else if response.secondary_clicked() {
+                self.cursor.pos = slot;
+            }
+            let has_problem = self
+                .art
+                .as_ref()
+                .is_some_and(|a| a.problem(index).is_some());
+            if self.scan.is_none() {
+                response.context_menu(|ui| {
+                    self.game_context_menu(ui, index, chosen, has_problem, &mut actions);
+                });
+            }
+            if self.cursor.area == Area::Mouse && response.hovered() {
+                response.on_hover_ui(|ui| self.game_hover_ui(ui, index));
+            }
+        }
+
+        let center_index = self.visible[target];
+        let (title, system_label) = {
+            let game = &self.lib.games[center_index];
+            (game.name.clone(), catalog::system_name(game.system))
+        };
+        let gamepad = self.cursor.gamepad;
+        ui.add_space(10.0);
+        ui.vertical_centered(|ui| {
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(title, FontId::proportional(20.0), PEARL);
+            job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
+            job.wrap.max_rows = 1;
+            ui.label(job);
+            ui.label(RichText::new(system_label).size(13.5).color(MUTED));
+            ui.add_space(4.0);
+            ui.allocate_ui_with_layout(
+                vec2(avail.x, 34.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    let count_text = format!("{} of {}", target + 1, len);
+                    let count_galley =
+                        ui.painter()
+                            .layout_no_wrap(count_text, FontId::proportional(13.5), MUTED);
+                    let play_width = 116.0;
+                    let gap = 8.0;
+                    let row_width = play_width + gap + count_galley.size().x;
+                    let pad = ((ui.available_width() - row_width) * 0.5).max(0.0);
+                    ui.add_space(pad);
+                    let play_label = if gamepad {
+                        "Play  (A)"
+                    } else {
+                        "Play  (Enter)"
+                    };
+                    let play = ui
+                        .add_sized(
+                            [play_width, 32.0],
+                            Button::new(RichText::new(format!("▶  {play_label}")).color(MINT))
+                                .fill(SURFACE)
+                                .stroke(Stroke::new(1.0_f32, MINT.gamma_multiply(0.5)))
+                                .corner_radius(8),
+                        )
+                        .on_hover_cursor(CursorIcon::PointingHand);
+                    if play.clicked() {
+                        actions.clicked = Some(center_index);
+                    }
+                    ui.add_space(gap);
+                    let (count_rect, _) =
+                        ui.allocate_exact_size(count_galley.size(), Sense::hover());
+                    ui.painter().galley(count_rect.min, count_galley, MUTED);
+                },
+            );
+        });
+
+        self.apply_game_actions(ui.ctx(), actions);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cases_are_sized_by_height_within_limits() {
+        let layout = cover_layout(1000.0, 400.0);
+        assert!(layout.case_width * (1.5 + REFLECTION) < 400.0);
+        assert!(layout.case_width * (1.5 + REFLECTION) > 380.0);
+        assert_eq!(cover_layout(1000.0, 50.0).case_width, 60.0);
+        assert_eq!(cover_layout(1000.0, 2000.0).case_width, 300.0);
+        assert_eq!(cover_layout(1000.0, MAX_STAGE).case_width, 300.0);
+        assert!(cover_layout(1000.0, MAX_STAGE - 10.0).case_width < 300.0);
+        assert_eq!(
+            cover_layout(800.0, 500.0).case_width,
+            cover_layout(3000.0, 500.0).case_width
+        );
+    }
+
+    #[test]
+    fn a_wider_stage_draws_more_cases_reaching_past_both_edges() {
+        for width in [600.0, 1300.0, 2500.0, 3800.0] {
+            let layout = cover_layout(width, 600.0);
+            let outermost = layout.case_width * (FIRST_GAP + (layout.reach - 1) as f32 * GAP);
+            assert!(outermost > width / 2.0, "{width}px: last case inside edge");
+        }
+        assert!(cover_layout(2500.0, 600.0).reach > cover_layout(1300.0, 600.0).reach);
+    }
+
+    #[test]
+    fn a_narrow_stage_still_draws_the_neighbors() {
+        assert!(cover_layout(100.0, 600.0).reach >= 2);
+    }
+
+    #[test]
+    fn a_case_keeps_the_standard_height_when_tall_and_area_when_wide() {
+        let area = |shape: f32| case_scale(shape).powi(2) / shape;
+        assert_eq!(case_scale(2.0 / 3.0), 1.0);
+        assert!((case_scale(0.55) - 0.55 * 1.5).abs() < 1e-6);
+        for shape in [0.8_f32, 1.0, 1.13, 1.5] {
+            assert!((area(shape) - 1.5).abs() < 1e-5, "{shape}");
+        }
+        assert!((case_scale(1.5) - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_mouse_notch_moves_one_cover_and_a_touchpad_adds_up() {
+        let mut left = 0.0;
+        for _ in 0..5 {
+            let step = wheel_steps(left, 100.0);
+            assert_eq!(step.steps, 1);
+            left = step.left;
+        }
+        assert_eq!(
+            wheel_steps(0.0, -100.0),
+            WheelResult {
+                steps: -1,
+                left: 0.0
+            }
+        );
+        assert_eq!(
+            wheel_steps(0.0, 20.0),
+            WheelResult {
+                steps: 0,
+                left: 20.0
+            }
+        );
+        assert_eq!(
+            wheel_steps(50.0, 20.0),
+            WheelResult {
+                steps: 1,
+                left: 10.0
+            }
+        );
+        assert_eq!(
+            wheel_steps(-50.0, -20.0),
+            WheelResult {
+                steps: -1,
+                left: -10.0
+            }
+        );
+    }
+
+    #[test]
+    fn notches_arriving_in_one_frame_each_move_a_cover() {
+        assert_eq!(wheel_frame(0.0, [100.0, 100.0, 100.0]).steps, 3);
+        assert_eq!(wheel_frame(0.0, [-60.0, -60.0]).steps, -2);
+        assert_eq!(
+            wheel_frame(30.0, [20.0, 20.0]),
+            WheelResult {
+                steps: 1,
+                left: 10.0
+            }
+        );
+        assert_eq!(
+            wheel_frame(15.0, []),
+            WheelResult {
+                steps: 0,
+                left: 15.0
+            }
+        );
+    }
+
+    #[test]
+    fn glide_eases_toward_target_and_jumps_without_animations() {
+        let mid = glide_step(0.0, 2.0, 0.065, true);
+        assert!(mid > 1.2 && mid < 1.35);
+        assert_eq!(glide_step(1.999, 2.0, 0.016, true), 2.0);
+        assert_eq!(glide_step(0.0, 5.0, 0.016, false), 5.0);
+    }
+
+    #[test]
+    fn perspective_projection_turns_neighbors_inward_and_lowers_them() {
+        let stage = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 500.0));
+        let layout = cover_layout(stage.width(), stage.height());
+        let center = CaseGeometry::new(stage, layout, 0.0, 2.0 / 3.0).corners();
+        let right = CaseGeometry::new(stage, layout, 1.0, 2.0 / 3.0).corners();
+        let left = CaseGeometry::new(stage, layout, -1.0, 2.0 / 3.0).corners();
+
+        assert!((center[3].y - center[2].y).abs() < 1e-3);
+        assert!((center[0].y - center[1].y).abs() < 1e-3);
+
+        // Right neighbor's near (left) edge is taller than its far (right) edge.
+        let right_near_h = right[3].y - right[0].y;
+        let right_far_h = right[2].y - right[1].y;
+        assert!(right_near_h > right_far_h);
+
+        // Left neighbor's near (right) edge is taller than its far (left) edge.
+        let left_near_h = left[2].y - left[1].y;
+        let left_far_h = left[3].y - left[0].y;
+        assert!(left_near_h > left_far_h);
+
+        // Neighbors sit slightly lower on screen than the center case.
+        assert!(right[3].y > center[3].y);
+        assert!(left[2].y > center[2].y);
+    }
+}

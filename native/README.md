@@ -51,6 +51,11 @@ The Rust app saves its own changes in
 
 - Choose a console, or press **Ctrl+F** to search the current view. Clear
   the search with **×** to keep the selected console or collection.
+- Switch any view between **Grid** and **Carousel** with the header chips, **V**
+  on the keyboard, or **View** (Back) on a controller. Each sidebar view
+  remembers its own layout, defaulting to **Grid**, and keeps the selected game
+  when you switch. In **Carousel**, click a side case or scroll the mouse wheel
+  to step through covers, and click the center case or press **Enter** to play.
 - Right-click a card to rename, favorite or hide a game. **Hidden** lists
   games you can unhide. **Reset game edits** restores the title, visibility
   and favorite status from the source. Renaming leaves the filename intact.
@@ -353,6 +358,7 @@ mouse returns to pointer controls.
 | Inspect launch details from the grid          | I                   | Y                   |
 | Clear search, return to the sidebar or cancel | Esc                 | B                   |
 | Toggle a favorite                             | F                   | X                   |
+| Switch between Grid and Carousel              | V                   | View (Back)         |
 | Cycle through consoles and All games          | Page Up / Page Down | LB / RB             |
 | Jump to the first or last item                | Home / End          |                     |
 
@@ -463,9 +469,9 @@ Addedami keeps backups in `%LOCALAPPDATA%\Addedami Native\backups` until
 you remove them. To keep an off-device copy, copy a completed `.sqlite3`
 backup to another drive. Put it back in this folder to restore it.
 
-Beta 2 uses SQLite schema version 5 for individual game paths and launch
-settings. Addedami saves a backup before upgrading an existing library.
-Older builds that support only versions 1 through 4 cannot open version 5.
+Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
+and per-view layouts. Addedami saves a backup before upgrading an existing library.
+Older builds that support only earlier versions cannot open version 6.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 

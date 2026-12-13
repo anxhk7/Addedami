@@ -15,12 +15,23 @@ use winit::platform::windows::EventLoopBuilderExtWindows;
 const GAMES: usize = 10_000;
 const STEPS: usize = 120;
 const CHILD: &str = "ADDEDAMI_PROFILE_LIBRARY_CHILD";
+const CAROUSEL: &str = "ADDEDAMI_PROFILE_CAROUSEL";
 
 #[test]
 #[ignore = "opens two temporary Windows previews with synthetic games and covers"]
 fn profile_library() {
+    run_profile(false, "ui::profile::profile_library");
+}
+
+#[test]
+#[ignore = "opens two temporary Windows carousel previews with synthetic games and covers"]
+fn profile_carousel() {
+    run_profile(true, "ui::profile::profile_carousel");
+}
+
+fn run_profile(carousel: bool, test_name: &str) {
     if std::env::var_os(CHILD).is_some() {
-        run_window();
+        run_window(std::env::var_os(CAROUSEL).is_some());
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -42,23 +53,22 @@ fn profile_library() {
         }
     }
     for pass in ["fresh", "repeat"] {
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "ui::profile::profile_library",
-                "--ignored",
-                "--nocapture",
-            ])
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", test_name, "--ignored", "--nocapture"])
             .current_dir(root.path())
-            .env(CHILD, pass)
-            .status()
-            .unwrap();
+            .env(CHILD, pass);
+        if carousel {
+            command.env(CAROUSEL, "1");
+        }
+        let status = command.status().unwrap();
         assert!(status.success());
     }
 }
 
 struct Profile {
     app: App,
+    carousel: bool,
     start: Instant,
     grid: Option<Duration>,
     ready: Option<Duration>,
@@ -69,7 +79,7 @@ struct Profile {
     done: bool,
 }
 
-fn run_window() {
+fn run_window(carousel: bool) {
     let root = std::env::current_dir().unwrap();
     assert!(root.join("roms/Game 09999.gba").is_file());
     let options = eframe::NativeOptions {
@@ -84,6 +94,10 @@ fn run_window() {
     let start = Instant::now();
     let create = App::prepare(move || {
         let mut db = Store::open(&root.join("profile.sqlite3")).unwrap();
+        if carousel {
+            db.save_view_layout("All games", crate::store::ViewLayout::Carousel)
+                .unwrap();
+        }
         let mut lib = library::collect(&root, Some(&mut db), vec![root.join("mGBA.exe")], vec![]);
         lib.downloads = false;
         Ok(Update::Scanned(Box::new(lib)))
@@ -95,6 +109,7 @@ fn run_window() {
             let app = create(&cc.egui_ctx);
             Ok(Box::new(Profile {
                 app,
+                carousel,
                 start,
                 grid: None,
                 ready: None,
@@ -142,8 +157,9 @@ impl eframe::App for Profile {
         let Some(art) = &self.app.art else { return };
         assert_eq!(self.app.visible.len(), GAMES);
         self.grid.get_or_insert_with(|| self.start.elapsed());
+        let cover_window = if self.carousel { 5 } else { 15 };
         let Some(ready) = self.ready else {
-            if art.profile(0..15).0 {
+            if art.profile(0..cover_window).0 {
                 self.ready = Some(self.start.elapsed());
             }
             self.last = frame;
@@ -153,7 +169,7 @@ impl eframe::App for Profile {
             self.draws.push(frame.elapsed());
             self.intervals.push(frame - self.last);
         } else if let Some(jump) = self.jump
-            && let (true, bytes) = art.profile(GAMES - 15..GAMES)
+            && let (true, bytes) = art.profile(GAMES - cover_window..GAMES)
         {
             let mut mem = PROCESS_MEMORY_COUNTERS::default();
             let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;

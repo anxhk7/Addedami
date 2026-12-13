@@ -6,6 +6,7 @@ use crate::{
     thumbnails::{Images, Thumbnails},
 };
 use eframe::egui::{self, *};
+mod carousel;
 mod controls;
 mod header;
 mod launch;
@@ -102,6 +103,8 @@ pub struct App {
     notice: Option<String>,
     visible: Vec<usize>,
     reset_scroll: bool,
+    carousel: carousel::State,
+    layouts: Option<store::LayoutSaver>,
     input: Input,
     cursor: Cursor,
     trust_selected: bool,
@@ -199,6 +202,8 @@ impl App {
             notice: None,
             visible: vec![],
             reset_scroll: false,
+            carousel: carousel::State::default(),
+            layouts: None,
             input,
             cursor: Cursor::default(),
             trust_selected: false,
@@ -213,6 +218,43 @@ impl App {
             starting: None,
             shortcut: None,
         }
+    }
+
+    pub(super) fn layout(&self) -> store::ViewLayout {
+        self.lib
+            .view_layouts
+            .get(self.filter)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn set_layout(&mut self, layout: store::ViewLayout) {
+        if self.layout() == layout || self.lib.recovery_needed {
+            return;
+        }
+        match layout {
+            store::ViewLayout::Grid => {
+                self.lib.view_layouts.remove(self.filter);
+            }
+            store::ViewLayout::Carousel => {
+                self.lib
+                    .view_layouts
+                    .insert(self.filter.into(), store::ViewLayout::Carousel);
+            }
+        }
+        self.carousel.snap();
+        self.cursor.reveal = true;
+        self.layouts
+            .get_or_insert_with(|| store::LayoutSaver::new(self.location.clone()))
+            .save(self.filter, layout);
+    }
+
+    pub(super) fn toggle_layout(&mut self) {
+        let next = match self.layout() {
+            store::ViewLayout::Grid => store::ViewLayout::Carousel,
+            store::ViewLayout::Carousel => store::ViewLayout::Grid,
+        };
+        self.set_layout(next);
     }
 
     fn run(&mut self, ctx: &Context, change: Change) {
@@ -284,6 +326,11 @@ impl App {
                                 }.into());
                             }
                             self.matching = None;
+                            // A scan can read the table before the newest choice is saved, so
+                            // this session's choices win unless a backup was just restored.
+                            if self.layouts.is_some() && !lib.restored {
+                                lib.view_layouts = std::mem::take(&mut self.lib.view_layouts);
+                            }
                             self.lib = lib;
                             self.order = (0..self.lib.games.len()).collect();
                             // Disposable checks use placeholder covers. Detached artwork
@@ -343,6 +390,7 @@ impl App {
                     }
                     if edited {
                         self.reset_scroll = false;
+                        self.carousel.snap();
                     }
                 }
                 Ok(Err(err)) => {
@@ -355,6 +403,9 @@ impl App {
                 }
                 Err(TryRecvError::Empty) => {}
             }
+        }
+        if let Some(err) = self.layouts.as_ref().and_then(|saver| saver.failure()) {
+            self.message = Some(format!("Could not save the layout. {err}"));
         }
         if let Some(art) = &mut self.art {
             art.refresh(ctx);
@@ -381,6 +432,7 @@ impl App {
         self.reset_scroll = true;
         self.cursor.pos = 0;
         self.cursor.reveal = true;
+        self.carousel.snap();
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
@@ -581,6 +633,10 @@ impl App {
             });
             return;
         }
+        if self.layout() == store::ViewLayout::Carousel {
+            self.carousel_view(ui);
+            return;
+        }
         let width = ui.available_width() - 12.;
         let gap = 18.;
         // Keep row heights stable while images arrive. A single console can
@@ -604,11 +660,7 @@ impl App {
         ) {
             scroll = scroll.vertical_scroll_offset(offset);
         }
-        let mut clicked = None;
-        let mut start_with = None;
-        let mut inspect = None;
-        let mut retry = None;
-        let mut change = None;
+        let mut actions = GameActions::default();
         let result = scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
             if let Some(art) = &mut self.art {
                 art.set_view(
@@ -622,179 +674,201 @@ impl App {
                     let Some(&index) = self.visible.get(row * columns + col) else {
                         break;
                     };
-                    let game = &self.lib.games[index];
-                    let install = &self.lib.installs[game.install];
                     let card = Rect::from_min_size(
                         rect.min + vec2(col as f32 * (w + gap), 0.),
                         vec2(w, h),
                     );
-                    let art = self.art.as_mut().and_then(|a| a.get(index, game));
-                    let chosen = art.is_some_and(|images| images.chosen);
-                    let response = ui
-                        .interact(card, ui.id().with(index), Sense::click())
-                        .on_hover_cursor(CursorIcon::PointingHand);
-                    let selected =
-                        self.cursor.area == Area::Grid && row * columns + col == self.cursor.pos;
-                    paint_card(
-                        ui,
-                        &response,
-                        game,
-                        art,
-                        selected,
-                        self.cursor.area == Area::Mouse,
-                    );
+                    let (chosen, has_problem, response) = {
+                        let game = &self.lib.games[index];
+                        let art = self.art.as_mut().and_then(|a| a.get(index, game));
+                        let chosen = art.is_some_and(|images| images.chosen);
+                        let response = ui
+                            .interact(card, ui.id().with(index), Sense::click())
+                            .on_hover_cursor(CursorIcon::PointingHand);
+                        let selected = self.cursor.area == Area::Grid
+                            && row * columns + col == self.cursor.pos;
+                        paint_card(
+                            ui,
+                            &response,
+                            game,
+                            art,
+                            selected,
+                            self.cursor.area == Area::Mouse,
+                        );
+                        let has_problem = self
+                            .art
+                            .as_ref()
+                            .is_some_and(|art| art.problem(index).is_some());
+                        (chosen, has_problem, response)
+                    };
                     if response.clicked() || response.secondary_clicked() {
                         self.cursor.pos = row * columns + col;
                     }
                     if response.clicked() {
-                        clicked = Some(index);
+                        actions.clicked = Some(index);
                     }
-                    let problem = self.art.as_ref().and_then(|art| art.problem(index));
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
-                            launch::start_menu(ui, game, install, |disc| {
-                                start_with = Some((index, disc));
-                            });
-                            if ui.button("Launch details…").clicked() {
-                                inspect = Some(index);
-                                ui.close();
-                                return;
-                            }
-                            if ui
-                                .add_enabled(
-                                    !self.lib.recovery_needed,
-                                    Button::new("Launch settings…"),
-                                )
-                                .clicked()
-                            {
-                                self.launch_editor = Some((index, game.launch.clone()));
-                                ui.close();
-                                return;
-                            }
-                            let direct =
-                                game.archive.as_ref().is_none_or(|m| m.direct(install.emu));
-                            if ui
-                                .add_enabled(
-                                    self.shortcut.is_none() && direct,
-                                    Button::new("Create desktop shortcut…"),
-                                )
-                                .on_disabled_hover_text("Play from Addedami to extract this ROM.")
-                                .clicked()
-                            {
-                                self.shortcut = Some(launch::Shortcut::Confirm(index));
-                                ui.close();
-                                return;
-                            }
-                            if ui.button("Choose console & emulator…").clicked() {
-                                self.matching = Some(MatchDialog::Game(index));
-                                ui.close();
-                                return;
-                            }
-                            ui.separator();
-                            if problem.is_some() && ui.button("Retry cover download").clicked() {
-                                retry = Some(index);
-                                ui.close();
-                                return;
-                            }
-                            if ui.button("Choose cover…").clicked() {
-                                if let Some(path) = rfd::FileDialog::new()
-                                    .add_filter("Cover image", &["png", "jpg", "jpeg"])
-                                    .pick_file()
-                                {
-                                    change =
-                                        Some(Change::Cover(index, game.path.clone(), Some(path)));
-                                }
-                                ui.close();
-                                return;
-                            }
-                            if chosen && ui.button("Reset cover").clicked() {
-                                change = Some(Change::Cover(index, game.path.clone(), None));
-                                ui.close();
-                                return;
-                            }
-                            ui.separator();
-                            let mut edits = game.edits.clone();
-                            if ui
-                                .button(if game.favorite {
-                                    "Remove from favorites"
-                                } else {
-                                    "Add to favorites"
-                                })
-                                .clicked()
-                            {
-                                edits.favorite = Some(!game.favorite);
-                            } else if ui.button("Rename…").clicked() {
-                                self.rename = Some((index, game.name.clone()));
-                                ui.close();
-                                return;
-                            } else if ui
-                                .button(if game.hidden {
-                                    "Unhide game"
-                                } else {
-                                    "Hide game"
-                                })
-                                .clicked()
-                            {
-                                edits.hidden = Some(!game.hidden);
-                            } else if ui.button("Reset game edits").clicked() {
-                                edits = Edits::default();
-                            } else {
-                                return;
-                            }
-                            change = Some(Change::Edit(index, game.path.clone(), edits));
-                            ui.close();
+                            self.game_context_menu(ui, index, chosen, has_problem, &mut actions);
                         });
                     }
                     if self.cursor.area == Area::Mouse && response.hovered() {
-                        response.on_hover_ui(|ui| {
-                            ui.label(format!(
-                                "Play {} with {}",
-                                game.name,
-                                install.label(game.core)
-                            ));
-                            if let Some(member) = &game.archive {
-                                ui.label(member.path.display().to_string());
-                                ui.label(&member.name);
-                            } else if game.discs.is_empty() {
-                                ui.label(game.path.display().to_string());
-                            } else {
-                                if let Ok(plan) = self.lib.plan(index) {
-                                    ui.label(plan.game.display().to_string());
-                                }
-                                ui.label("Right-click → Start with to choose a disc");
-                            }
-                            if let Some(problem) = problem {
-                                ui.label(problem);
-                                ui.label("Right-click to retry or choose a cover");
-                            } else {
-                                ui.label("Right-click to edit");
-                            }
-                        });
+                        response.on_hover_ui(|ui| self.game_hover_ui(ui, index));
                     }
                 }
             }
         });
         self.cursor.scrolled(result.state.offset.y);
-        if let Some((index, disc)) = start_with {
+        self.apply_game_actions(ui.ctx(), actions);
+    }
+
+    pub(super) fn game_context_menu(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        chosen: bool,
+        has_problem: bool,
+        actions: &mut GameActions,
+    ) {
+        let game = &self.lib.games[index];
+        let install = &self.lib.installs[game.install];
+        launch::start_menu(ui, game, install, |disc| {
+            actions.start_with = Some((index, disc));
+        });
+        if ui.button("Launch details…").clicked() {
+            actions.inspect = Some(index);
+            ui.close();
+            return;
+        }
+        if ui
+            .add_enabled(!self.lib.recovery_needed, Button::new("Launch settings…"))
+            .clicked()
+        {
+            self.launch_editor = Some((index, game.launch.clone()));
+            ui.close();
+            return;
+        }
+        let direct = game.archive.as_ref().is_none_or(|m| m.direct(install.emu));
+        if ui
+            .add_enabled(
+                self.shortcut.is_none() && direct,
+                Button::new("Create desktop shortcut…"),
+            )
+            .on_disabled_hover_text("Play from Addedami to extract this ROM.")
+            .clicked()
+        {
+            self.shortcut = Some(launch::Shortcut::Confirm(index));
+            ui.close();
+            return;
+        }
+        if ui.button("Choose console & emulator…").clicked() {
+            self.matching = Some(MatchDialog::Game(index));
+            ui.close();
+            return;
+        }
+        ui.separator();
+        if has_problem && ui.button("Retry cover download").clicked() {
+            actions.retry = Some(index);
+            ui.close();
+            return;
+        }
+        if ui.button("Choose cover…").clicked() {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Cover image", &["png", "jpg", "jpeg"])
+                .pick_file()
+            {
+                actions.change = Some(Change::Cover(index, game.path.clone(), Some(path)));
+            }
+            ui.close();
+            return;
+        }
+        if chosen && ui.button("Reset cover").clicked() {
+            actions.change = Some(Change::Cover(index, game.path.clone(), None));
+            ui.close();
+            return;
+        }
+        ui.separator();
+        let mut edits = game.edits.clone();
+        if ui
+            .button(if game.favorite {
+                "Remove from favorites"
+            } else {
+                "Add to favorites"
+            })
+            .clicked()
+        {
+            edits.favorite = Some(!game.favorite);
+        } else if ui.button("Rename…").clicked() {
+            self.rename = Some((index, game.name.clone()));
+            ui.close();
+            return;
+        } else if ui
+            .button(if game.hidden {
+                "Unhide game"
+            } else {
+                "Hide game"
+            })
+            .clicked()
+        {
+            edits.hidden = Some(!game.hidden);
+        } else if ui.button("Reset game edits").clicked() {
+            edits = Edits::default();
+        } else {
+            return;
+        }
+        actions.change = Some(Change::Edit(index, game.path.clone(), edits));
+        ui.close();
+    }
+
+    pub(super) fn game_hover_ui(&self, ui: &mut Ui, index: usize) {
+        let game = &self.lib.games[index];
+        let install = &self.lib.installs[game.install];
+        let problem = self.art.as_ref().and_then(|art| art.problem(index));
+        ui.label(format!(
+            "Play {} with {}",
+            game.name,
+            install.label(game.core)
+        ));
+        if let Some(member) = &game.archive {
+            ui.label(member.path.display().to_string());
+            ui.label(&member.name);
+        } else if game.discs.is_empty() {
+            ui.label(game.path.display().to_string());
+        } else {
+            if let Ok(plan) = self.lib.plan(index) {
+                ui.label(plan.game.display().to_string());
+            }
+            ui.label("Right-click → Start with to choose a disc");
+        }
+        if let Some(problem) = problem {
+            ui.label(problem);
+            ui.label("Right-click to retry or choose a cover");
+        } else {
+            ui.label("Right-click to edit");
+        }
+    }
+
+    pub(super) fn apply_game_actions(&mut self, ctx: &Context, actions: GameActions) {
+        if let Some((index, disc)) = actions.start_with {
             self.lib.games[index].start_disc = disc;
             let target = disc.map_or_else(|| "the playlist".into(), |i| format!("disc {}", i + 1));
             self.notice = Some(format!(
                 "{} will start with {target} until the next scan.",
                 self.lib.games[index].name
             ));
-            Popup::close_all(ui.ctx());
+            Popup::close_all(ctx);
         }
-        if let (Some(art), Some(index)) = (&mut self.art, retry) {
+        if let (Some(art), Some(index)) = (&mut self.art, actions.retry) {
             art.retry(index);
-            ui.ctx().request_repaint();
+            ctx.request_repaint();
         }
-        if let Some(change) = change {
-            self.run(ui.ctx(), change);
+        if let Some(change) = actions.change {
+            self.run(ctx, change);
         }
-        if let Some(index) = inspect {
-            self.inspect(ui.ctx(), index);
-        } else if let Some(index) = clicked {
-            self.launch(ui.ctx(), index);
+        if let Some(index) = actions.inspect {
+            self.inspect(ctx, index);
+        } else if let Some(index) = actions.clicked {
+            self.launch(ctx, index);
         }
     }
 
@@ -1478,74 +1552,74 @@ fn nav(ui: &mut Ui, name: &str, count: usize, active: bool, sidebar: bool, revea
     res.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
-fn paint_card(
+#[derive(Default)]
+pub(super) struct GameActions {
+    pub clicked: Option<usize>,
+    pub start_with: Option<(usize, Option<usize>)>,
+    pub inspect: Option<usize>,
+    pub retry: Option<usize>,
+    pub change: Option<Change>,
+}
+
+pub(super) fn paint_placeholder(
     ui: &Ui,
-    res: &Response,
+    poster: Rect,
     game: &library::Game,
-    images: Option<&Images<TextureHandle>>,
-    selected: bool,
-    mouse: bool,
+    icon: Option<&TextureHandle>,
 ) {
     let p = ui.painter();
-    let rect = res.rect;
-    let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., 72.));
-    let hover = selected || (mouse && (res.hovered() || res.has_focus()));
-    p.rect_filled(poster, 8, SURFACE);
-    let system = catalog::system_name(game.system);
-    let icon = images.and_then(|a| a.icon.as_ref());
-    if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
-        let size = texture.size_vec2();
-        let fit = (poster.size() / size).min_elem();
-        let image_rect = Rect::from_center_size(poster.center(), size * fit);
-        Image::new(texture)
-            .corner_radius(7)
-            .paint_at(ui, image_rect);
+    let c = poster.center();
+    let scale = (poster.width() / 120.).min(poster.height() / 130.).min(1.);
+    if let Some(tex) = icon {
+        Image::new(tex).paint_at(
+            ui,
+            Rect::from_center_size(c - vec2(0., 14. * scale), Vec2::splat(46. * scale)),
+        );
+        p.text(
+            c + vec2(0., 26. * scale),
+            Align2::CENTER_CENTER,
+            catalog::system_name(game.system),
+            FontId::proportional((14. * scale).max(9.)),
+            PEARL,
+        );
     } else {
-        let c = poster.center();
-        if let Some(tex) = icon {
-            Image::new(tex).paint_at(
-                ui,
-                Rect::from_center_size(c - vec2(0., 14.), Vec2::splat(46.)),
+        let colors = [
+            MINT,
+            Color32::from_rgb(255, 184, 115),
+            Color32::from_rgb(139, 184, 255),
+            Color32::from_rgb(211, 170, 255),
+        ];
+        let tint = colors[crc32fast::hash(game.name.as_bytes()) as usize % colors.len()];
+        let cartridge = Rect::from_center_size(c, vec2(104., 112.) * scale);
+        p.rect_filled(
+            cartridge.translate(vec2(0., 5. * scale)),
+            7. * scale,
+            CANVAS,
+        );
+        p.rect_filled(cartridge, 7. * scale, tint);
+        p.rect_filled(
+            Rect::from_center_size(c - vec2(0., 11. * scale), vec2(84., 70.) * scale),
+            4. * scale,
+            NAVY,
+        );
+        p.text(
+            c - vec2(0., 12. * scale),
+            Align2::CENTER_CENTER,
+            game.name.chars().next().unwrap_or('?'),
+            FontId::proportional((39. * scale).max(12.)),
+            tint,
+        );
+        for y in [35., 40., 45.] {
+            p.hline(
+                c.x - 24.0 * scale..=c.x + 24.0 * scale,
+                c.y + y * scale,
+                Stroke::new((2_f32 * scale).max(1.), NAVY.gamma_multiply(0.6)),
             );
-            p.text(
-                c + vec2(0., 26.),
-                Align2::CENTER_CENTER,
-                system,
-                FontId::proportional(14.),
-                PEARL,
-            );
-        } else {
-            let colors = [
-                MINT,
-                Color32::from_rgb(255, 184, 115),
-                Color32::from_rgb(139, 184, 255),
-                Color32::from_rgb(211, 170, 255),
-            ];
-            let tint = colors[crc32fast::hash(game.name.as_bytes()) as usize % colors.len()];
-            let cartridge = Rect::from_center_size(c, vec2(104., 112.));
-            p.rect_filled(cartridge.translate(vec2(0., 5.)), 7, CANVAS);
-            p.rect_filled(cartridge, 7, tint);
-            p.rect_filled(
-                Rect::from_center_size(c - vec2(0., 11.), vec2(84., 70.)),
-                4,
-                NAVY,
-            );
-            p.text(
-                c - vec2(0., 12.),
-                Align2::CENTER_CENTER,
-                game.name.chars().next().unwrap_or('?'),
-                FontId::proportional(39.),
-                tint,
-            );
-            for y in [35., 40., 45.] {
-                p.hline(
-                    c.x - 24.0..=c.x + 24.0,
-                    c.y + y,
-                    Stroke::new(2_f32, NAVY.gamma_multiply(0.6)),
-                );
-            }
         }
     }
+}
+
+pub(super) fn paint_badges(p: &Painter, poster: Rect, game: &library::Game) {
     if game.archive.is_some() || !game.discs.is_empty() {
         let text = if let Some(member) = &game.archive {
             catalog::format(&member.path)
@@ -1576,6 +1650,34 @@ fn paint_card(
             MINT,
         );
     }
+}
+
+fn paint_card(
+    ui: &Ui,
+    res: &Response,
+    game: &library::Game,
+    images: Option<&Images<TextureHandle>>,
+    selected: bool,
+    mouse: bool,
+) {
+    let p = ui.painter();
+    let rect = res.rect;
+    let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., 72.));
+    let hover = selected || (mouse && (res.hovered() || res.has_focus()));
+    p.rect_filled(poster, 8, SURFACE);
+    let system = catalog::system_name(game.system);
+    let icon = images.and_then(|a| a.icon.as_ref());
+    if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
+        let size = texture.size_vec2();
+        let fit = (poster.size() / size).min_elem();
+        let image_rect = Rect::from_center_size(poster.center(), size * fit);
+        Image::new(texture)
+            .corner_radius(7)
+            .paint_at(ui, image_rect);
+    } else {
+        paint_placeholder(ui, poster, game, icon);
+    }
+    paint_badges(p, poster, game);
     if hover {
         p.rect_stroke(
             poster,
