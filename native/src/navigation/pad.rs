@@ -154,6 +154,7 @@ impl Slot {
             (XINPUT_GAMEPAD_A, Accept),
             (XINPUT_GAMEPAD_X, Favorite),
             (XINPUT_GAMEPAD_Y, Details),
+            (XINPUT_GAMEPAD_BACK, ToggleLayout),
         ];
         buttons
             .into_iter()
@@ -175,6 +176,7 @@ mod tests {
             (XINPUT_GAMEPAD_RIGHT_SHOULDER, Next),
             (XINPUT_GAMEPAD_X, Favorite),
             (XINPUT_GAMEPAD_Y, Details),
+            (XINPUT_GAMEPAD_BACK, ToggleLayout),
         ] {
             let mut slot = Slot::default();
             let start = Instant::now();

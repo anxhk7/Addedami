@@ -107,8 +107,10 @@ fn v4_upgrade_preserves_files_and_skips_bad_launch_settings_individually() {
         crate::store::checked_paths(std::slice::from_ref(&game), None, Path::metadata).unwrap(),
     )
     .unwrap();
-    db.0.execute_batch("DROP TABLE launch_settings; PRAGMA user_version=4;")
-        .unwrap();
+    db.0.execute_batch(
+        "DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
+    )
+    .unwrap();
     drop(db);
     let mut db = Store::open(&file).unwrap();
     let before = list(root).unwrap();
@@ -152,7 +154,7 @@ fn upgrade_from_beta_one_keeps_manual_matches_and_backs_up_v3() {
         }),
     ))
     .unwrap();
-    db.0.execute_batch("DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
+    db.0.execute_batch("DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
         .unwrap();
     drop(db);
     let db = Store::open(&path).unwrap();
@@ -177,7 +179,7 @@ fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
+        "DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
          UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -286,7 +288,7 @@ fn backup_failure_prevents_import_and_schema_changes() {
     );
     assert!(db.snapshot().unwrap().is_none());
     db.0.execute_batch(
-        "DROP TABLE launch_settings; DROP TABLE game_files;
+        "DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
          DROP TABLE game_matches; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -345,4 +347,70 @@ fn locked_writer_cannot_be_replaced_by_restore() {
     assert!(restore(&path, &name).is_err());
     db.0.execute_batch("COMMIT").unwrap();
     assert!(!db.artwork().unwrap().1);
+}
+
+#[test]
+fn v5_upgrade_and_view_layouts_store_only_non_default_and_ignore_unknown_views() {
+    use crate::store::ViewLayout;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let file = root.join("library.sqlite3");
+    let game = root.join("Puzzle.gba");
+    fs::write(&game, []).unwrap();
+    let db = Store::open(&file).unwrap();
+    let settings = crate::library::options::LaunchSettings {
+        fullscreen: Some(true),
+        ..Default::default()
+    };
+    db.save_launch(&game, "mgba", &settings).unwrap();
+    db.0.execute_batch("DROP TABLE view_layouts; PRAGMA user_version=5;")
+        .unwrap();
+    drop(db);
+
+    let db = Store::open(&file).unwrap();
+    let backups = list(root).unwrap();
+    assert_eq!(backups.len(), 1);
+    assert!(backups[0].name.contains("before-upgrade"));
+    let old = Store::reader(&root.join("backups").join(&backups[0].name)).unwrap();
+    assert_eq!(
+        old.0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        5
+    );
+    assert_eq!(
+        db.launch_settings(&mut vec![]).unwrap()[&key(&game)]["mgba"],
+        settings
+    );
+
+    db.save_view_layout("All games", ViewLayout::Carousel)
+        .unwrap();
+    db.save_view_layout("Game Boy Advance", ViewLayout::Carousel)
+        .unwrap();
+    db.save_view_layout("All games", ViewLayout::Grid).unwrap();
+    assert!(
+        db.save_view_layout("Removed Console", ViewLayout::Carousel)
+            .is_err()
+    );
+    let count: i64 =
+        db.0.query_row("SELECT COUNT(*) FROM view_layouts", [], |r| r.get(0))
+            .unwrap();
+    assert_eq!(count, 1);
+
+    db.0.execute_batch(
+        "INSERT INTO view_layouts VALUES ('Removed Console', 'carousel'),
+         ('Favorites', 'grid'), ('Hidden', 'unknown');",
+    )
+    .unwrap();
+    let layouts = db.view_layouts().unwrap();
+    assert_eq!(layouts.len(), 1);
+    assert_eq!(layouts.get("Game Boy Advance"), Some(&ViewLayout::Carousel));
+
+    restore(&file, &backups[0].name).unwrap();
+    let restored = Store::open(&file).unwrap();
+    assert!(restored.view_layouts().unwrap().is_empty());
+    assert_eq!(
+        restored.launch_settings(&mut vec![]).unwrap()[&key(&game)]["mgba"],
+        settings
+    );
 }

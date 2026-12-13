@@ -157,6 +157,10 @@ impl App {
             }
             return;
         }
+        if action == ToggleLayout {
+            self.toggle_layout();
+            return;
+        }
         if matches!(action, Next | Previous) {
             self.switch_view(action);
             self.cursor.grid();
@@ -183,7 +187,9 @@ impl App {
             }
             return;
         }
-        if self.cursor.area == Area::Grid && matches!(action, Accept | Favorite | Details) {
+        let active_game = self.cursor.area == Area::Grid
+            || (self.cursor.area == Area::Mouse && self.layout() == store::ViewLayout::Carousel);
+        if active_game && matches!(action, Accept | Favorite | Details) {
             let Some(&index) = self.visible.get(self.cursor.pos) else {
                 self.cursor.sidebar();
                 return;
@@ -191,6 +197,7 @@ impl App {
             if self.scan.is_some() {
                 return;
             }
+            self.cursor.grid();
             if action == Details {
                 self.inspect(ctx, index);
             } else if action == Accept {
@@ -204,14 +211,23 @@ impl App {
             }
             return;
         }
-        self.cursor.step(action, self.visible.len());
+        if self.layout() == store::ViewLayout::Carousel {
+            self.cursor.step_carousel(action, self.visible.len());
+        } else {
+            self.cursor.step(action, self.visible.len());
+        }
     }
 
     pub(super) fn hints(&self, ui: &mut Ui) {
         let sidebar = self.cursor.area == Area::Sidebar;
         let gamepad = self.cursor.gamepad;
         let key = |keyboard, pad| if gamepad { pad } else { keyboard };
-        ui.horizontal(|ui| {
+        let other_layout = if self.layout() == store::ViewLayout::Carousel {
+            "Grid"
+        } else {
+            "Carousel"
+        };
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
             let mut hint = |button: &str, description: &str| {
                 Frame::new()
@@ -227,6 +243,9 @@ impl App {
             if sidebar {
                 hint(key("↑ ↓", "D-pad"), "Browse");
                 hint(key("Enter", "A"), "Games");
+                if !self.lib.recovery_needed {
+                    hint(key("V", "View"), other_layout);
+                }
                 hint(
                     key("Esc", "B"),
                     if self.query.is_empty() {
@@ -247,6 +266,9 @@ impl App {
                         key("F", "X"),
                         if favorite { "Unfavorite" } else { "Favorite" },
                     );
+                }
+                if !self.lib.recovery_needed {
+                    hint(key("V", "View"), other_layout);
                 }
                 hint(key("PgUp / PgDn", "LB / RB"), "Console");
                 hint(

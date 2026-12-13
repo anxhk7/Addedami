@@ -17,6 +17,7 @@ pub enum Action {
     Back,
     Favorite,
     Details,
+    ToggleLayout,
 }
 
 impl Action {
@@ -34,6 +35,7 @@ impl Action {
             Key::Escape => Self::Back,
             Key::F => Self::Favorite,
             Key::I => Self::Details,
+            Key::V => Self::ToggleLayout,
             _ => return None,
         })
     }
@@ -99,6 +101,28 @@ impl Cursor {
             Right if !(self.pos + 1).is_multiple_of(cols) => (self.pos + 1).min(last),
             Up if self.pos >= cols => self.pos - cols,
             Down if self.pos / cols < last / cols => (self.pos + cols).min(last),
+            _ => self.pos,
+        };
+        self.grid();
+    }
+
+    pub fn step_carousel(&mut self, action: Action, len: usize) {
+        use Action::*;
+        if len == 0 {
+            self.sidebar();
+            return;
+        }
+        let last = len - 1;
+        self.pos = self.pos.min(last);
+        self.pos = match action {
+            First => 0,
+            Last => last,
+            Left if self.pos == 0 => {
+                self.sidebar();
+                return;
+            }
+            Left => self.pos - 1,
+            Right => (self.pos + 1).min(last),
             _ => self.pos,
         };
         self.grid();
@@ -271,5 +295,26 @@ mod tests {
         assert_eq!(cursor.scroll(10, 300., 8., 650., false), Some(999. * 308.));
         cursor.step(First, 10000);
         assert_eq!(cursor.scroll(10, 300., 8., 650., false), Some(0.));
+    }
+
+    #[test]
+    fn carousel_steps_from_mouse_and_returns_to_sidebar_at_start() {
+        let mut cursor = Cursor::default();
+        assert_eq!(cursor.area, Area::Mouse);
+        cursor.step_carousel(Right, 5);
+        assert_eq!(cursor.area, Area::Grid);
+        assert_eq!(cursor.pos, 1);
+        cursor.step_carousel(Right, 5);
+        assert_eq!(cursor.pos, 2);
+        cursor.step_carousel(Last, 5);
+        assert_eq!(cursor.pos, 4);
+        cursor.step_carousel(Right, 5);
+        assert_eq!(cursor.pos, 4);
+        cursor.step_carousel(First, 5);
+        assert_eq!(cursor.pos, 0);
+        cursor.step_carousel(Left, 5);
+        assert_eq!(cursor.area, Area::Sidebar);
+        cursor.step_carousel(Right, 0);
+        assert_eq!(cursor.area, Area::Sidebar);
     }
 }

@@ -61,6 +61,7 @@ fn check(db: &Connection) -> Result<()> {
         (3, "game_matches", "id,emulator,system"),
         (4, "game_files", "id,path"),
         (5, "launch_settings", "id,emulator,settings"),
+        (6, "view_layouts", "view,layout"),
     ] {
         if since > version {
             continue;
@@ -116,6 +117,7 @@ pub(super) fn restore(path: &Path, name: &str) -> Result<()> {
     staged.edits()?;
     staged.matches()?;
     staged.discs()?;
+    staged.view_layouts()?;
     if let Some(profile) = staged.snapshot()? {
         profile.validate()?;
     }

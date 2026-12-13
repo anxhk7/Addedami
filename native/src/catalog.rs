@@ -93,39 +93,47 @@ pub fn identify(path: &Path) -> Option<&'static Emulator> {
     Some(matched)
 }
 
+const SYSTEMS: &[(&str, &str, &str)] = &[
+    ("dolphin", "GameCube / Wii", ""),
+    ("gamecube", "GameCube", "iso gcm gcz ciso rvz wia"),
+    ("wii", "Wii", "iso wbfs gcz ciso rvz wia wad"),
+    ("wiiu", "Wii U", "wud wux wua rpx"),
+    ("ps1", "PlayStation", "cue bin img iso chd pbp"),
+    ("ps2", "PlayStation 2", "iso chd cso cue"),
+    ("psp", "PSP", "iso cso pbp chd"),
+    ("ps3", "PlayStation 3", ""),
+    ("saturn", "Saturn", "cue chd iso ccd mds"),
+    ("dreamcast", "Dreamcast", "gdi cdi chd cue"),
+    ("xbox", "Xbox", "iso xiso"),
+    ("xbox360", "Xbox 360", "iso zar"),
+    ("nes", "NES", "nes fds unf unif"),
+    ("snes", "Super Nintendo", "sfc smc"),
+    ("n64", "Nintendo 64", "z64 n64 v64"),
+    ("gb", "Game Boy", "gb"),
+    ("gbc", "Game Boy Color", "gbc"),
+    ("gba", "Game Boy Advance", "gba"),
+    ("nds", "Nintendo DS", "nds"),
+    ("n3ds", "Nintendo 3DS", "3ds cci cxi 3dsx"),
+    ("genesis", "Genesis", "md gen smd"),
+    ("atari2600", "Atari 2600", "a26"),
+    ("atari5200", "Atari 5200", "a52"),
+    ("atari7800", "Atari 7800", "a78"),
+    ("jaguar", "Atari Jaguar", "j64 jag"),
+];
+
 pub fn system_name(id: &str) -> &'static str {
     system(id).0
 }
 
+pub fn is_system_name(name: &str) -> bool {
+    SYSTEMS.iter().any(|&(_, label, _)| label == name)
+}
+
 fn system(id: &str) -> (&'static str, &'static str) {
-    match id {
-        "dolphin" => ("GameCube / Wii", ""),
-        "gamecube" => ("GameCube", "iso gcm gcz ciso rvz wia"),
-        "wii" => ("Wii", "iso wbfs gcz ciso rvz wia wad"),
-        "wiiu" => ("Wii U", "wud wux wua rpx"),
-        "ps1" => ("PlayStation", "cue bin img iso chd pbp"),
-        "ps2" => ("PlayStation 2", "iso chd cso cue"),
-        "psp" => ("PSP", "iso cso pbp chd"),
-        "ps3" => ("PlayStation 3", ""),
-        "saturn" => ("Saturn", "cue chd iso ccd mds"),
-        "dreamcast" => ("Dreamcast", "gdi cdi chd cue"),
-        "xbox" => ("Xbox", "iso xiso"),
-        "xbox360" => ("Xbox 360", "iso zar"),
-        "nes" => ("NES", "nes fds unf unif"),
-        "snes" => ("Super Nintendo", "sfc smc"),
-        "n64" => ("Nintendo 64", "z64 n64 v64"),
-        "gb" => ("Game Boy", "gb"),
-        "gbc" => ("Game Boy Color", "gbc"),
-        "gba" => ("Game Boy Advance", "gba"),
-        "nds" => ("Nintendo DS", "nds"),
-        "n3ds" => ("Nintendo 3DS", "3ds cci cxi 3dsx"),
-        "genesis" => ("Genesis", "md gen smd"),
-        "atari2600" => ("Atari 2600", "a26"),
-        "atari5200" => ("Atari 5200", "a52"),
-        "atari7800" => ("Atari 7800", "a78"),
-        "jaguar" => ("Atari Jaguar", "j64 jag"),
-        _ => ("Other", ""),
-    }
+    SYSTEMS
+        .iter()
+        .find(|&&(system_id, _, _)| system_id == id)
+        .map_or(("Other", ""), |&(_, name, formats)| (name, formats))
 }
 
 pub const DISC_SYSTEMS: &[&str] = &[

@@ -224,6 +224,7 @@ pub struct Library {
     pub recovery_needed: bool,
     pub database: Option<PathBuf>,
     pub downloads: bool,
+    pub view_layouts: HashMap<String, crate::store::ViewLayout>,
     pub sources: Sources,
     pub legacy: Arc<Legacy>,
     pub imported: bool,
@@ -444,6 +445,7 @@ pub(crate) fn collect(
             }
         }
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
+        lib.view_layouts = db.view_layouts().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()
     });
     lib.recovery_needed = !lib.issues.is_empty();

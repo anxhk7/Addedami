@@ -33,9 +33,13 @@ impl App {
     pub(super) fn library_header(&mut self, ui: &mut Ui) {
         let can_search = self.confirm.is_none() && !self.obstructed(ui.ctx());
         let compact = ui.available_width() < 680.;
-        let search_width = if compact { 196. } else { 254. };
+        let toggle_width = 118.;
+        let search_width = if compact { 156. } else { 236. };
         ui.horizontal(|ui| {
-            let width = ui.available_width() - search_width - ui.spacing().item_spacing.x;
+            let width = ui.available_width()
+                - search_width
+                - toggle_width
+                - 2. * ui.spacing().item_spacing.x;
             let (bounds, _) = ui.allocate_exact_size(vec2(width, 38.), Sense::hover());
             let p = ui.painter();
             let count = p.layout_no_wrap(
@@ -104,6 +108,75 @@ impl App {
                                 .clicked()
                         {
                             self.clear_search(ui.ctx());
+                        }
+                    });
+                });
+
+            let current = self.layout();
+            // A choice made now could not be saved, so it would quietly revert.
+            let locked = self.lib.recovery_needed;
+            Frame::new()
+                .fill(NAVY)
+                .corner_radius(8)
+                .inner_margin(Margin::same(3))
+                .show(ui, |ui| {
+                    ui.set_width(toggle_width - 6.);
+                    ui.horizontal(|ui| {
+                        ui.set_height(30.);
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        for (layout, id, label, chip_width, tip) in [
+                            (
+                                store::ViewLayout::Grid,
+                                "layout grid",
+                                "Grid",
+                                44.,
+                                "Grid view (V)",
+                            ),
+                            (
+                                store::ViewLayout::Carousel,
+                                "layout carousel",
+                                "Carousel",
+                                66.,
+                                "Carousel view (V)",
+                            ),
+                        ] {
+                            let active = current == layout;
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(chip_width, 30.), Sense::hover());
+                            let response = if locked {
+                                ui.interact(rect, Id::new(id), Sense::hover())
+                                    .on_hover_text(
+                                        "Layouts can be changed once the library is recovered.",
+                                    )
+                            } else {
+                                ui.interact(rect, Id::new(id), Sense::click())
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .on_hover_text(tip)
+                            };
+                            let p = ui.painter();
+                            if active {
+                                p.rect_filled(rect, 6, SURFACE);
+                            } else if response.hovered() {
+                                p.rect_filled(rect, 6, SURFACE.gamma_multiply(0.6));
+                            }
+                            p.text(
+                                rect.center(),
+                                Align2::CENTER_CENTER,
+                                label,
+                                FontId::proportional(13.5),
+                                if active {
+                                    MINT
+                                } else if locked {
+                                    MUTED.gamma_multiply(0.5)
+                                } else if response.hovered() {
+                                    PEARL
+                                } else {
+                                    MUTED
+                                },
+                            );
+                            if can_search && response.clicked() {
+                                self.set_layout(layout);
+                            }
                         }
                     });
                 });

@@ -9,13 +9,42 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    thread,
     time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewLayout {
+    #[default]
+    Grid,
+    Carousel,
+}
+
+impl ViewLayout {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Grid => "grid",
+            Self::Carousel => "carousel",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "grid" => Some(Self::Grid),
+            "carousel" => Some(Self::Carousel),
+            _ => None,
+        }
+    }
+}
+
+pub fn valid_view(name: &str) -> bool {
+    matches!(name, "All games" | "Favorites" | "Hidden") || crate::catalog::is_system_name(name)
+}
 
 #[derive(Clone, Default)]
 pub struct Edits {
@@ -199,6 +228,62 @@ fn run_at(
     Ok(Update::Scanned(Box::new(lib)))
 }
 
+// Layout choices skip the library worker, so switching layouts never waits
+// for a scan or blocks play. One thread keeps the saves in order.
+pub struct LayoutSaver {
+    queue: Option<mpsc::Sender<(String, ViewLayout)>>,
+    failed: mpsc::Receiver<String>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl LayoutSaver {
+    pub fn new(location: Location) -> Self {
+        let (queue, saves) = mpsc::channel::<(String, ViewLayout)>();
+        let (report, failed) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            for (view, layout) in saves {
+                // Opened for each save so a restore can replace the file between them.
+                let saved = location
+                    .root()
+                    .ok_or_else(|| "Local AppData is unavailable".into())
+                    .and_then(|root| {
+                        fs::create_dir_all(&root)?;
+                        Store::open(&root.join("library.sqlite3"))
+                    })
+                    .and_then(|db| db.save_view_layout(&view, layout));
+                if let Err(err) = saved {
+                    let _ = report.send(err.to_string());
+                }
+            }
+        });
+        Self {
+            queue: Some(queue),
+            failed,
+            worker: Some(worker),
+        }
+    }
+
+    pub fn save(&self, view: &str, layout: ViewLayout) {
+        if let Some(queue) = &self.queue {
+            let _ = queue.send((view.into(), layout));
+        }
+    }
+
+    pub fn failure(&self) -> Option<String> {
+        self.failed.try_recv().ok()
+    }
+}
+
+// Closing the window waits for queued choices instead of dropping them.
+impl Drop for LayoutSaver {
+    fn drop(&mut self) {
+        self.queue = None;
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 pub struct Store(Connection);
 
 fn validate_launch(target: &str, settings: &LaunchSettings) -> Result<()> {
@@ -321,9 +406,14 @@ impl Store {
                     "CREATE TABLE game_files (id TEXT PRIMARY KEY, path TEXT NOT NULL);",
                 )?;
             }
+            if version < 5 {
+                tx.execute_batch(
+                    "CREATE TABLE launch_settings (id TEXT NOT NULL, emulator TEXT NOT NULL,
+                     settings TEXT NOT NULL, PRIMARY KEY(id, emulator));",
+                )?;
+            }
             tx.execute_batch(
-                "CREATE TABLE launch_settings (id TEXT NOT NULL, emulator TEXT NOT NULL,
-                 settings TEXT NOT NULL, PRIMARY KEY(id, emulator));",
+                "CREATE TABLE view_layouts (view TEXT PRIMARY KEY, layout TEXT NOT NULL);",
             )?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
@@ -433,6 +523,37 @@ impl Store {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn view_layouts(&self) -> Result<HashMap<String, ViewLayout>> {
+        let mut layouts = HashMap::new();
+        let mut stmt = self.0.prepare("SELECT view,layout FROM view_layouts")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let (Ok(view), Ok(layout)) = (row.get::<_, String>(0), row.get::<_, String>(1)) else {
+                continue;
+            };
+            if valid_view(&view) && ViewLayout::parse(&layout) == Some(ViewLayout::Carousel) {
+                layouts.insert(view, ViewLayout::Carousel);
+            }
+        }
+        Ok(layouts)
+    }
+
+    pub fn save_view_layout(&self, view: &str, layout: ViewLayout) -> Result<()> {
+        if !valid_view(view) {
+            return Err("Unknown view".into());
+        }
+        if layout == ViewLayout::Grid {
+            self.0
+                .execute("DELETE FROM view_layouts WHERE view=?", [view])?;
+        } else {
+            self.0.execute(
+                "INSERT OR REPLACE INTO view_layouts VALUES (?,?)",
+                params![view, layout.as_str()],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn launch_settings(
