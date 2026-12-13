@@ -1,5 +1,6 @@
 use super::*;
 use crate::library::launch::Plan;
+use crate::library::options::{boot_choice, display_flags};
 
 type Outcome<T = ()> = Result<T, String>;
 
@@ -60,6 +61,24 @@ pub(super) struct Details {
     result: Option<Outcome>,
 }
 
+#[derive(PartialEq, Eq, Hash)]
+pub(super) struct ArgumentTrust {
+    game: PathBuf,
+    emulator: PathBuf,
+    core: Option<PathBuf>,
+    arguments: String,
+}
+
+fn argument_trust(game: &library::Game, install: &library::Install) -> Option<ArgumentTrust> {
+    game.launch.extra().next()?;
+    Some(ArgumentTrust {
+        game: game.path.clone(),
+        emulator: install.path.clone(),
+        core: install.core(game.core).map(|c| c.path.clone()),
+        arguments: game.launch.arguments.clone(),
+    })
+}
+
 // Files on disconnected drives and Windows process startup can both stall.
 // Wake the UI once when work finishes, even when the window has lost focus.
 fn background<T: Send + 'static>(
@@ -86,6 +105,88 @@ fn poll<T>(worker: &Receiver<Outcome<T>>) -> Option<Outcome<T>> {
 }
 
 impl App {
+    pub(super) fn edit_launch(&mut self, ctx: &Context) {
+        let Some((index, mut draft)) = self.launch_editor.take() else {
+            return;
+        };
+        let game = &self.lib.games[index];
+        let install = &self.lib.installs[game.install];
+        let id = install.emu.id;
+        let mut cancel = false;
+        let modal = Modal::new(Id::new("launch settings")).show(ctx, |ui| {
+            ui.set_width(470.);
+            ui.heading("Launch settings");
+            ui.add(Label::new(RichText::new(&game.name).color(MINT).strong()).truncate())
+                .on_hover_text(&game.name);
+            ui.label(format!(
+                "Saved for this game with {}",
+                install.label(game.core)
+            ));
+            ui.separator();
+            if !display_flags(id, true).is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label("Display");
+                    ui.selectable_value(&mut draft.fullscreen, None, "Default");
+                    ui.selectable_value(&mut draft.fullscreen, Some(true), "Fullscreen");
+                    if !display_flags(id, false).is_empty() {
+                        ui.selectable_value(&mut draft.fullscreen, Some(false), "Windowed");
+                    }
+                });
+            }
+            if boot_choice(id) {
+                ui.horizontal(|ui| {
+                    ui.label("Boot");
+                    ui.selectable_value(&mut draft.fast_boot, None, "Default");
+                    ui.selectable_value(&mut draft.fast_boot, Some(true), "Fast");
+                    ui.selectable_value(&mut draft.fast_boot, Some(false), "Full");
+                });
+            }
+            ui.label("Custom arguments");
+            ui.colored_label(
+                MUTED,
+                "One argument per line, without quotes. Put each switch’s value on the next line.",
+            );
+            ui.colored_label(
+                MUTED,
+                "Addedami supplies the game path and any RetroArch core.",
+            );
+            ScrollArea::vertical().max_height(104.).show(ui, |ui| {
+                ui.add(
+                    TextEdit::multiline(&mut draft.arguments)
+                        .id_salt(("launch arguments", index))
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(3)
+                        .font(TextStyle::Monospace),
+                );
+            });
+            let validation = draft.flags(install.emu).map(drop);
+            if let Err(problem) = validation {
+                ui.colored_label(Color32::LIGHT_RED, problem);
+            } else {
+                ui.label("Use only options you trust. Recreate existing shortcuts after changes.");
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                let save = ui
+                    .add_enabled(validation.is_ok(), Button::new("Save settings"))
+                    .clicked();
+                cancel = ui.button("Cancel").clicked();
+                if ui.button("Reset to defaults").clicked() {
+                    draft = Default::default();
+                }
+                save
+            })
+            .inner
+        });
+        if modal.inner {
+            draft.arguments = draft.extra().collect::<Vec<_>>().join("\n");
+            let target = install.match_id(game.core).to_owned();
+            self.run(ctx, Change::Launch(index, game.path.clone(), target, draft));
+        } else if !cancel && !modal.should_close() {
+            self.launch_editor = Some((index, draft));
+        }
+    }
+
     pub(super) fn desktop_shortcut(&mut self, ctx: &Context) {
         let index = match &self.shortcut {
             None => return,
@@ -133,6 +234,10 @@ impl App {
                             .selectable(true),
                     );
                 }
+                if !plan.flags.is_empty() {
+                    ui.colored_label(MUTED, "Options before game file");
+                    ui.monospace(plan.flags.join("\n"));
+                }
                 ui.colored_label(MUTED, "Game");
                 ui.add(
                     Label::new(plan.game.display().to_string())
@@ -167,6 +272,9 @@ impl App {
         let game = &self.lib.games[index];
         let install = &self.lib.installs[game.install];
         self.trusted.insert(install.path.clone());
+        if let Some(key) = argument_trust(game, install) {
+            self.trusted_args.insert(key);
+        }
         if let Some(core) = install.core(game.core) {
             self.trusted.insert(core.path.clone());
         }
@@ -185,6 +293,8 @@ impl App {
         };
         let game = &self.lib.games[index];
         if (self.lib.installs[game.install].automatic && !self.trusted.contains(&plan.executable))
+            || argument_trust(game, &self.lib.installs[game.install])
+                .is_some_and(|key| !self.trusted_args.contains(&key))
             || plan
                 .core
                 .as_ref()
@@ -267,8 +377,8 @@ impl App {
                 if let Some(dir) = plan.executable.parent() {
                     field("Working folder", dir.display().to_string());
                 }
-                if !plan.emulator.args.is_empty() {
-                    field("Options before game file", plan.emulator.args.join("  "));
+                if !plan.flags.is_empty() {
+                    field("Options before game file", plan.flags.join("\n"));
                 }
                 if let Some(member) = &game.archive {
                     field("Archive", plan.game.display().to_string());

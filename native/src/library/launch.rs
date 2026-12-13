@@ -16,6 +16,7 @@ use windows_sys::Win32::{
 #[derive(Clone)]
 pub struct Plan {
     pub emulator: &'static Emulator,
+    pub flags: Vec<String>,
     pub core: Option<crate::retroarch::Core>,
     pub executable: PathBuf,
     pub game: PathBuf,
@@ -54,6 +55,12 @@ impl Library {
         };
         Ok(Plan {
             emulator: install.emu,
+            flags: game
+                .launch
+                .flags(install.emu)?
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             core: install.core(game.core).cloned(),
             executable: install.path.clone(),
             game: target.to_owned(),
@@ -172,13 +179,12 @@ impl Plan {
 
     fn command_for(&self, target: &Path) -> Result<Command, String> {
         let mut command = Command::new(&self.executable);
-        command
-            .current_dir(self.executable.parent().ok_or("Missing emulator folder")?)
-            .args(self.emulator.args);
+        command.current_dir(self.executable.parent().ok_or("Missing emulator folder")?);
         if let Some(core) = &self.core {
             command.arg("-L").arg(&core.path);
         }
         command
+            .args(&self.flags)
             .arg(target)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

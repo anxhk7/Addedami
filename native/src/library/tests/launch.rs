@@ -133,6 +133,103 @@ fn missing_or_malformed_tracks_block_launch_even_after_a_successful_check() {
 }
 
 #[test]
+fn custom_switches_cannot_consume_the_game_as_a_missing_value() {
+    for (id, switch, value) in [
+        ("retroarch", "-c", r"C:\My configs\game.cfg"),
+        ("retroarch", "-C", "localhost"),
+        ("retroarch", "--config", "alternate.cfg"),
+        ("mgba", "-C", "fullscreen=0"),
+        ("mgba", "--scale", "2"),
+        ("snes9x", "-CONF", "snes9x.conf"),
+        ("snes9x", "-cartB", "second.sfc"),
+        ("dolphin", "-C", "Dolphin.Display.Fullscreen=True"),
+    ] {
+        let emulator = EMULATORS.iter().find(|e| e.id == id).unwrap();
+        let mut settings = options::LaunchSettings {
+            arguments: format!("{switch}\r\n  \n"),
+            ..Default::default()
+        };
+        assert!(settings.flags(emulator).unwrap_err().contains("next line"));
+        settings.arguments.push_str(value);
+        assert_eq!(&settings.flags(emulator).unwrap()[..2], [switch, value]);
+    }
+    let ra = EMULATORS.iter().find(|e| e.id == "retroarch").unwrap();
+    let settings = options::LaunchSettings {
+        arguments: "--config=other.cfg\n--verbose".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        settings.flags(ra).unwrap(),
+        ["--config=other.cfg", "--verbose"]
+    );
+}
+
+#[test]
+fn launch_flags_keep_file_switches_in_place_and_reject_unsafe_overrides() {
+    let mut settings = options::LaunchSettings {
+        fullscreen: Some(true),
+        ..Default::default()
+    };
+    let emulator = |id| EMULATORS.iter().find(|e| e.id == id).unwrap();
+    for (id, expected) in [
+        ("mgba", vec!["-f"]),
+        ("retroarch", vec!["-f"]),
+        ("snes9x", vec!["-fullscreen"]),
+        ("cemu", vec!["-f", "-g"]),
+        (
+            "dolphin",
+            vec!["-C", "Dolphin.Display.Fullscreen=True", "-b", "-e"],
+        ),
+    ] {
+        assert_eq!(settings.flags(emulator(id)).unwrap(), expected);
+    }
+    assert!(settings.flags(emulator("bsnes")).is_err());
+    settings.fullscreen = Some(false);
+    assert_eq!(
+        settings.flags(emulator("mgba")).unwrap(),
+        ["-C", "fullscreen=0"]
+    );
+    assert_eq!(
+        settings.flags(emulator("cemu")).unwrap(),
+        ["--fullscreen=false", "-g"]
+    );
+    assert!(settings.flags(emulator("snes9x")).is_err());
+    settings.fast_boot = Some(false);
+    settings.arguments = "-statefile\r\nC:\\My games\\星 & 100%.sav\n".into();
+    for id in ["duckstation", "pcsx2"] {
+        assert_eq!(
+            settings.flags(emulator(id)).unwrap(),
+            [
+                "-nofullscreen",
+                "-slowboot",
+                "-statefile",
+                r"C:\My games\星 & 100%.sav",
+                "-batch",
+                "--",
+            ]
+        );
+    }
+    settings.fast_boot = Some(true);
+    assert_eq!(settings.flags(emulator("pcsx2")).unwrap()[1], "-fastboot");
+    settings = Default::default();
+    for invalid in [
+        "--",
+        "-L",
+        "-Lother.dll",
+        "-vL",
+        "--libretro=other.dll",
+        "--libretro",
+        "bad\0value",
+        "\"unneeded quotes\"",
+        &"z".repeat(4097),
+        &"-v\n".repeat(65),
+    ] {
+        settings.arguments = invalid.into();
+        assert!(settings.flags(emulator("retroarch")).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 #[ignore = "compiles and runs a temporary Windows argument recorder"]
 fn windows_launch_profiles() {
     let dir = tempdir().unwrap();
@@ -182,12 +279,14 @@ fn windows_launch_profiles() {
     fs::copy(&recorder, &exe).unwrap();
     let core = file(&folder, r"cores\mgba_libretro.dll", []);
     let game = file(&folder, r"roms\Étoile & 星.gba", []);
-    let lib = collect(&folder, None, config::steam_retroarch([steam]), vec![]);
+    let mut lib = collect(&folder, None, config::steam_retroarch([steam]), vec![]);
+    lib.games[0].launch.fullscreen = Some(true);
+    lib.games[0].launch.arguments = "--verbose".into();
     lib.plan(0).unwrap().start().unwrap();
     assert_eq!(
         fs::read_to_string(folder.join("received.txt")).unwrap(),
         format!(
-            "{}\n-L\n{}\n{}",
+            "{}\n-L\n{}\n-f\n--verbose\n{}",
             folder.display(),
             core.display(),
             game.display()
@@ -200,13 +299,19 @@ fn windows_launch_profiles() {
     let second = file(&folder, r"roms\Part 2.chd", []);
     let list = file(&folder, r"roms\Étoile & 星.m3u", "Start.chd\nPart 2.chd");
     let mut lib = collect(&folder, None, vec![], vec![folder.clone()]);
+    lib.games[0].launch.fullscreen = Some(false);
+    lib.games[0].launch.fast_boot = Some(true);
     for (disc, expected) in [(None, list), (Some(1), second)] {
         lib.games[0].start_disc = disc;
         lib.plan(0).unwrap().start().unwrap();
         let log = fs::read_to_string(folder.join("received.txt")).unwrap();
         assert_eq!(
             log,
-            format!("{}\n-batch\n--\n{}", folder.display(), expected.display())
+            format!(
+                "{}\n-nofullscreen\n-fastboot\n-batch\n--\n{}",
+                folder.display(),
+                expected.display()
+            )
         );
     }
     let folder = dir.path().join("Archives");

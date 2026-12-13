@@ -1,4 +1,4 @@
-use crate::library::{self, Folder, Legacy, Library, Sources, key};
+use crate::library::{self, Folder, Legacy, Library, Sources, key, options::LaunchSettings};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     collections::HashMap,
@@ -15,7 +15,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 #[derive(Clone, Default)]
 pub struct Edits {
@@ -37,6 +37,7 @@ pub enum Change {
     Locate(Folder, PathBuf),
     Match(PathBuf, Option<GameMatch>),
     Edit(usize, PathBuf, Edits),
+    Launch(usize, PathBuf, String, LaunchSettings),
     Cover(usize, PathBuf, Option<PathBuf>),
     Downloads(bool),
     Import(Arc<Legacy>),
@@ -47,6 +48,7 @@ pub enum Update {
     Backups(Vec<BackupFile>),
     Scanned(Box<Library>),
     Edited(usize, Edits),
+    Launch(usize, LaunchSettings),
     Cover(usize),
 }
 
@@ -170,6 +172,10 @@ fn run_at(
         recovery::save(&db.0, "manual")?;
         return Ok(Update::Backups(recovery::list(root)?));
     }
+    if let Change::Launch(index, path, target, settings) = change {
+        db.save_launch(&path, &target, &settings)?;
+        return Ok(Update::Launch(index, settings));
+    }
     if let Change::Edit(index, path, edits) = change {
         db.save_edit(&path, &edits)?;
         return Ok(Update::Edited(index, edits));
@@ -194,6 +200,20 @@ fn run_at(
 }
 
 pub struct Store(Connection);
+
+fn validate_launch(target: &str, settings: &LaunchSettings) -> Result<()> {
+    let id = if target.starts_with("retroarch:") {
+        "retroarch"
+    } else {
+        target
+    };
+    let emulator = crate::catalog::EMULATORS
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or("Unknown emulator")?;
+    settings.flags(emulator)?;
+    Ok(())
+}
 
 struct CheckedPaths<'a> {
     valid: Vec<(&'a Path, bool)>,
@@ -296,7 +316,15 @@ impl Store {
                     emulator TEXT NOT NULL, system TEXT NOT NULL);",
                 )?;
             }
-            tx.execute_batch("CREATE TABLE game_files (id TEXT PRIMARY KEY, path TEXT NOT NULL);")?;
+            if version < 4 {
+                tx.execute_batch(
+                    "CREATE TABLE game_files (id TEXT PRIMARY KEY, path TEXT NOT NULL);",
+                )?;
+            }
+            tx.execute_batch(
+                "CREATE TABLE launch_settings (id TEXT NOT NULL, emulator TEXT NOT NULL,
+                 settings TEXT NOT NULL, PRIMARY KEY(id, emulator));",
+            )?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
         }
@@ -405,6 +433,55 @@ impl Store {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn launch_settings(
+        &self,
+        warnings: &mut Vec<String>,
+    ) -> Result<HashMap<String, HashMap<String, LaunchSettings>>> {
+        let mut saved = HashMap::new();
+        let mut statement = self
+            .0
+            .prepare("SELECT id,emulator,settings FROM launch_settings")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (Ok(id), Ok(target), Ok(json)) = (
+                row.get::<_, String>(0),
+                row.get::<_, String>(1),
+                row.get::<_, String>(2),
+            ) else {
+                warnings.push("Skipped unreadable launch settings.".into());
+                continue;
+            };
+            match serde_json::from_str::<LaunchSettings>(&json) {
+                Ok(settings) if validate_launch(&target, &settings).is_ok() => {
+                    saved
+                        .entry(id)
+                        .or_insert_with(HashMap::new)
+                        .insert(target, settings);
+                }
+                _ => warnings.push(format!(
+                    "Skipped invalid launch settings for {id} ({target})."
+                )),
+            }
+        }
+        Ok(saved)
+    }
+
+    pub fn save_launch(&self, path: &Path, target: &str, settings: &LaunchSettings) -> Result<()> {
+        validate_launch(target, settings)?;
+        if *settings == LaunchSettings::default() {
+            self.0.execute(
+                "DELETE FROM launch_settings WHERE id=? AND emulator=?",
+                params![key(path), target],
+            )?;
+        } else {
+            self.0.execute(
+                "INSERT OR REPLACE INTO launch_settings VALUES (?,?,?)",
+                params![key(path), target, serde_json::to_string(settings)?],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn edits(&self) -> Result<HashMap<String, Edits>> {
@@ -551,6 +628,11 @@ impl Store {
                     params![replacement,prefix])?;
                 tx.execute("UPDATE game_matches SET id=?1 || substr(id,length(?2)+1) WHERE substr(id,1,length(?2))=?2",
                     params![replacement,prefix])?;
+                tx.execute(
+                    "UPDATE launch_settings SET id=?1 || substr(id,length(?2)+1)
+                     WHERE substr(id,1,length(?2))=?2",
+                    params![replacement, prefix],
+                )?;
                 // Unicode lowercasing can expand a character. Slice the display
                 // path using the original prefix, independently of the lookup key.
                 let original = folder
@@ -598,6 +680,7 @@ impl Store {
             | Change::Restore(..)
             | Change::Refresh
             | Change::Edit(..)
+            | Change::Launch(..)
             | Change::Cover(..) => unreachable!(),
         }
         tx.commit()?;

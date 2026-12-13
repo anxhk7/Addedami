@@ -70,6 +70,10 @@ playlist onto the library. See [disc naming and playlist examples](native/README
 drop a ZIP or 7z onto the library or scan a games folder. See
 [archive support and limits](native/README.md#play-compressed-roms-beta-2).
 
+**[Launch settings](native/README.md#set-launch-options-for-a-game-beta-2) (beta 2)**
+remember display and boot preferences on supported emulators and custom
+arguments for each game and emulator or RetroArch core.
+
 **RetroArch (beta 2)** detects installed cores and uses compatible
 system playlist defaults. Right-click a game and
 select **Choose console & emulator** to save a specific core. See

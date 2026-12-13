@@ -166,6 +166,7 @@ impl Install {
 
 #[derive(Clone)]
 pub struct Game {
+    pub launch: options::LaunchSettings,
     pub archive: Option<archive::Member>,
     pub manual: bool,
     pub install: usize,
@@ -422,6 +423,10 @@ pub(crate) fn collect(
             lib.downloads = enabled;
         }
         lib.sources = db.sources().map_err(&mut report).unwrap_or_default();
+        cache.launch = db
+            .launch_settings(&mut lib.sources.warnings)
+            .map_err(&mut report)
+            .unwrap_or_default();
         cache.edits = db.edits().map_err(&mut report).unwrap_or_default();
         cache.matches = db.matches().map_err(&mut report).unwrap_or_default();
         // Keep a missing saved core reviewable even if it was the only
@@ -617,6 +622,7 @@ pub(crate) fn collect(
 
 #[derive(Default)]
 struct ScanCache {
+    launch: HashMap<String, HashMap<String, options::LaunchSettings>>,
     core_matches: HashSet<String>,
     archives: archive::Cache,
     explicit: HashSet<String>,
@@ -629,6 +635,7 @@ struct ScanCache {
 mod archive;
 pub mod launch;
 mod matching;
+pub mod options;
 mod sets;
 use matching::{Root, Scope, Selection};
 
@@ -738,9 +745,15 @@ impl Library {
         };
         let name = catalog::title(path, entry.name.trim());
         let edits = cache.edits.remove(&path_key);
+        let launch = cache
+            .launch
+            .remove(&path_key)
+            .and_then(|mut choices| choices.remove(self.installs[install].match_id(core)))
+            .unwrap_or_default();
         let list = self.playlists.get(&path_key);
         seen.insert(path_key);
         let mut game = Game {
+            launch,
             core,
             manual,
             install,

@@ -473,6 +473,75 @@ fn retroarch_match_selects_a_core_and_requires_its_own_session_trust() {
 }
 
 #[test]
+fn compact_launch_editor_saves_cancels_resets_and_requires_argument_trust() {
+    let mut ui = Preview::new();
+    let size = vec2(800., 540.);
+    let index = ui
+        .app
+        .lib
+        .games
+        .iter()
+        .position(|g| g.system == "gba")
+        .unwrap();
+    ui.app.trust_launch(index);
+    let open = |ui: &mut Preview| {
+        ui.app.launch_editor = Some((index, ui.app.lib.games[index].launch.clone()));
+        ui.frame_at(size, vec![]);
+    };
+    let click = |ui: &mut Preview, label: &str| {
+        let frame = ui.frame_at(size, vec![]);
+        let button = text_positions(&frame, label)[0];
+        assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(button));
+        ui.click(size, button.center());
+    };
+    let wait = |ui: &mut Preview| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.app.scan.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+            ui.frame_at(size, vec![]);
+        }
+        assert!(ui.app.message.is_none());
+    };
+    open(&mut ui);
+    click(&mut ui, "Fullscreen");
+    let draft = &mut ui.app.launch_editor.as_mut().unwrap().1;
+    assert_eq!(draft.fullscreen, Some(true));
+    draft.arguments = "--scale".into();
+    click(&mut ui, "Save settings");
+    assert!(ui.app.scan.is_none());
+    ui.app
+        .launch_editor
+        .as_mut()
+        .unwrap()
+        .1
+        .arguments
+        .push_str("\n2");
+    click(&mut ui, "Save settings");
+    wait(&mut ui);
+    assert_eq!(
+        ui.app.lib.plan(index).unwrap().flags,
+        ["-f", "--scale", "2"]
+    );
+    ui.app.launch(&ui.ctx, index);
+    assert_eq!(ui.app.confirm, Some(index));
+    assert!(ui.app.starting.is_none());
+    ui.press(Key::Escape);
+    open(&mut ui);
+    click(&mut ui, "Reset to defaults");
+    click(&mut ui, "Cancel");
+    assert!(ui.app.launch_editor.is_none());
+    assert_eq!(ui.app.lib.games[index].launch.fullscreen, Some(true));
+    open(&mut ui);
+    click(&mut ui, "Reset to defaults");
+    click(&mut ui, "Save settings");
+    wait(&mut ui);
+    assert!(ui.app.lib.plan(index).unwrap().flags.is_empty());
+    let db = store::Store::open(&ui.app.location.root().unwrap().join("library.sqlite3")).unwrap();
+    assert!(db.launch_settings(&mut vec![]).unwrap().is_empty());
+}
+
+#[test]
 fn launch_needs_separate_trust_and_rechecks_missing_game() {
     let mut ui = Preview::new();
     ui.press(Key::Home);

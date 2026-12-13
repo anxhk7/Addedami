@@ -11,9 +11,9 @@ use image::{
     imageops::{FilterType, overlay, resize},
 };
 use std::{
-    ffi::OsString,
     fs,
     io::{self, Write},
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -176,20 +176,30 @@ impl Drop for Apartment {
 }
 
 fn write_link(file: &Path, command: &Command, icon: Option<&Path>) -> Result<()> {
-    // The profile flags are fixed tokens and the last argument is a checked
-    // file path. None may contain quotes or end with a directory separator.
-    let mut arguments = OsString::new();
+    let mut arguments = Vec::new();
     for arg in command.get_args() {
-        let bytes = arg.as_encoded_bytes();
-        if bytes.contains(&b'"') || bytes.ends_with(b"\\") || bytes.contains(&0) {
+        let wide: Vec<_> = arg.encode_wide().collect();
+        if wide.contains(&u16::from(b'"')) || wide.contains(&0) {
             return Err("Invalid emulator argument.".into());
         }
         if !arguments.is_empty() {
-            arguments.push(" ");
+            arguments.push(u16::from(b' '));
         }
-        arguments.push("\"");
-        arguments.push(arg);
-        arguments.push("\"");
+        // The Windows shell expands %NAME% even inside quotes in .lnk arguments.
+        // Put paired percent signs outside the quoted spans. Windows argv parsing
+        // joins adjacent spans into one literal argument without the quotes.
+        let percent = u16::from(b'%');
+        let paired = wide.iter().filter(|&&c| c == percent).nth(1).is_some();
+        for (i, part) in wide.split(|&c| paired && c == percent).enumerate() {
+            if i > 0 {
+                arguments.push(percent);
+            }
+            arguments.push(u16::from(b'"'));
+            arguments.extend_from_slice(part);
+            // Double trailing backslashes before each closing quote.
+            arguments.extend(part.iter().rev().take_while(|&&c| c == u16::from(b'\\')));
+            arguments.push(u16::from(b'"'));
+        }
     }
     let dir = command
         .get_current_dir()
@@ -201,7 +211,7 @@ fn write_link(file: &Path, command: &Command, icon: Option<&Path>) -> Result<()>
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.SetPath(&HSTRING::from(command.get_program()))?;
         link.SetWorkingDirectory(&HSTRING::from(dir))?;
-        link.SetArguments(&HSTRING::from(arguments))?;
+        link.SetArguments(&HSTRING::from_wide(&arguments))?;
         if let Some(icon) = icon {
             link.SetIconLocation(&HSTRING::from(icon), 0)?;
         }

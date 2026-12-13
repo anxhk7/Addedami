@@ -110,6 +110,8 @@ pub struct App {
     message: Option<String>,
     confirm: Option<usize>,
     trusted: HashSet<PathBuf>,
+    trusted_args: HashSet<launch::ArgumentTrust>,
+    launch_editor: Option<(usize, library::options::LaunchSettings)>,
     details: Option<launch::Details>,
     starting: Option<launch::Startup>,
     shortcut: Option<launch::Shortcut>,
@@ -205,6 +207,8 @@ impl App {
             message: None,
             confirm: None,
             trusted: HashSet::new(),
+            trusted_args: HashSet::new(),
+            launch_editor: None,
             details: None,
             starting: None,
             shortcut: None,
@@ -253,6 +257,7 @@ impl App {
                         }
                         Update::Scanned(mut lib) => {
                             self.details = None;
+                            self.launch_editor = None;
                             if let Some(report) = lib.add_report.take() {
                                 self.notice = Some(import_notice(&self.lib, &lib, report));
                                 self.settings = false;
@@ -262,6 +267,7 @@ impl App {
                                 self.backups = None;
                                 self.restore = None;
                                 self.trusted.clear();
+                                self.trusted_args.clear();
                                 self.query.clear();
                                 self.filter = "All games";
                                 self.settings = false;
@@ -284,6 +290,11 @@ impl App {
                             // workers could keep the temporary SQLite file open on Windows.
                             self.art = matches!(self.location, store::Location::User)
                                 .then(|| preloaded.unwrap_or_else(|| Thumbnails::new(&self.lib)));
+                        }
+                        Update::Launch(index, settings) => {
+                            self.lib.games[index].launch = settings;
+                            self.notice = Some("Launch settings saved.".into());
+                            return;
                         }
                         Update::Cover(index) => {
                             if let Some(art) = &mut self.art {
@@ -646,6 +657,17 @@ impl App {
                             });
                             if ui.button("Launch details…").clicked() {
                                 inspect = Some(index);
+                                ui.close();
+                                return;
+                            }
+                            if ui
+                                .add_enabled(
+                                    !self.lib.recovery_needed,
+                                    Button::new("Launch settings…"),
+                                )
+                                .clicked()
+                            {
+                                self.launch_editor = Some((index, game.launch.clone()));
                                 ui.close();
                                 return;
                             }
@@ -1363,6 +1385,7 @@ impl App {
         self.backup_dialog(ctx);
         self.rename_game(ctx);
         self.choose_match(ctx);
+        self.edit_launch(ctx);
         self.launch_details(ctx);
         self.desktop_shortcut(ctx);
         if let Some(index) = self.confirm {
@@ -1373,15 +1396,21 @@ impl App {
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
                 ui.set_max_width(460.);
                 ui.heading("Use this emulator?");
-                ui.label(if core.is_some() {
-                    TRUST_CORE
-                } else {
-                    TRUST_EMULATOR
+                ScrollArea::vertical().max_height(260.).show(ui, |ui| {
+                    if core.is_some() {
+                        ui.label(TRUST_CORE);
+                    } else if install.automatic {
+                        ui.label(TRUST_EMULATOR);
+                    }
+                    ui.colored_label(MINT, exe.display().to_string());
+                    if let Some(core) = core {
+                        ui.colored_label(MINT, core.path.display().to_string());
+                    }
+                    if game.launch.extra().next().is_some() {
+                        ui.label("Only play if you trust these custom arguments for this game.");
+                        ui.monospace(game.launch.extra().collect::<Vec<_>>().join("\n"));
+                    }
                 });
-                ui.colored_label(MINT, exe.display().to_string());
-                if let Some(core) = core {
-                    ui.colored_label(MINT, core.path.display().to_string());
-                }
                 ui.horizontal(|ui| {
                     if ui
                         .add(Button::new("Cancel").selected(!self.trust_selected))
