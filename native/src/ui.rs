@@ -31,6 +31,8 @@ const MINT: Color32 = Color32::from_rgb(125, 231, 206);
 const SURFACE: Color32 = Color32::from_rgb(26, 48, 76);
 const CANVAS: Color32 = Color32::from_rgb(10, 23, 42);
 const SEARCH: &str = "library search";
+/// Height under each grid cover for the icon and a two-line name.
+const CARD_TEXT: f32 = 52.;
 const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
 const NO_CORES: &str = "No compatible cores found. Install a core in RetroArch, then scan again.";
 const CORE_HELP: &str = "To set a default for a console, set its playlist core in RetroArch \
@@ -649,7 +651,7 @@ impl App {
         };
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
         let w = (width + gap) / columns as f32 - gap;
-        let h = (w * ratio).round() + 72.;
+        let h = (w * ratio).round() + CARD_TEXT;
         let mut scroll = ScrollArea::vertical().id_salt("games");
         if let Some(offset) = self.cursor.scroll(
             columns,
@@ -1652,6 +1654,13 @@ pub(super) fn paint_badges(p: &Painter, poster: Rect, game: &library::Game) {
     }
 }
 
+/// Fits an icon inside its slot; PS3 and PSP icons are about 1.8:1.
+pub(super) fn paint_icon(ui: &Ui, texture: &TextureHandle, slot: Rect) {
+    let size = texture.size_vec2();
+    let fit = (slot.size() / size).min_elem();
+    Image::new(texture).paint_at(ui, Rect::from_center_size(slot.center(), size * fit));
+}
+
 fn paint_card(
     ui: &Ui,
     res: &Response,
@@ -1662,10 +1671,9 @@ fn paint_card(
 ) {
     let p = ui.painter();
     let rect = res.rect;
-    let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., 72.));
+    let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., CARD_TEXT));
     let hover = selected || (mouse && (res.hovered() || res.has_focus()));
     p.rect_filled(poster, 8, SURFACE);
-    let system = catalog::system_name(game.system);
     let icon = images.and_then(|a| a.icon.as_ref());
     if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
         let size = texture.size_vec2();
@@ -1693,30 +1701,22 @@ fn paint_card(
             Stroke::NONE,
         ));
     }
+    // The icon's slot is kept while it loads so names never shift.
+    let text = poster.left_bottom() + vec2(22., 8.);
+    if let Some(texture) = icon {
+        paint_icon(
+            ui,
+            texture,
+            Rect::from_min_size(poster.left_bottom() + vec2(0., 10.), Vec2::splat(16.)),
+        );
+    }
     let mut job = egui::text::LayoutJob::simple_singleline(
         game.name.clone(),
         FontId::proportional(15.),
         if hover { MINT } else { PEARL },
     );
-    job.wrap.max_width = rect.width();
+    job.wrap.max_width = rect.width() - 22.;
     job.wrap.max_rows = 2;
     job.break_on_newline = true;
-    let galley = p.layout_job(job);
-    let text_height = galley.size().y;
-    p.galley(poster.left_bottom() + vec2(0., 8.), galley, PEARL);
-    let mut label = poster.left_bottom() + vec2(0., text_height + 19.);
-    if let Some(texture) = icon {
-        Image::new(texture).paint_at(
-            ui,
-            Rect::from_center_size(label + vec2(7., 0.), Vec2::splat(14.)),
-        );
-        label.x += 20.;
-    }
-    p.text(
-        label,
-        Align2::LEFT_CENTER,
-        system,
-        FontId::proportional(13.),
-        MUTED,
-    );
+    p.galley(text, p.layout_job(job), PEARL);
 }

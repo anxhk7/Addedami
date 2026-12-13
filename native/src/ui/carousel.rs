@@ -1,5 +1,4 @@
 use super::*;
-use crate::catalog;
 use eframe::egui::epaint::{Mesh, Vertex};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
@@ -23,8 +22,8 @@ const WHEEL_STEP: f32 = 60.0;
 const GLIDE_SECONDS: f32 = 0.065;
 /// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
 const STRIPS: usize = 8;
-/// Height reserved below the stage for the title, console, play action and counter.
-const CAPTION_HEIGHT: f32 = 108.0;
+/// Height reserved below the stage for the title, icon, play action and counter.
+const CAPTION_HEIGHT: f32 = 116.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoverLayout {
@@ -364,6 +363,9 @@ impl App {
 
         let mut actions = GameActions::default();
         let stage_painter = ui.painter_at(stage_rect);
+        // Taken from the drawn cases so the caption never asks for art
+        // outside the view while a long jump glides.
+        let mut center_icon = None;
 
         for slot in order {
             let index = self.visible[slot];
@@ -377,6 +379,9 @@ impl App {
                     art.is_some_and(|a| a.chosen),
                 )
             };
+            if slot == target {
+                center_icon = icon_tex.clone();
+            }
             let shape = cover_tex
                 .as_ref()
                 .map(|tex| {
@@ -480,10 +485,7 @@ impl App {
         }
 
         let center_index = self.visible[target];
-        let (title, system_label) = {
-            let game = &self.lib.games[center_index];
-            (game.name.clone(), catalog::system_name(game.system))
-        };
+        let title = self.lib.games[center_index].name.clone();
         let gamepad = self.cursor.gamepad;
         ui.add_space(10.0);
         ui.vertical_centered(|ui| {
@@ -492,7 +494,11 @@ impl App {
             job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
             job.wrap.max_rows = 1;
             ui.label(job);
-            ui.label(RichText::new(system_label).size(13.5).color(MUTED));
+            // The slot is kept while the icon loads so Play never moves.
+            let (slot, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+            if let Some(texture) = &center_icon {
+                paint_icon(ui, texture, slot);
+            }
             ui.add_space(4.0);
             ui.allocate_ui_with_layout(
                 vec2(avail.x, 34.0),

@@ -914,3 +914,16 @@ fn carousel_mouse_click_wheel_and_context_menu_work() {
     ui.click(size, center_rect.center());
     assert_eq!(ui.app.confirm, Some(third_index));
 }
+
+#[test]
+fn carousel_caption_fits_inside_the_library_margin() {
+    for size in [vec2(800., 540.), vec2(1180., 760.)] {
+        let mut ui = Preview::new();
+        ui.press(Key::V);
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        let counter = text_positions(&frame, "1 of 41")[0];
+        // The library panel keeps a 26 px margin at the bottom of the window.
+        assert!(counter.bottom() <= size.y - 26., "{size:?}: {counter:?}");
+    }
+}
