@@ -837,6 +837,25 @@ fn layout_toggle_chips_keep_the_same_rect_across_layouts_and_search() {
     assert_eq!(measure(&mut ui), baseline);
 }
 
+// A case's rect can be read a frame behind the selection, and cases glide when
+// Windows animation effects are on. Wait until the rect stops moving.
+fn settled_rect(ui: &mut Preview, size: Vec2, index: usize) -> Rect {
+    let mut last = Rect::NOTHING;
+    for _ in 0..120 {
+        ui.frame_at(size, vec![]);
+        let rect = ui
+            .ctx
+            .read_response(Id::new(("carousel", index)))
+            .unwrap()
+            .rect;
+        if rect == last {
+            return rect;
+        }
+        last = rect;
+    }
+    panic!("the carousel did not settle");
+}
+
 #[test]
 fn carousel_mouse_click_wheel_and_context_menu_work() {
     let mut ui = Preview::new();
@@ -848,22 +867,13 @@ fn carousel_mouse_click_wheel_and_context_menu_work() {
 
     // Clicking a side case selects it instead of launching.
     let second_index = ui.app.visible[1];
-    let side = ui
-        .ctx
-        .read_response(Id::new(("carousel", second_index)))
-        .unwrap()
-        .rect;
+    let side = settled_rect(&mut ui, size, second_index);
     ui.click(size, pos2(side.right() - 12.0, side.center().y));
     assert_eq!(ui.app.cursor.pos, 1);
     assert!(ui.app.confirm.is_none());
 
     // Scrolling the wheel steps to the next case.
-    let center = ui
-        .ctx
-        .read_response(Id::new(("carousel", second_index)))
-        .unwrap()
-        .rect
-        .center();
+    let center = settled_rect(&mut ui, size, second_index).center();
     ui.frame_at(size, vec![Event::PointerMoved(center)]);
     ui.frame_at(
         size,
@@ -877,13 +887,7 @@ fn carousel_mouse_click_wheel_and_context_menu_work() {
 
     // Right-clicking opens the shared game context menu.
     let third_index = ui.app.visible[2];
-    ui.frame_at(size, vec![]);
-    let third_center = ui
-        .ctx
-        .read_response(Id::new(("carousel", third_index)))
-        .unwrap()
-        .rect
-        .center();
+    let third_center = settled_rect(&mut ui, size, third_index).center();
     ui.frame_at(size, vec![Event::PointerMoved(third_center)]);
     for pressed in [true, false] {
         ui.frame_at(
@@ -905,12 +909,8 @@ fn carousel_mouse_click_wheel_and_context_menu_work() {
     assert!(ui.app.details.is_none());
 
     // Clicking the centre case asks for session trust before launching.
-    ui.frame_at(size, vec![]);
-    let center_rect = ui
-        .ctx
-        .read_response(Id::new(("carousel", third_index)))
-        .unwrap()
-        .rect;
+    let center_rect = settled_rect(&mut ui, size, third_index);
+    assert_eq!(ui.app.cursor.pos, 2);
     ui.click(size, center_rect.center());
     assert_eq!(ui.app.confirm, Some(third_index));
 }
