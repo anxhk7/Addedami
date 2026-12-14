@@ -38,7 +38,10 @@ impl Library {
                 .installs
                 .get(*index)
                 .ok_or("Emulator is no longer available")?,
-            Runner::Program(program) => {
+            Runner::Program(program)
+            | Runner::Steam {
+                client: program, ..
+            } => {
                 return Ok(Plan {
                     emulator: &catalog::WINDOWS,
                     flags: vec![],

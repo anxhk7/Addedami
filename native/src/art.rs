@@ -246,8 +246,9 @@ pub fn local(
                 .and_then(|path| beside(path))
         })
     });
-    // No cover source knows PC programs, so nothing is looked up or downloaded.
-    if selected.is_some() || game.program().is_some() {
+    // No cover source knows PC programs, so nothing is looked up or
+    // downloaded. Steam games take theirs from Steam's cache, in `custom`.
+    if selected.is_some() || game.install().is_none() {
         return (selected, None);
     }
     let lookup = Lookup {

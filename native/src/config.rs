@@ -56,7 +56,7 @@ pub fn installed() -> Vec<PathBuf> {
     paths
 }
 
-fn steam_roots() -> impl Iterator<Item = PathBuf> {
+pub(crate) fn steam_roots() -> impl Iterator<Item = PathBuf> {
     let registered = [
         (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
         (HKEY_LOCAL_MACHINE, r"Software\Valve\Steam", "InstallPath"),
@@ -95,12 +95,21 @@ fn steam_library(line: &str) -> Option<PathBuf> {
 }
 
 pub(crate) fn steam_retroarch(roots: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    steam_libraries(roots)
+        .into_iter()
+        .map(|library| library.join(r"steamapps\common\RetroArch\retroarch.exe"))
+        .collect()
+}
+
+/// Every Steam library: each client folder, then the ones its
+/// libraryfolders.vdf lists, once each.
+pub(crate) fn steam_libraries(roots: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let key = |root: &Path| crate::library::key(root).trim_end_matches('\\').to_owned();
     let mut seen = std::collections::HashSet::new();
     let mut paths = Vec::new();
     let mut add = |root: &Path| {
         if seen.insert(key(root)) {
-            paths.push(root.join(r"steamapps\common\RetroArch\retroarch.exe"));
+            paths.push(root.to_owned());
         }
     };
     let mut clients = std::collections::HashSet::new();

@@ -41,6 +41,8 @@ const TRUST_CORE: &str = "RetroArch loads this core as executable code. \
     Only play if you trust both files.";
 const TRUST_EMULATOR: &str = "Addedami found this executable by name. \
     Only play if you recognize the file.";
+const TRUST_STEAM: &str = "Addedami found Steam in this folder. \
+    Only play if you recognize the file.";
 
 #[derive(Clone, Copy)]
 enum MatchDialog {
@@ -666,6 +668,8 @@ impl App {
             system if self.filter != catalog::system_name(system) => (172., 1.33),
             "snes" | "n64" => (265., 0.72),
             "ps1" | "dreamcast" | "nds" | "n3ds" | "gb" | "gbc" | "gba" => (215., 1.0),
+            // Steam's portrait art is 600x900.
+            "steam" => (172., 1.5),
             _ => (172., 1.33),
         };
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
@@ -764,6 +768,9 @@ impl App {
             return;
         }
         let Some(install) = install else {
+            if game.program().is_none() {
+                return self.cover_and_edit_menu(ui, index, chosen, has_problem, actions);
+            }
             let to_pc = game.system != "pc";
             if ui
                 .add_enabled(
@@ -1596,6 +1603,11 @@ impl App {
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
                 ui.set_max_width(460.);
                 match &game.runner {
+                    library::Runner::Steam { client, .. } => {
+                        ui.heading("Use this copy of Steam?");
+                        ui.label(TRUST_STEAM);
+                        ui.colored_label(MINT, client.target.display().to_string());
+                    }
                     library::Runner::Program(program) => {
                         ui.heading("Use this shortcut?");
                         ScrollArea::vertical().max_height(260.).show(ui, |ui| {

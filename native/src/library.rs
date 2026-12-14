@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
-    config, retroarch,
+    config, retroarch, steam,
     store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
@@ -195,6 +195,12 @@ pub enum Runner {
     /// Index into `Library::installs`.
     Emulator(usize),
     Program(Arc<Program>),
+    /// Found in Steam's libraries; started by steam.exe with the game's
+    /// `steam://rungameid` link.
+    Steam {
+        client: Arc<Program>,
+        icon: Option<PathBuf>,
+    },
 }
 
 #[derive(Clone)]
@@ -225,14 +231,41 @@ impl Game {
     pub fn install(&self) -> Option<usize> {
         match self.runner {
             Runner::Emulator(index) => Some(index),
-            Runner::Program(_) => None,
+            Runner::Program(_) | Runner::Steam { .. } => None,
         }
     }
 
+    /// An added program, not a Steam game.
     pub fn program(&self) -> Option<&Program> {
         match &self.runner {
             Runner::Program(program) => Some(program),
-            Runner::Emulator(_) => None,
+            Runner::Emulator(_) | Runner::Steam { .. } => None,
+        }
+    }
+
+    /// A program or Steam game: one file or folder, no emulator.
+    fn listed(path: PathBuf, name: String, runner: Runner, system: &'static str) -> Self {
+        Self {
+            launch: Default::default(),
+            archive: None,
+            manual: false,
+            runner,
+            core: None,
+            discs: Arc::default(),
+            start_disc: None,
+            path,
+            search: name.to_lowercase(),
+            system,
+            favorite: false,
+            hidden: false,
+            edits: Edits::default(),
+            disc_code: None,
+            original: name.clone(),
+            name,
+            default_favorite: false,
+            default_hidden: false,
+            custom: vec![],
+            icon: String::new(),
         }
     }
 
@@ -438,11 +471,12 @@ pub fn scan(store: Option<&mut Store>) -> Library {
         };
     };
     let mut lib = config::without_media_dialogs(|| {
-        collect(
+        collect_with_steam(
             &base.join("Addedami"),
             store,
             config::installed(),
             config::search_roots(),
+            config::steam_roots().collect(),
         )
     });
     lib.elapsed = start.elapsed();
@@ -454,6 +488,16 @@ pub(crate) fn collect(
     store: Option<&mut Store>,
     installed: Vec<PathBuf>,
     roots: Vec<PathBuf>,
+) -> Library {
+    collect_with_steam(profile, store, installed, roots, vec![])
+}
+
+pub(crate) fn collect_with_steam(
+    profile: &Path,
+    store: Option<&mut Store>,
+    installed: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
+    steam: Vec<PathBuf>,
 ) -> Library {
     let mut lib = Library {
         covers: profile.join("covers"),
@@ -660,34 +704,18 @@ pub(crate) fn collect(
             ));
             continue;
         }
-        let name = catalog::title(&saved.path, "");
-        let mut game = Game {
-            launch: Default::default(),
-            archive: None,
-            manual: false,
-            runner: Runner::Program(saved.program.clone()),
-            core: None,
-            discs: Arc::default(),
-            start_disc: None,
-            path: saved.path.clone(),
-            search: name.to_lowercase(),
-            system: if saved.game { "pc" } else { "programs" },
-            favorite: false,
-            hidden: false,
-            edits: Edits::default(),
-            disc_code: None,
-            original: name.clone(),
-            name,
-            default_favorite: false,
-            default_hidden: false,
-            custom: vec![],
-            icon: String::new(),
-        };
+        let mut game = Game::listed(
+            saved.path.clone(),
+            catalog::title(&saved.path, ""),
+            Runner::Program(saved.program.clone()),
+            if saved.game { "pc" } else { "programs" },
+        );
         if let Some(edits) = cache.edits.remove(&key(&saved.path)) {
             game.apply(edits);
         }
         lib.games.push(game);
     }
+    add_steam(&mut lib, steam, &mut cache.edits);
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -703,6 +731,38 @@ pub(crate) fn collect(
     lib.games
         .sort_unstable_by(|a, b| a.search.cmp(&b.search).then_with(|| a.path.cmp(&b.path)));
     lib
+}
+
+fn add_steam(lib: &mut Library, roots: Vec<PathBuf>, edits: &mut HashMap<String, Edits>) {
+    let Some(client) = roots
+        .iter()
+        .find(|root| config::drive_path(root) && root.join("steam.exe").is_file())
+        .cloned()
+    else {
+        return;
+    };
+    let grids = steam::grids(&client);
+    // Only the client that starts the games: a folder left by a moved Steam
+    // can still hold old manifests.
+    for app in steam::installed(&config::steam_libraries([client.clone()])) {
+        let art = steam::art(&client, &grids, app.id);
+        let runner = Runner::Steam {
+            client: Arc::new(Program {
+                target: client.join("steam.exe"),
+                // The command Windows runs for a steam:// link. The ID is a
+                // number, so nothing from the manifest reaches the line.
+                arguments: format!("-- steam://rungameid/{}", app.id),
+                start_in: Some(client.clone()),
+            }),
+            icon: art.icon,
+        };
+        let mut game = Game::listed(app.folder, app.name, runner, "steam");
+        game.custom = art.covers;
+        if let Some(saved) = edits.remove(&key(&game.path)) {
+            game.apply(saved);
+        }
+        lib.games.push(game);
+    }
 }
 
 #[derive(Default)]

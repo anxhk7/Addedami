@@ -230,6 +230,64 @@ fn launch_flags_keep_file_switches_in_place_and_reject_unsafe_overrides() {
 }
 
 #[test]
+fn steam_games_start_through_steam_with_their_app_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    let library = dir.path().join("Steam & games");
+    let client = file(&steam, "steam.exe", []);
+    file(
+        &steam,
+        "steamapps/libraryfolders.vdf",
+        format!(
+            r#""path"  "{}""#,
+            library.display().to_string().replace('\\', r"\\")
+        ),
+    );
+    let installed = |library: &Path, id: u32, name: &str| {
+        file(
+            library,
+            &format!("steamapps/appmanifest_{id}.acf"),
+            format!(
+                "\"AppState\"\n{{\n\"appid\" \"{id}\"\n\"name\" \"{name}\"\n\"installdir\" \"{name}\"\n}}"
+            ),
+        );
+        fs::create_dir_all(library.join(r"steamapps\common").join(name)).unwrap();
+    };
+    installed(&library, 620, "Portal 2");
+    // Left behind by a Steam that moved: no steam.exe, so not scanned.
+    let old = dir.path().join("Old Steam");
+    installed(&old, 400, "Portal");
+    let collect = || {
+        collect_with_steam(
+            dir.path(),
+            None,
+            vec![],
+            vec![],
+            vec![old.clone(), steam.clone()],
+        )
+    };
+    let lib = collect();
+    let game = &lib.games[..];
+    assert_eq!(game.len(), 1);
+    assert_eq!(
+        (game[0].name.as_str(), game[0].system),
+        ("Portal 2", "steam")
+    );
+    // No cover source knows Steam games, so nothing is looked up.
+    assert!(crate::art::local(&game[0], &lib.covers, None).1.is_none());
+    let command = lib.command(0).unwrap();
+    assert_eq!(command.get_program(), client);
+    assert_eq!(command.get_current_dir(), Some(steam.as_path()));
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["-- steam://rungameid/620"]
+    );
+    // Without the client nothing could start them.
+    fs::remove_file(&client).unwrap();
+    assert!(collect().games.is_empty());
+}
+
+#[test]
 #[ignore = "compiles and runs a temporary Windows argument recorder"]
 fn windows_launch_profiles() {
     let dir = tempdir().unwrap();

@@ -12,6 +12,7 @@ mod providers;
 mod retroarch;
 mod saves;
 mod shortcut;
+mod steam;
 mod store;
 mod thumbnails;
 mod ui;
@@ -75,12 +76,17 @@ fn local_scan() {
             Some(i) => {
                 art::icon(g, &lib.installs[i].path, &mut saves).is_some() || emulators[i].is_some()
             }
-            None => g
-                .program()
-                .is_some_and(|p| icons::executable(&p.target).is_some()),
+            None => match &g.runner {
+                library::Runner::Steam { icon, .. } => {
+                    icon.as_deref().and_then(art::load).is_some()
+                }
+                _ => g
+                    .program()
+                    .is_some_and(|p| icons::executable(&p.target).is_some()),
+            },
         })
         .count();
-    // The last row counts added programs.
+    // The last row counts added programs and Steam games.
     let mut profiles = vec![(0, 0); lib.installs.len() + 1];
     let mut ready = 0;
     for (index, game) in lib.games.iter().enumerate() {
@@ -94,10 +100,11 @@ fn local_scan() {
             Err(problem) => println!("Launch check failed for {}. {problem}", game.name),
         }
     }
-    let names = lib.installs.iter().map(|i| i.emu.name).chain(["programs"]);
+    let other = "programs and Steam";
+    let names = lib.installs.iter().map(|i| i.emu.name).chain([other]);
     for (name, (valid, total)) in names.zip(profiles) {
-        // Emulators report even with no games, as before; programs only when added.
-        if total > 0 || name != "programs" {
+        // Emulators report even with no games, as before; the rest only when found.
+        if total > 0 || name != other {
             println!("Launch checks for {name} — {valid}/{total}");
         }
     }
