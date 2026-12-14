@@ -42,12 +42,14 @@ pub struct WheelResult {
 pub struct State {
     position: Option<f32>,
     wheel: f32,
+    drag: f32,
 }
 
 impl State {
     pub fn snap(&mut self) {
         self.position = None;
         self.wheel = 0.0;
+        self.drag = 0.0;
     }
 
     pub fn advance(&mut self, ctx: &Context, target: usize) -> f32 {
@@ -129,12 +131,29 @@ pub fn wheel_steps(carried: f32, delta: f32) -> WheelResult {
             left: 0.0,
         };
     }
-    let travel = carried + delta;
-    let steps = (travel / WHEEL_STEP).trunc() as i32;
+    whole_steps(carried + delta, WHEEL_STEP)
+}
+
+/// Whole covers in `travel`, keeping the remainder for the next frame.
+fn whole_steps(travel: f32, step: f32) -> WheelResult {
+    let steps = (travel / step).trunc() as i32;
     WheelResult {
         steps,
-        left: travel - steps as f32 * WHEEL_STEP,
+        left: travel - steps as f32 * step,
     }
+}
+
+/// The cover a drag of `dx` px lands on, and the travel carried to the next
+/// frame. Dragging left pulls the next cover in, as a finger pushes the row.
+pub fn drag_step(pos: usize, last: usize, carried: f32, dx: f32, spacing: f32) -> (usize, f32) {
+    let step = whole_steps(carried - dx, spacing);
+    let moved = pos as isize + step.steps as isize;
+    let landed = moved.clamp(0, last as isize);
+    // Past either end the row stops, so turning back moves it at once.
+    let past_end = landed != moved
+        || (landed == 0 && step.left < 0.0)
+        || (landed == last as isize && step.left > 0.0);
+    (landed as usize, if past_end { 0.0 } else { step.left })
 }
 
 /// Covers to move for one frame's wheel events. Each event counts on its own:
@@ -296,9 +315,7 @@ impl App {
         if len == 0 {
             return;
         }
-        let target = self.cursor.pos.min(len - 1);
-        self.cursor.pos = target;
-        let position = self.carousel.advance(ui.ctx(), target);
+        self.cursor.pos = self.cursor.pos.min(len - 1);
 
         let avail = ui.available_size();
         let stage_height = (avail.y - CAPTION_HEIGHT).clamp(160.0, MAX_STAGE);
@@ -308,10 +325,36 @@ impl App {
         }
 
         let (stage_rect, _) = ui.allocate_exact_size(vec2(avail.x, stage_height), Sense::hover());
+        // Drag sits under the cases: egui gives a press to a case's click and
+        // its drag to the stage, so moving the pointer never selects a case.
+        // A fixed ID keeps a drag alive when a status row above comes or goes;
+        // DRAG alone keeps the stage out of Tab focus, which would mute the
+        // library's keys.
+        let stage = ui.interact(stage_rect, Id::new("carousel stage"), Sense::DRAG);
         let layout = cover_layout(stage_rect.width(), stage_rect.height());
+        let free = !self.obstructed(ui.ctx()) && self.confirm.is_none();
 
-        if !self.obstructed(ui.ctx())
-            && self.confirm.is_none()
+        // Touch arrives as a primary-button drag, so this covers fingers too.
+        let dragging = free && stage.dragged_by(PointerButton::Primary);
+        if dragging {
+            let (pos, left) = drag_step(
+                self.cursor.pos,
+                len - 1,
+                self.carousel.drag,
+                stage.drag_delta().x,
+                layout.case_width * GAP,
+            );
+            self.carousel.drag = left;
+            if pos != self.cursor.pos {
+                self.cursor.pos = pos;
+                self.cursor.reveal = true;
+            }
+        } else {
+            // A drag that starts mid-gesture begins from nothing.
+            self.carousel.drag = 0.0;
+        }
+
+        if free
             && ui.input(|i| {
                 i.pointer
                     .hover_pos()
@@ -347,6 +390,9 @@ impl App {
             }
         }
 
+        // After input, so a step taken this frame starts its glide now.
+        let target = self.cursor.pos;
+        let position = self.carousel.advance(ui.ctx(), target);
         let center_slot = (position.round() as isize).clamp(0, (len - 1) as isize) as usize;
         let first = center_slot.saturating_sub(layout.reach);
         let last = (center_slot + layout.reach).min(len - 1);
@@ -482,6 +528,9 @@ impl App {
             if self.cursor.area == Area::Mouse && response.hovered() {
                 response.on_hover_ui(|ui| self.game_hover_ui(ui, index));
             }
+        }
+        if dragging {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
 
         let center_index = self.visible[target];
@@ -643,6 +692,18 @@ mod tests {
                 left: 15.0
             }
         );
+    }
+
+    #[test]
+    fn a_drag_moves_one_cover_per_spacing_and_stops_at_the_ends() {
+        assert_eq!(drag_step(3, 9, 0.0, -50.0, 100.0), (3, 50.0));
+        assert_eq!(drag_step(3, 9, 50.0, -60.0, 100.0), (4, 10.0));
+        assert_eq!(drag_step(3, 9, 0.0, 250.0, 100.0), (1, -50.0));
+        // Pushing past either end keeps nothing to unwind on the way back.
+        assert_eq!(drag_step(0, 9, 0.0, 40.0, 100.0), (0, 0.0));
+        assert_eq!(drag_step(1, 9, 0.0, 400.0, 100.0), (0, 0.0));
+        assert_eq!(drag_step(9, 9, 0.0, -40.0, 100.0), (9, 0.0));
+        assert_eq!(drag_step(0, 9, 0.0, -40.0, 100.0), (0, 40.0));
     }
 
     #[test]

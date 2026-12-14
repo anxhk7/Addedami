@@ -916,6 +916,76 @@ fn carousel_mouse_click_wheel_and_context_menu_work() {
 }
 
 #[test]
+fn dragging_the_carousel_moves_covers_without_launching() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.press(Key::V);
+    ui.frame_at(size, vec![]);
+    let first = ui.app.visible[0];
+    let centre = settled_rect(&mut ui, size, first);
+    let start = centre.center();
+    // The centre case faces the viewer, so its width is the case width.
+    let spacing = centre.width() * carousel::GAP;
+    // Stage space above the centre case, on no case.
+    let empty = pos2(start.x, centre.top() - 8.0);
+    let last = ui.app.visible.len() - 1;
+    // One gesture: press, move through each leg, release. Returns the cursor
+    // shown while moving.
+    let drag = |ui: &mut Preview, button, from: Pos2, legs: &[f32]| {
+        ui.frame_at(size, vec![Event::PointerMoved(from)]);
+        let press = |pressed, pos| Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        ui.frame_at(size, vec![press(true, from)]);
+        let mut pos = from;
+        let mut cursor = CursorIcon::Default;
+        for dx in legs {
+            for _ in 0..20 {
+                pos.x += dx / 20.0;
+                let output = ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+                cursor = output.platform_output.cursor_icon;
+            }
+        }
+        ui.frame_at(size, vec![press(false, pos)]);
+        cursor
+    };
+    let primary = PointerButton::Primary;
+
+    // A press on the centre case that moves and comes back is not a click.
+    drag(&mut ui, primary, start, &[-25.0, 25.0]);
+    assert_eq!(ui.app.cursor.pos, 0);
+    assert!(ui.app.confirm.is_none());
+
+    // Starting on the centre case, a drag left scrolls instead of launching.
+    let cursor = drag(&mut ui, primary, start, &[-500.0]);
+    let moved = ui.app.cursor.pos;
+    assert!(moved >= 2, "moved {moved}");
+    assert_eq!(cursor, CursorIcon::Grabbing);
+    assert!(ui.app.confirm.is_none());
+
+    // Empty stage space drags too; other buttons don't scroll or grab.
+    drag(&mut ui, primary, empty, &[2.5 * spacing]);
+    assert_eq!(ui.app.cursor.pos, moved - 2);
+    let cursor = drag(&mut ui, PointerButton::Secondary, empty, &[-500.0]);
+    assert_eq!(ui.app.cursor.pos, moved - 2);
+    assert_ne!(cursor, CursorIcon::Grabbing);
+
+    // Past either end the row stops, and a drag back in the same gesture
+    // moves it again.
+    drag(&mut ui, primary, start, &[2000.0]);
+    assert_eq!(ui.app.cursor.pos, 0);
+    drag(&mut ui, primary, start, &[2000.0, -1.5 * spacing]);
+    assert_eq!(ui.app.cursor.pos, 1);
+    let far = (last + 2) as f32 * spacing;
+    drag(&mut ui, primary, start, &[-far, 1.5 * spacing]);
+    assert_eq!(ui.app.cursor.pos, last - 1);
+    assert!(ui.app.confirm.is_none());
+}
+
+#[test]
 fn carousel_caption_fits_inside_the_library_margin() {
     for size in [vec2(800., 540.), vec2(1180., 760.)] {
         let mut ui = Preview::new();
