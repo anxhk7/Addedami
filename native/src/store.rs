@@ -16,7 +16,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewLayout {
@@ -61,6 +61,9 @@ pub enum Change {
     Emulator(String, Option<PathBuf>),
     AddFolder(String, PathBuf),
     AddPaths(Vec<PathBuf>),
+    /// .exe or .lnk files, and whether they show with the games.
+    AddPrograms(Vec<PathBuf>, bool),
+    ProgramKind(PathBuf, bool),
     RemoveFile(PathBuf),
     RemoveFolder(Folder),
     Locate(Folder, PathBuf),
@@ -95,7 +98,10 @@ pub struct SaveGuard {
 
 impl PendingSave {
     pub fn new(change: &Change) -> (Self, SaveGuard) {
-        let checking = Arc::new(AtomicBool::new(matches!(change, Change::AddPaths(_))));
+        let checking = Arc::new(AtomicBool::new(matches!(
+            change,
+            Change::AddPaths(_) | Change::AddPrograms(..)
+        )));
         let (tx, done) = mpsc::channel();
         (
             Self {
@@ -175,6 +181,20 @@ fn run_at(
         };
         validate_live(&profile)?;
     }
+    // Shortcuts are read before the library opens, like checked paths.
+    let programs = if let Change::AddPrograms(paths, game) = &change {
+        let added = crate::config::without_media_dialogs(|| crate::shortcut::programs(paths))?;
+        // Closing the window while a shortcut on a stalled drive is read cancels the add.
+        if saving
+            .as_ref()
+            .is_some_and(|s| !s.checking.swap(false, Ordering::AcqRel))
+        {
+            return Err("Import cancelled.".into());
+        }
+        Some((added, *game))
+    } else {
+        None
+    };
     let batch = if let Change::AddPaths(paths) = &change {
         Some(crate::config::without_media_dialogs(|| {
             checked_paths(paths, saving.as_ref(), Path::metadata)
@@ -214,7 +234,9 @@ fn run_at(
         return Ok(Update::Cover(index));
     }
     let mut report = None;
-    if let Some(batch) = batch {
+    if let Some(((programs, skipped), game)) = programs {
+        report = Some(db.add_programs(&programs, skipped, game)?);
+    } else if let Some(batch) = batch {
         report = Some(db.add_paths(batch)?);
     } else if !restoring {
         db.change(change)?;
@@ -412,8 +434,15 @@ impl Store {
                      settings TEXT NOT NULL, PRIMARY KEY(id, emulator));",
                 )?;
             }
+            if version < 6 {
+                tx.execute_batch(
+                    "CREATE TABLE view_layouts (view TEXT PRIMARY KEY, layout TEXT NOT NULL);",
+                )?;
+            }
             tx.execute_batch(
-                "CREATE TABLE view_layouts (view TEXT PRIMARY KEY, layout TEXT NOT NULL);",
+                "CREATE TABLE programs (id TEXT PRIMARY KEY, path TEXT NOT NULL,
+                 target TEXT NOT NULL, arguments TEXT NOT NULL, start_in TEXT,
+                 game INTEGER NOT NULL);",
             )?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
@@ -496,6 +525,39 @@ impl Store {
                 continue;
             }
             sources.files.push(path);
+        }
+        let mut stmt = self
+            .0
+            .prepare("SELECT path,target,arguments,start_in,game FROM programs ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let read = || -> rusqlite::Result<_> {
+                Ok((
+                    PathBuf::from(row.get::<_, String>(0)?),
+                    library::Program {
+                        target: PathBuf::from(row.get::<_, String>(1)?),
+                        arguments: row.get(2)?,
+                        start_in: row.get::<_, Option<String>>(3)?.map(PathBuf::from),
+                    },
+                    row.get::<_, bool>(4)?,
+                ))
+            };
+            match read() {
+                Ok((path, program, game))
+                    if library::program_file(&path)
+                        && program.target.is_absolute()
+                        && program.start_in.as_deref().is_none_or(Path::is_absolute) =>
+                {
+                    sources.programs.push(library::SavedProgram {
+                        path,
+                        program: Arc::new(program),
+                        game,
+                    });
+                }
+                _ => sources
+                    .warnings
+                    .push("Skipped an unreadable saved program.".into()),
+            }
         }
         Ok(sources)
     }
@@ -684,6 +746,57 @@ impl Store {
         Ok(notes.join(" "))
     }
 
+    fn add_programs(
+        &mut self,
+        programs: &[(PathBuf, library::Program)],
+        skipped: Vec<String>,
+        game: bool,
+    ) -> Result<String> {
+        let tx = self.0.transaction()?;
+        let mut added = 0;
+        for (path, program) in programs {
+            let known: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM programs WHERE id=?)",
+                [key(path)],
+                |r| r.get(0),
+            )?;
+            added += usize::from(!known);
+            // Adding a shortcut again picks up its changes and the new choice.
+            tx.execute(
+                "INSERT INTO programs VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                 path=excluded.path, target=excluded.target, arguments=excluded.arguments,
+                 start_in=excluded.start_in, game=excluded.game",
+                params![
+                    key(path),
+                    path.to_str().ok_or("Invalid path")?,
+                    program.target.to_str().ok_or("Invalid path")?,
+                    program.arguments,
+                    program
+                        .start_in
+                        .as_deref()
+                        .map(|p| p.to_str().ok_or("Invalid path"))
+                        .transpose()?,
+                    game
+                ],
+            )?;
+        }
+        tx.commit()?;
+        let mut notes = vec![];
+        if added > 0 {
+            notes.push(match added {
+                1 => "Saved 1 program.".to_string(),
+                n => format!("Saved {n} programs."),
+            });
+        }
+        match programs.len() - added {
+            0 => {}
+            1 => notes.push("Updated 1 saved program.".into()),
+            n => notes.push(format!("Updated {n} saved programs.")),
+        }
+        notes.extend(skipped);
+        Ok(notes.join(" "))
+    }
+
     pub fn change(&mut self, change: Change) -> Result<()> {
         match &change {
             Change::Refresh => return Ok(()),
@@ -724,6 +837,16 @@ impl Store {
             }
             Change::RemoveFile(path) => {
                 tx.execute("DELETE FROM game_files WHERE id=?", [key(&path)])?;
+                tx.execute("DELETE FROM programs WHERE id=?", [key(&path)])?;
+            }
+            Change::ProgramKind(path, game) => {
+                if tx.execute(
+                    "UPDATE programs SET game=? WHERE id=?",
+                    params![game, key(&path)],
+                )? != 1
+                {
+                    return Err("The program is no longer saved. Scan again.".into());
+                }
             }
             Change::Locate(folder, new) => {
                 let old = key(&folder.path);
@@ -797,6 +920,7 @@ impl Store {
             }
             Change::Backups
             | Change::AddPaths(_)
+            | Change::AddPrograms(..)
             | Change::Backup
             | Change::Restore(..)
             | Change::Refresh

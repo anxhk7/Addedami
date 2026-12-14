@@ -246,7 +246,8 @@ pub fn local(
                 .and_then(|path| beside(path))
         })
     });
-    if selected.is_some() {
+    // No cover source knows PC programs, so nothing is looked up or downloaded.
+    if selected.is_some() || game.program().is_some() {
         return (selected, None);
     }
     let lookup = Lookup {

@@ -283,6 +283,26 @@ it after moving files, changing the emulator or creating a new save.
 Existing desktop files stay in place. Name collisions get a number.
 Removing the shortcut leaves the library, game and saves intact.
 
+### Add PC games and programs
+
+Open **Emulators & folders** and choose **Add program…**, or drop `.exe`
+and `.lnk` files on the window. Choose **Game** or **Program** for them.
+Games appear under **PC** and **All games**. Programs appear only under
+**Programs**. Right-click a card and choose **Move to PC** or **Move to
+Programs** to change it later.
+
+A shortcut is read when you add it. Addedami saves the program it opens,
+its arguments and its start folder, then starts that program directly
+without a command shell. A shortcut with arguments asks for trust the
+first time you play it each session. Add the shortcut again after you
+change it. Removing the shortcut file afterwards doesn't affect the card.
+
+The card uses the program's own icon. Choose a local cover with **Choose
+cover**. Addedami doesn't download covers for programs. A program that
+needs administrator rights doesn't start yet; Play says so. Find added
+programs under **Emulators & folders → Programs**, where **Remove**
+forgets one and leaves its files on disk.
+
 ## Build the Windows installer
 
 Install NSIS 3 alongside the Windows build tools listed above. In

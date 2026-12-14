@@ -62,6 +62,7 @@ fn check(db: &Connection) -> Result<()> {
         (4, "game_files", "id,path"),
         (5, "launch_settings", "id,emulator,settings"),
         (6, "view_layouts", "view,layout"),
+        (7, "programs", "id,path,target,arguments,start_in,game"),
     ] {
         if since > version {
             continue;

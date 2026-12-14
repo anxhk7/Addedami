@@ -1,7 +1,7 @@
-use super::{Emulator, Library, archive, catalog, sets::Playlist, tracks};
+use super::{Emulator, Library, Program, Runner, archive, catalog, sets::Playlist, tracks};
 use std::{
     fs, io,
-    os::windows::io::AsRawHandle,
+    os::windows::{io::AsRawHandle, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Arc,
@@ -21,6 +21,7 @@ pub struct Plan {
     pub executable: PathBuf,
     pub game: PathBuf,
     pub system: &'static str,
+    pub program: Option<Arc<Program>>,
     archive: Option<archive::Member>,
     staging: Option<PathBuf>,
     playlist: Option<(PathBuf, Arc<[PathBuf]>)>,
@@ -32,10 +33,26 @@ impl Library {
             .games
             .get(index)
             .ok_or("Game is no longer in the library")?;
-        let install = self
-            .installs
-            .get(game.install)
-            .ok_or("Emulator is no longer available")?;
+        let install = match &game.runner {
+            Runner::Emulator(index) => self
+                .installs
+                .get(*index)
+                .ok_or("Emulator is no longer available")?,
+            Runner::Program(program) => {
+                return Ok(Plan {
+                    emulator: &catalog::WINDOWS,
+                    flags: vec![],
+                    core: None,
+                    executable: program.target.clone(),
+                    game: game.path.clone(),
+                    system: game.system,
+                    program: Some(program.clone()),
+                    archive: None,
+                    staging: None,
+                    playlist: None,
+                });
+            }
+        };
         let mut playlist = None;
         let target = if let Some(member) = &game.archive {
             &member.path
@@ -72,6 +89,7 @@ impl Library {
                 .map(|p| p.join("roms")),
             playlist,
             system: game.system,
+            program: None,
         })
     }
 }
@@ -100,6 +118,10 @@ impl Plan {
     }
 
     fn checked_reader(&self) -> Result<Option<archive::Reader>, String> {
+        if let Some(program) = &self.program {
+            check_program(program)?;
+            return Ok(None);
+        }
         if !self.executable.is_absolute()
             || catalog::identify(&self.executable).map(|e| e.id) != Some(self.emulator.id)
         {
@@ -178,6 +200,19 @@ impl Plan {
     }
 
     fn command_for(&self, target: &Path) -> Result<Command, String> {
+        if let Some(program) = &self.program {
+            let mut command = Command::new(&program.target);
+            command
+                .current_dir(program.start_in())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            // Passed through as the shortcut stored them, as Windows would.
+            if !program.arguments.is_empty() {
+                command.raw_arg(&program.arguments);
+            }
+            return Ok(command);
+        }
         let mut command = Command::new(&self.executable);
         command.current_dir(self.executable.parent().ok_or("Missing emulator folder")?);
         if let Some(core) = &self.core {
@@ -193,6 +228,9 @@ impl Plan {
     }
 
     pub fn start(&self) -> Result<(), String> {
+        if self.program.is_some() {
+            return self.start_program();
+        }
         let reader = self.checked_reader()?;
         let staged = match (&self.archive, reader) {
             (Some(member), Some(reader)) if !member.direct(self.emulator) => {
@@ -247,5 +285,61 @@ impl Plan {
                 Err(format!("Could not check emulator startup. {error}"))
             }
         }
+    }
+}
+
+impl Program {
+    pub fn start_in(&self) -> &Path {
+        self.start_in
+            .as_deref()
+            .or_else(|| self.target.parent())
+            .unwrap_or(&self.target)
+    }
+}
+
+pub fn check_program(program: &Program) -> Result<(), String> {
+    if !program.target.is_absolute()
+        || !program
+            .target
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+    {
+        return Err("Add this program again from its .exe or shortcut.".into());
+    }
+    require_file(&program.target, "Program", "Add it again if it moved.")?;
+    if !program.start_in().is_dir() {
+        return Err(format!(
+            "Start folder is missing at {}. Add the program again.",
+            program.start_in().display()
+        ));
+    }
+    Ok(())
+}
+
+/// Windows refuses to start a program whose manifest asks for administrator rights.
+const ERROR_ELEVATION_REQUIRED: i32 = 740;
+
+impl Plan {
+    fn start_program(&self) -> Result<(), String> {
+        self.check()?;
+        let mut child =
+            self.command_for(&self.game)?
+                .spawn()
+                .map_err(|e| match e.raw_os_error() {
+                    Some(ERROR_ELEVATION_REQUIRED) => {
+                        "It needs administrator rights, which Addedami can't give it yet.".into()
+                    }
+                    _ => format!("Windows could not start it. {e}"),
+                })?;
+        // A launcher that hands off and exits cleanly is fine. Only an error
+        // exit inside the first second is reported.
+        // SAFETY: child owns the process handle for the entire bounded wait.
+        if unsafe { WaitForSingleObject(child.as_raw_handle(), 1000) } == WAIT_OBJECT_0 {
+            let status = child.wait().map_err(|e| e.to_string())?;
+            if !status.success() {
+                return Err(format!("It closed during startup ({status})."));
+            }
+        }
+        Ok(())
     }
 }

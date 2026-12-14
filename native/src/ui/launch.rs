@@ -66,17 +66,34 @@ pub(super) struct ArgumentTrust {
     game: PathBuf,
     emulator: PathBuf,
     core: Option<PathBuf>,
+    /// A shortcut's start folder, which a re-added shortcut can change.
+    folder: Option<PathBuf>,
     arguments: String,
 }
 
-fn argument_trust(game: &library::Game, install: &library::Install) -> Option<ArgumentTrust> {
-    game.launch.extra().next()?;
-    Some(ArgumentTrust {
-        game: game.path.clone(),
-        emulator: install.path.clone(),
-        core: install.core(game.core).map(|c| c.path.clone()),
-        arguments: game.launch.arguments.clone(),
-    })
+fn argument_trust(lib: &Library, game: &library::Game) -> Option<ArgumentTrust> {
+    match &game.runner {
+        library::Runner::Program(program) => {
+            (!program.arguments.is_empty()).then(|| ArgumentTrust {
+                game: game.path.clone(),
+                emulator: program.target.clone(),
+                core: None,
+                folder: program.start_in.clone(),
+                arguments: program.arguments.clone(),
+            })
+        }
+        library::Runner::Emulator(install) => {
+            let install = &lib.installs[*install];
+            game.launch.extra().next()?;
+            Some(ArgumentTrust {
+                game: game.path.clone(),
+                emulator: install.path.clone(),
+                core: install.core(game.core).map(|c| c.path.clone()),
+                folder: None,
+                arguments: game.launch.arguments.clone(),
+            })
+        }
+    }
 }
 
 // Files on disconnected drives and Windows process startup can both stall.
@@ -110,7 +127,11 @@ impl App {
             return;
         };
         let game = &self.lib.games[index];
-        let install = &self.lib.installs[game.install];
+        // Programs take their arguments from the shortcut instead.
+        let Some(install) = game.install() else {
+            return;
+        };
+        let install = &self.lib.installs[install];
         let id = install.emu.id;
         let mut cancel = false;
         let modal = Modal::new(Id::new("launch settings")).show(ctx, |ui| {
@@ -270,13 +291,15 @@ impl App {
 
     pub(super) fn trust_launch(&mut self, index: usize) {
         let game = &self.lib.games[index];
-        let install = &self.lib.installs[game.install];
-        self.trusted.insert(install.path.clone());
-        if let Some(key) = argument_trust(game, install) {
+        if let Some(key) = argument_trust(&self.lib, game) {
             self.trusted_args.insert(key);
         }
-        if let Some(core) = install.core(game.core) {
-            self.trusted.insert(core.path.clone());
+        if let Some(install) = game.install() {
+            let install = &self.lib.installs[install];
+            self.trusted.insert(install.path.clone());
+            if let Some(core) = install.core(game.core) {
+                self.trusted.insert(core.path.clone());
+            }
         }
     }
 
@@ -292,9 +315,11 @@ impl App {
             }
         };
         let game = &self.lib.games[index];
-        if (self.lib.installs[game.install].automatic && !self.trusted.contains(&plan.executable))
-            || argument_trust(game, &self.lib.installs[game.install])
-                .is_some_and(|key| !self.trusted_args.contains(&key))
+        let automatic = game
+            .install()
+            .is_some_and(|install| self.lib.installs[install].automatic);
+        if (automatic && !self.trusted.contains(&plan.executable))
+            || argument_trust(&self.lib, game).is_some_and(|key| !self.trusted_args.contains(&key))
             || plan
                 .core
                 .as_ref()
@@ -346,7 +371,21 @@ impl App {
         let index = details.index;
         let plan = &details.plan;
         let game = &self.lib.games[index];
-        let automatic = self.lib.installs[game.install].automatic;
+        let runner = match game.install() {
+            Some(install) => {
+                let install = &self.lib.installs[install];
+                format!(
+                    "{}   /   {}",
+                    install.label(game.core),
+                    if install.automatic {
+                        "Automatically detected"
+                    } else {
+                        "Saved emulator"
+                    }
+                )
+            }
+            None => "Added program".into(),
+        };
         let mut close = false;
         let mut retry = false;
         let modal = Modal::new(Id::new("launch details")).show(ctx, |ui| {
@@ -355,14 +394,8 @@ impl App {
             ui.add(Label::new(RichText::new(&game.name).color(MINT).strong()).truncate())
                 .on_hover_text(&game.name);
             ui.label(format!(
-                "{}   /   {}   /   {}",
-                catalog::system_name(plan.system),
-                self.lib.installs[game.install].label(game.core),
-                if automatic {
-                    "Automatically detected"
-                } else {
-                    "Saved emulator"
-                }
+                "{}   /   {runner}",
+                catalog::system_name(plan.system)
             ));
             ui.separator();
             ScrollArea::vertical().max_height(230.).show(ui, |ui| {
@@ -370,6 +403,17 @@ impl App {
                     ui.colored_label(MUTED, name);
                     ui.add(Label::new(value).wrap().selectable(true));
                 };
+                if let Some(program) = &plan.program {
+                    field("Program", program.target.display().to_string());
+                    field("Start folder", program.start_in().display().to_string());
+                    if !program.arguments.is_empty() {
+                        field("Arguments", program.arguments.clone());
+                    }
+                    if game.path != program.target {
+                        field("Shortcut", game.path.display().to_string());
+                    }
+                    return;
+                }
                 field("Executable", plan.executable.display().to_string());
                 if let Some(core) = &plan.core {
                     field("RetroArch core (-L)", core.path.display().to_string());

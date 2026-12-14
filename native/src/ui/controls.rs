@@ -13,6 +13,7 @@ impl App {
             || self.review
             || self.rename.is_some()
             || self.matching.is_some()
+            || self.adding.is_some()
             || Popup::is_any_open(ctx)
     }
 
@@ -60,6 +61,8 @@ impl App {
                     self.matching = None;
                 } else if self.rename.is_some() {
                     self.rename = None;
+                } else if self.adding.is_some() {
+                    self.adding = None;
                 } else if self.review {
                     self.review = false;
                 } else {
