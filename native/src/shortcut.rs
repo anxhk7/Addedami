@@ -1,7 +1,7 @@
 //! Build an ordinary Windows shortcut from the same checked command used by Play.
 use crate::{
     art, icons,
-    library::{Game, launch::Plan},
+    library::{self, Game, Program, launch::Plan},
     saves, store,
 };
 use eframe::egui::ColorImage;
@@ -11,9 +11,10 @@ use image::{
     imageops::{FilterType, overlay, resize},
 };
 use std::{
+    ffi::OsString,
     fs,
     io::{self, Write},
-    os::windows::ffi::OsStrExt,
+    os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -21,11 +22,15 @@ use windows::{
     Win32::{
         System::Com::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-            CoUninitialize, IPersistFile,
+            CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ,
         },
-        UI::Shell::{IShellLinkW, ShellLink},
+        UI::Shell::{
+            Common::COMDLG_FILTERSPEC, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST,
+            FOS_NODEREFERENCELINKS, FileOpenDialog, IFileOpenDialog, IShellLinkW,
+            SIGDN_FILESYSPATH, ShellLink,
+        },
     },
-    core::{HSTRING, Interface},
+    core::{HSTRING, Interface, w},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -217,6 +222,166 @@ fn write_link(file: &Path, command: &Command, icon: Option<&Path>) -> Result<()>
         }
         link.cast::<IPersistFile>()?
             .Save(&HSTRING::from(file), true)?;
+    }
+    Ok(())
+}
+
+/// The programs read, each with the file added, and a note per file skipped.
+pub type Added = (Vec<(PathBuf, Program)>, Vec<String>);
+
+/// Reads each added .exe or .lnk into what Play starts. A shortcut is read
+/// once, so a later change to it needs it added again.
+pub fn programs(paths: &[PathBuf]) -> Result<Added> {
+    let _apartment = Apartment::open()?;
+    let mut programs = vec![];
+    let mut skipped = vec![];
+    for path in paths {
+        match program(path) {
+            Ok(program) => programs.push((path.clone(), program)),
+            Err(reason) => skipped.push(format!("Skipped {}. {reason}", path.display())),
+        }
+    }
+    if programs.is_empty() {
+        return Err(skipped.join(" ").into());
+    }
+    Ok((programs, skipped))
+}
+
+fn program(path: &Path) -> std::result::Result<Program, String> {
+    if !library::program_file(path) || path.to_str().is_none() {
+        return Err("Choose a program (.exe) or a shortcut to one (.lnk).".into());
+    }
+    let mut program = if path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+    {
+        // SAFETY: Called inside the apartment opened by `programs`.
+        unsafe { read_link(path) }.map_err(|e| format!("Could not read the shortcut. {e}"))?
+    } else {
+        Program {
+            target: path.to_owned(),
+            arguments: String::new(),
+            start_in: None,
+        }
+    };
+    // Store apps and shell items have no file to point at.
+    if program.target.as_os_str().is_empty() {
+        return Err("It doesn't open a program file.".into());
+    }
+    if !program
+        .target
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+        || program.target.to_str().is_none()
+    {
+        return Err(format!(
+            "It opens {}, which isn't a program (.exe).",
+            program.target.display()
+        ));
+    }
+    // A start folder written with %VARIABLES% can't be checked here; the
+    // program's own folder is what most shortcuts use anyway.
+    program.start_in = program
+        .start_in
+        .filter(|dir| dir.is_absolute() && dir.to_str().is_some());
+    if let Some(dir) = &program.start_in
+        && !dir.is_dir()
+    {
+        return Err(format!("Its start folder {} is missing.", dir.display()));
+    }
+    library::launch::check_program(&program)?;
+    Ok(program)
+}
+
+/// The usual file picker hands back a shortcut's target, losing its
+/// arguments, so this one keeps the .lnk itself. None when cancelled.
+pub fn pick_programs() -> Option<Vec<PathBuf>> {
+    let _apartment = Apartment::open().ok()?;
+    // SAFETY: Interfaces live inside the apartment, and each returned string
+    // is copied before it is freed.
+    unsafe {
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dialog
+            .SetOptions(
+                dialog.GetOptions().ok()?
+                    | FOS_ALLOWMULTISELECT
+                    | FOS_FILEMUSTEXIST
+                    | FOS_NODEREFERENCELINKS,
+            )
+            .ok()?;
+        dialog
+            .SetFileTypes(&[COMDLG_FILTERSPEC {
+                pszName: w!("Programs and shortcuts"),
+                pszSpec: w!("*.exe;*.lnk"),
+            }])
+            .ok()?;
+        dialog.SetTitle(w!("Add programs")).ok()?;
+        dialog.Show(None).ok()?;
+        let items = dialog.GetResults().ok()?;
+        let mut paths = vec![];
+        for i in 0..items.GetCount().ok()? {
+            let name = items
+                .GetItemAt(i)
+                .ok()?
+                .GetDisplayName(SIGDN_FILESYSPATH)
+                .ok()?;
+            let path = name.to_string();
+            CoTaskMemFree(Some(name.0.cast()));
+            paths.push(PathBuf::from(path.ok()?));
+        }
+        Some(paths)
+    }
+}
+
+unsafe fn read_link(path: &Path) -> Result<Program> {
+    let text = |buffer: &[u16]| {
+        let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+        OsString::from_wide(&buffer[..end])
+    };
+    let mut buffer = vec![0u16; 32768];
+    // SAFETY: The buffer outlives each call, and the link is only read.
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.cast::<IPersistFile>()?
+            .Load(&HSTRING::from(path), STGM_READ)?;
+        // Each call can succeed without writing, so clear what the last one left.
+        link.GetPath(&mut buffer, std::ptr::null_mut(), 0)?;
+        let target = PathBuf::from(text(&buffer));
+        buffer[0] = 0;
+        link.GetArguments(&mut buffer)?;
+        let arguments = text(&buffer)
+            .into_string()
+            .map_err(|_| "Its arguments aren't valid text.")?;
+        buffer[0] = 0;
+        link.GetWorkingDirectory(&mut buffer)?;
+        let start_in = text(&buffer);
+        Ok(Program {
+            target,
+            arguments,
+            start_in: (!start_in.is_empty()).then(|| PathBuf::from(start_in)),
+        })
+    }
+}
+
+#[cfg(test)]
+/// A shortcut as Explorer saves one: arguments stored as written, unquoted.
+pub(crate) fn program_link(
+    link: &Path,
+    target: &Path,
+    arguments: &str,
+    start_in: &Path,
+) -> Result<()> {
+    let _apartment = Apartment::open()?;
+    // SAFETY: Writes only our temporary file; the strings outlive each call.
+    unsafe {
+        let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        shell.SetPath(&HSTRING::from(target))?;
+        shell.SetArguments(&HSTRING::from(arguments))?;
+        shell.SetWorkingDirectory(&HSTRING::from(start_in))?;
+        shell
+            .cast::<IPersistFile>()?
+            .Save(&HSTRING::from(link), true)?;
     }
     Ok(())
 }

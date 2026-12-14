@@ -119,7 +119,14 @@ const SYSTEMS: &[(&str, &str, &str)] = &[
     ("atari5200", "Atari 5200", "a52"),
     ("atari7800", "Atari 7800", "a78"),
     ("jaguar", "Atari Jaguar", "j64 jag"),
+    // Added programs. No formats, so folders and file imports never claim an .exe.
+    ("pc", "PC", ""),
+    ("programs", "Programs", ""),
 ];
+
+/// Names the runner of added programs in launch plans. Not in EMULATORS, so
+/// discovery never identifies a file as it.
+pub static WINDOWS: Emulator = emulator("windows", "Windows", "", &["pc", "programs"], &[]);
 
 pub fn system_name(id: &str) -> &'static str {
     system(id).0

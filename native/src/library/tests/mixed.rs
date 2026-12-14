@@ -237,6 +237,9 @@ fn shared_folder_does_not_let_first_emulator_claim_ambiguous_files() {
     let lib = scan(&dir, &mut db);
     assert_eq!(lib.pending.len(), 1);
     assert_eq!(lib.games.len(), 2);
-    assert_eq!(lib.installs[lib.games[0].install].emu.id, "bsnes");
+    assert_eq!(
+        lib.installs[lib.games[0].install().unwrap()].emu.id,
+        "bsnes"
+    );
     assert_eq!(lib.games[1].system, "ps2");
 }

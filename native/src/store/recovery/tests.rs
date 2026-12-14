@@ -108,7 +108,7 @@ fn v4_upgrade_preserves_files_and_skips_bad_launch_settings_individually() {
     )
     .unwrap();
     db.0.execute_batch(
-        "DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
+        "DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
     )
     .unwrap();
     drop(db);
@@ -116,7 +116,11 @@ fn v4_upgrade_preserves_files_and_skips_bad_launch_settings_individually() {
     let before = list(root).unwrap();
     assert_eq!(before.len(), 1);
     let old = Store::reader(&root.join("backups").join(&before[0].name)).unwrap();
-    assert_eq!(old.sources().unwrap().files, std::slice::from_ref(&game));
+    let saved: String = old
+        .0
+        .query_row("SELECT path FROM game_files", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(Path::new(&saved), game);
     assert_eq!(
         old.0
             .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
@@ -154,7 +158,7 @@ fn upgrade_from_beta_one_keeps_manual_matches_and_backs_up_v3() {
         }),
     ))
     .unwrap();
-    db.0.execute_batch("DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
+    db.0.execute_batch("DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
         .unwrap();
     drop(db);
     let db = Store::open(&path).unwrap();
@@ -179,7 +183,7 @@ fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
+        "DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
          UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -288,7 +292,7 @@ fn backup_failure_prevents_import_and_schema_changes() {
     );
     assert!(db.snapshot().unwrap().is_none());
     db.0.execute_batch(
-        "DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
+        "DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
          DROP TABLE game_matches; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -363,7 +367,7 @@ fn v5_upgrade_and_view_layouts_store_only_non_default_and_ignore_unknown_views()
         ..Default::default()
     };
     db.save_launch(&game, "mgba", &settings).unwrap();
-    db.0.execute_batch("DROP TABLE view_layouts; PRAGMA user_version=5;")
+    db.0.execute_batch("DROP TABLE programs; DROP TABLE view_layouts; PRAGMA user_version=5;")
         .unwrap();
     drop(db);
 
@@ -413,4 +417,43 @@ fn v5_upgrade_and_view_layouts_store_only_non_default_and_ignore_unknown_views()
         restored.launch_settings(&mut vec![]).unwrap()[&key(&game)]["mgba"],
         settings
     );
+}
+
+#[test]
+fn v6_upgrade_adds_programs_and_a_backup_restores_them() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let exe = root.join("Game.exe");
+    fs::write(&exe, []).unwrap();
+    let db = Store::open(&path).unwrap();
+    db.0.execute_batch("DROP TABLE programs; PRAGMA user_version=6;")
+        .unwrap();
+    drop(db);
+
+    let mut db = Store::open(&path).unwrap();
+    assert!(list(root).unwrap()[0].name.contains("before-upgrade"));
+    let program = crate::library::Program {
+        target: exe.clone(),
+        arguments: "-windowed".into(),
+        start_in: Some(root.to_owned()),
+    };
+    db.add_programs(&[(exe.clone(), program.clone())], vec![], true)
+        .unwrap();
+    save(&db.0, "manual").unwrap();
+    db.change(Change::RemoveFile(exe.clone())).unwrap();
+    assert!(db.sources().unwrap().programs.is_empty());
+    drop(db);
+
+    let manual = list(root)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.name.contains("manual"))
+        .unwrap();
+    restore(&path, &manual.name).unwrap();
+    let saved = Store::open(&path).unwrap().sources().unwrap().programs;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].path, exe);
+    assert_eq!(*saved[0].program, program);
+    assert!(saved[0].game);
 }

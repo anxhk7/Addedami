@@ -71,15 +71,20 @@ fn local_scan() {
     let icons = lib
         .games
         .iter()
-        .filter(|g| {
-            art::icon(g, &lib.installs[g.install].path, &mut saves).is_some()
-                || emulators[g.install].is_some()
+        .filter(|g| match g.install() {
+            Some(i) => {
+                art::icon(g, &lib.installs[i].path, &mut saves).is_some() || emulators[i].is_some()
+            }
+            None => g
+                .program()
+                .is_some_and(|p| icons::executable(&p.target).is_some()),
         })
         .count();
-    let mut profiles = vec![(0, 0); lib.installs.len()];
+    // The last row counts added programs.
+    let mut profiles = vec![(0, 0); lib.installs.len() + 1];
     let mut ready = 0;
     for (index, game) in lib.games.iter().enumerate() {
-        let (valid, total) = &mut profiles[game.install];
+        let (valid, total) = &mut profiles[game.install().unwrap_or(lib.installs.len())];
         *total += 1;
         match lib.plan(index).and_then(|plan| plan.check()) {
             Ok(_) => {
@@ -89,8 +94,12 @@ fn local_scan() {
             Err(problem) => println!("Launch check failed for {}. {problem}", game.name),
         }
     }
-    for (install, (valid, total)) in lib.installs.iter().zip(profiles) {
-        println!("Launch checks for {} — {valid}/{total}", install.emu.name);
+    let names = lib.installs.iter().map(|i| i.emu.name).chain(["programs"]);
+    for (name, (valid, total)) in names.zip(profiles) {
+        // Emulators report even with no games, as before; programs only when added.
+        if total > 0 || name != "programs" {
+            println!("Launch checks for {name} — {valid}/{total}");
+        }
     }
     println!(
         "{} emulators, {} games, {ready} launch plans, {covers} covers, {icons} icons, {} issues, scan {:?}",

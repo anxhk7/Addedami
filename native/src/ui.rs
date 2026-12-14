@@ -120,6 +120,10 @@ pub struct App {
     details: Option<launch::Details>,
     starting: Option<launch::Startup>,
     shortcut: Option<launch::Shortcut>,
+    /// Programs waiting for the Game or Program choice.
+    adding: Option<(Vec<PathBuf>, Option<bool>)>,
+    /// The view to open once an add finishes, so new programs are in sight.
+    add_view: Option<&'static str>,
 }
 
 impl App {
@@ -219,6 +223,8 @@ impl App {
             details: None,
             starting: None,
             shortcut: None,
+            adding: None,
+            add_view: None,
         }
     }
 
@@ -282,7 +288,14 @@ impl App {
 
     fn refresh(&mut self, ctx: &Context) {
         if let Some(rx) = &self.scan {
-            match rx.try_recv() {
+            let result = rx.try_recv();
+            // Only the add that set it may use it, even if that add failed.
+            let add_view = if matches!(result, Err(TryRecvError::Empty)) {
+                None
+            } else {
+                self.add_view.take()
+            };
+            match result {
                 Ok(Ok((update, preloaded))) => {
                     self.scan = None;
                     self.confirm = None;
@@ -306,7 +319,7 @@ impl App {
                                 self.notice = Some(import_notice(&self.lib, &lib, report));
                                 self.settings = false;
                                 self.query.clear();
-                                self.filter = "All games";
+                                self.filter = add_view.unwrap_or("All games");
                             } else if lib.restored {
                                 self.backups = None;
                                 self.restore = None;
@@ -423,7 +436,8 @@ impl App {
                 continue;
             }
             let matches = match self.filter {
-                "All games" | "Hidden" => true,
+                "All games" => game.system != "programs",
+                "Hidden" => true,
                 "Favorites" => game.favorite,
                 console => catalog::system_name(game.system) == console,
             };
@@ -437,6 +451,11 @@ impl App {
         self.carousel.snap();
     }
 
+    fn all_games_count(&self) -> usize {
+        let programs = self.counts.get("Programs").copied().unwrap_or(0);
+        self.lib.games.len() - self.hidden - programs
+    }
+
     fn sidebar(&mut self, ui: &mut Ui) {
         ui.add_space(9.);
         ui.image((self.logo.id(), vec2(153., 32.)));
@@ -445,7 +464,7 @@ impl App {
         let sidebar = self.cursor.area == Area::Sidebar;
         let reveal = std::mem::take(&mut self.cursor.reveal_filter);
         for (name, count) in [
-            ("All games", self.lib.games.len() - self.hidden),
+            ("All games", self.all_games_count()),
             ("Favorites", self.favorites),
             ("Hidden", self.hidden),
         ] {
@@ -733,15 +752,36 @@ impl App {
         actions: &mut GameActions,
     ) {
         let game = &self.lib.games[index];
-        let install = &self.lib.installs[game.install];
-        launch::start_menu(ui, game, install, |disc| {
-            actions.start_with = Some((index, disc));
-        });
+        let install = game.install().map(|install| &self.lib.installs[install]);
+        if let Some(install) = install {
+            launch::start_menu(ui, game, install, |disc| {
+                actions.start_with = Some((index, disc));
+            });
+        }
         if ui.button("Launch details…").clicked() {
             actions.inspect = Some(index);
             ui.close();
             return;
         }
+        let Some(install) = install else {
+            let to_pc = game.system != "pc";
+            if ui
+                .add_enabled(
+                    !self.lib.recovery_needed,
+                    Button::new(if to_pc {
+                        "Move to PC"
+                    } else {
+                        "Move to Programs"
+                    }),
+                )
+                .clicked()
+            {
+                actions.change = Some(Change::ProgramKind(game.path.clone(), to_pc));
+                ui.close();
+                return;
+            }
+            return self.cover_and_edit_menu(ui, index, chosen, has_problem, actions);
+        };
         if ui
             .add_enabled(!self.lib.recovery_needed, Button::new("Launch settings…"))
             .clicked()
@@ -768,6 +808,18 @@ impl App {
             ui.close();
             return;
         }
+        self.cover_and_edit_menu(ui, index, chosen, has_problem, actions);
+    }
+
+    fn cover_and_edit_menu(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        chosen: bool,
+        has_problem: bool,
+        actions: &mut GameActions,
+    ) {
+        let game = &self.lib.games[index];
         ui.separator();
         if has_problem && ui.button("Retry cover download").clicked() {
             actions.retry = Some(index);
@@ -824,13 +876,15 @@ impl App {
 
     pub(super) fn game_hover_ui(&self, ui: &mut Ui, index: usize) {
         let game = &self.lib.games[index];
-        let install = &self.lib.installs[game.install];
         let problem = self.art.as_ref().and_then(|art| art.problem(index));
-        ui.label(format!(
-            "Play {} with {}",
-            game.name,
-            install.label(game.core)
-        ));
+        ui.label(match game.install() {
+            Some(install) => format!(
+                "Play {} with {}",
+                game.name,
+                self.lib.installs[install].label(game.core)
+            ),
+            None => format!("Play {}", game.name),
+        });
         if let Some(member) = &game.archive {
             ui.label(member.path.display().to_string());
             ui.label(&member.name);
@@ -1007,6 +1061,14 @@ impl App {
                     action = Some(Change::AddPaths(paths));
                 }
                 if ui
+                    .button("Add program…")
+                    .on_hover_text("Add a PC game or app from its .exe or shortcut")
+                    .clicked()
+                    && let Some(paths) = crate::shortcut::pick_programs()
+                {
+                    self.adding = Some((paths, None));
+                }
+                if ui
                     .button("Add mixed folder…")
                     .on_hover_text("Find games for all installed emulators in one folder")
                     .clicked()
@@ -1025,6 +1087,7 @@ impl App {
             if !lib.sources.folders.is_empty()
                 || !lib.sources.executables.is_empty()
                 || !lib.sources.files.is_empty()
+                || !lib.sources.programs.is_empty()
             {
                 ui.heading("Saved choices");
                 ui.colored_label(MUTED, "Removing a choice leaves all files on disk.");
@@ -1070,6 +1133,18 @@ impl App {
                         }
                     },
                 );
+            }
+            if !lib.sources.programs.is_empty() {
+                ui.collapsing(format!("Programs ({})", lib.sources.programs.len()), |ui| {
+                    for saved in &lib.sources.programs {
+                        ui.horizontal(|ui| {
+                            if ui.button("Remove").clicked() {
+                                action = Some(Change::RemoveFile(saved.path.clone()));
+                            }
+                            ui.add(Label::new(saved.path.display().to_string()).wrap());
+                        });
+                    }
+                });
             }
             for install in &lib.installs {
                 ui.separator();
@@ -1133,7 +1208,7 @@ impl App {
                     (
                         &game.path,
                         game.manual,
-                        Some((game.install, game.system, game.core)),
+                        game.install().map(|i| (i, game.system, game.core)),
                     )
                 }
                 MatchDialog::Pending(i) => {
@@ -1411,7 +1486,7 @@ impl App {
                 if blocked {
                     "Return to the library when it’s ready"
                 } else {
-                    "Drop game files or folders to add them"
+                    "Drop games, folders or programs to add them"
                 },
                 FontId::proportional(22.),
                 PEARL,
@@ -1426,8 +1501,59 @@ impl App {
             );
             return;
         }
-        let paths = files.into_iter().filter_map(|file| file.path).collect();
-        self.run(ctx, Change::AddPaths(paths));
+        let (programs, paths): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .filter_map(|file| file.path)
+            .partition(|path| library::program_file(path));
+        if !programs.is_empty() {
+            self.adding = Some((programs, None));
+        }
+        if !paths.is_empty() {
+            self.run(ctx, Change::AddPaths(paths));
+        }
+    }
+
+    fn add_programs(&mut self, ctx: &Context) {
+        let ready = self.scan.is_none();
+        let Some((paths, kind)) = &mut self.adding else {
+            return;
+        };
+        let mut cancel = false;
+        let mut add = None;
+        let modal = Modal::new(Id::new("add programs")).show(ctx, |ui| {
+            ui.set_width(440.);
+            ui.heading(match paths.as_slice() {
+                [one] => format!("Add {}", catalog::title(one, "")),
+                many => format!("Add {} programs", many.len()),
+            });
+            ui.horizontal(|ui| {
+                ui.label("Show as");
+                ui.selectable_value(kind, Some(true), "Game");
+                ui.selectable_value(kind, Some(false), "Program");
+            });
+            ui.colored_label(
+                MUTED,
+                "Games show under PC and All games. Programs show only under Programs.",
+            );
+            ui.separator();
+            ui.horizontal(|ui| {
+                cancel = ui.button("Cancel").clicked();
+                if ui
+                    .add_enabled(ready && kind.is_some(), Button::new("Add"))
+                    .clicked()
+                {
+                    add = *kind;
+                }
+            });
+        });
+        if let Some(game) = add
+            && let Some((paths, _)) = self.adding.take()
+        {
+            self.add_view = Some(if game { "PC" } else { "Programs" });
+            self.run(ctx, Change::AddPrograms(paths, game));
+        } else if cancel || modal.should_close() {
+            self.adding = None;
+        }
     }
 
     fn draw(&mut self, ctx: &Context) {
@@ -1464,29 +1590,43 @@ impl App {
         self.edit_launch(ctx);
         self.launch_details(ctx);
         self.desktop_shortcut(ctx);
+        self.add_programs(ctx);
         if let Some(index) = self.confirm {
             let game = &self.lib.games[index];
-            let install = &self.lib.installs[game.install];
-            let core = install.core(game.core);
-            let exe = &install.path;
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
                 ui.set_max_width(460.);
-                ui.heading("Use this emulator?");
-                ScrollArea::vertical().max_height(260.).show(ui, |ui| {
-                    if core.is_some() {
-                        ui.label(TRUST_CORE);
-                    } else if install.automatic {
-                        ui.label(TRUST_EMULATOR);
+                match &game.runner {
+                    library::Runner::Program(program) => {
+                        ui.heading("Use this shortcut?");
+                        ScrollArea::vertical().max_height(260.).show(ui, |ui| {
+                            ui.label("Only play if you trust these shortcut arguments.");
+                            ui.colored_label(MINT, program.target.display().to_string());
+                            ui.monospace(&program.arguments);
+                        });
                     }
-                    ui.colored_label(MINT, exe.display().to_string());
-                    if let Some(core) = core {
-                        ui.colored_label(MINT, core.path.display().to_string());
+                    library::Runner::Emulator(install) => {
+                        let install = &self.lib.installs[*install];
+                        let core = install.core(game.core);
+                        ui.heading("Use this emulator?");
+                        ScrollArea::vertical().max_height(260.).show(ui, |ui| {
+                            if core.is_some() {
+                                ui.label(TRUST_CORE);
+                            } else if install.automatic {
+                                ui.label(TRUST_EMULATOR);
+                            }
+                            ui.colored_label(MINT, install.path.display().to_string());
+                            if let Some(core) = core {
+                                ui.colored_label(MINT, core.path.display().to_string());
+                            }
+                            if game.launch.extra().next().is_some() {
+                                ui.label(
+                                    "Only play if you trust these custom arguments for this game.",
+                                );
+                                ui.monospace(game.launch.extra().collect::<Vec<_>>().join("\n"));
+                            }
+                        });
                     }
-                    if game.launch.extra().next().is_some() {
-                        ui.label("Only play if you trust these custom arguments for this game.");
-                        ui.monospace(game.launch.extra().collect::<Vec<_>>().join("\n"));
-                    }
-                });
+                }
                 ui.horizontal(|ui| {
                     if ui
                         .add(Button::new("Cancel").selected(!self.trust_selected))

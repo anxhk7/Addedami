@@ -55,11 +55,13 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
     let path = root.path();
     let exe = path.join("mGBA.exe");
     let single = path.join("Selected.gba");
+    let notes = path.join("Notes.txt");
     let folder = path.join("Collection");
     fs::create_dir(&folder).unwrap();
     for file in [
         &exe,
         &single,
+        &notes,
         &path.join("Not selected.gba"),
         &folder.join("Other.gb"),
     ] {
@@ -78,7 +80,7 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
     let drop_files = |ui: &mut Preview| {
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-            dropped_files: [&single, &folder, &exe]
+            dropped_files: [&single, &folder, &exe, &notes]
                 .into_iter()
                 .map(|path| DroppedFile {
                     path: Some(path.clone()),
@@ -91,10 +93,12 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
     };
     ui.app.review = true;
     drop_files(&mut ui);
-    assert!(ui.app.scan.is_none());
+    assert!(ui.app.scan.is_none() && ui.app.adding.is_none());
     ui.app.review = false;
     drop_files(&mut ui);
     assert!(ui.app.scan.is_some());
+    // The .exe waits for the Game or Program choice instead of being skipped.
+    assert_eq!(ui.app.adding, Some((vec![exe.clone()], None)));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while ui.app.scan.is_some() {
         assert!(std::time::Instant::now() < deadline);
@@ -108,6 +112,103 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
     assert_eq!(ui.app.lib.sources.files, [single]);
     assert_eq!(ui.app.lib.sources.folders[0].path, folder);
     assert_eq!(ui.app.visible.len(), 2);
+}
+
+#[test]
+fn added_program_asks_game_or_program_and_stays_out_of_all_games() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let mut ui = Preview::isolated(root.clone());
+    let exe = root.path().join("Discord.exe");
+    fs::write(&exe, []).unwrap();
+    let size = vec2(1180., 760.);
+    ui.app.adding = Some((vec![exe.clone()], None));
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&frame, "Add Discord").is_empty());
+    // Add stays disabled until a choice is made.
+    let add = text_positions(&frame, "Add")[0].center();
+    ui.click(size, add);
+    assert!(ui.app.scan.is_none() && ui.app.adding.is_some());
+    let program = text_positions(&frame, "Program")[0].center();
+    ui.click(size, program);
+    ui.click(size, add);
+    assert!(ui.app.adding.is_none() && ui.app.scan.is_some());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.scan.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame(vec![]);
+    }
+    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert_eq!(ui.app.filter, "Programs");
+    assert_eq!(ui.app.visible.len(), 1);
+    assert_eq!(ui.app.lib.games[ui.app.visible[0]].path, exe);
+    ui.app.filter = "All games";
+    ui.app.filter_games();
+    assert!(ui.app.visible.is_empty());
+    assert_eq!(ui.app.all_games_count(), 0);
+
+    // A failed add drops its destination, so it can't steer a later add.
+    let ctx = ui.ctx.clone();
+    ui.app.add_view = Some("Programs");
+    ui.app.run(
+        &ctx,
+        Change::AddPrograms(vec![root.path().join("Gone.exe")], true),
+    );
+    while ui.app.scan.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame(vec![]);
+    }
+    assert!(ui.app.message.is_some());
+    assert!(ui.app.add_view.is_none());
+
+    // A game opens on PC and shows in All games beside the program.
+    let game = root.path().join("Sonic Forces.exe");
+    fs::write(&game, []).unwrap();
+    ui.app.adding = Some((vec![game.clone()], None));
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    ui.click(size, text_positions(&frame, "Game")[0].center());
+    ui.click(size, text_positions(&frame, "Add")[0].center());
+    while ui.app.scan.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame(vec![]);
+    }
+    assert_eq!(ui.app.filter, "PC");
+    assert_eq!(ui.app.visible.len(), 1);
+    ui.app.filter = "All games";
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible.len(), 1);
+    assert_eq!(ui.app.lib.games[ui.app.visible[0]].path, game);
+    assert_eq!(ui.app.all_games_count(), 1);
+}
+
+#[test]
+fn shortcut_arguments_ask_for_trust_once_per_session() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let mut ui = Preview::isolated(root.clone());
+    let cmd = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32\\cmd.exe");
+    let link = root.path().join("Quiet.lnk");
+    crate::shortcut::program_link(&link, &cmd, "/c exit 0", root.path()).unwrap();
+    let Ok(Update::Scanned(lib)) = ui
+        .app
+        .location
+        .run(Change::AddPrograms(vec![link], false), None)
+    else {
+        panic!("expected a scan");
+    };
+    ui.app.lib = lib;
+    let ctx = ui.ctx.clone();
+    ui.app.launch(&ctx, 0);
+    assert_eq!(ui.app.confirm, Some(0));
+    assert!(ui.app.starting.is_none());
+    ui.app.confirm = None;
+    ui.app.trust_launch(0);
+    ui.app.launch(&ctx, 0);
+    assert!(ui.app.confirm.is_none());
+    assert!(ui.app.starting.is_some());
 }
 
 #[test]
@@ -263,7 +364,7 @@ fn compact_import_review_keeps_actions_visible_and_can_be_declined() {
     for game in &ui.app.lib.games {
         let mut entry = library::Entry::default();
         entry.target = game.path.clone();
-        entry.emulator = ui.app.lib.installs[game.install].emu.id.into();
+        entry.emulator = ui.app.lib.installs[game.install().unwrap()].emu.id.into();
         legacy.entries.push(entry);
     }
     legacy.skipped = 2;

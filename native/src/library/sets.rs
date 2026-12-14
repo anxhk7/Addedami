@@ -229,7 +229,7 @@ impl Library {
             }
             if let Some((base, number, total)) = numbered(&game.path) {
                 groups
-                    .entry((game.install, game.core, game.system, key(&base), total))
+                    .entry((game.install(), game.core, game.system, key(&base), total))
                     .or_insert_with(Vec::new)
                     .push((number, index, base));
             }

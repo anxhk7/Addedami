@@ -17,7 +17,33 @@ pub struct Sources {
     pub executables: HashMap<String, PathBuf>,
     pub folders: Vec<Folder>,
     pub files: Vec<PathBuf>,
+    pub programs: Vec<SavedProgram>,
     pub warnings: Vec<String>,
+}
+
+/// What Play starts for an added program, read from the .exe or .lnk when it
+/// was added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub target: PathBuf,
+    pub arguments: String,
+    pub start_in: Option<PathBuf>,
+}
+
+#[derive(Clone)]
+pub struct SavedProgram {
+    /// The .exe or .lnk the user added. Edits and covers are keyed by it.
+    pub path: PathBuf,
+    pub program: Arc<Program>,
+    /// Shown under PC with the games, or under Programs on its own.
+    pub game: bool,
+}
+
+pub fn program_file(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("exe") || x.eq_ignore_ascii_case("lnk"))
 }
 
 pub fn supported_file(path: &Path) -> bool {
@@ -165,11 +191,18 @@ impl Install {
 }
 
 #[derive(Clone)]
+pub enum Runner {
+    /// Index into `Library::installs`.
+    Emulator(usize),
+    Program(Arc<Program>),
+}
+
+#[derive(Clone)]
 pub struct Game {
     pub launch: options::LaunchSettings,
     pub archive: Option<archive::Member>,
     pub manual: bool,
-    pub install: usize,
+    pub runner: Runner,
     pub core: Option<usize>,
     pub discs: Arc<[PathBuf]>,
     pub start_disc: Option<usize>,
@@ -189,6 +222,20 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn install(&self) -> Option<usize> {
+        match self.runner {
+            Runner::Emulator(index) => Some(index),
+            Runner::Program(_) => None,
+        }
+    }
+
+    pub fn program(&self) -> Option<&Program> {
+        match &self.runner {
+            Runner::Program(program) => Some(program),
+            Runner::Emulator(_) => None,
+        }
+    }
+
     pub fn first_disc(&self) -> &Path {
         self.discs.first().unwrap_or(&self.path)
     }
@@ -605,6 +652,42 @@ pub(crate) fn collect(
     lib.reused_archives = cache.archives.hits;
     cache.archives.save();
     lib.group_discs();
+    for saved in &lib.sources.programs {
+        if !saved.program.target.is_file() {
+            lib.issues.push(format!(
+                "Program unavailable. {}",
+                saved.program.target.display()
+            ));
+            continue;
+        }
+        let name = catalog::title(&saved.path, "");
+        let mut game = Game {
+            launch: Default::default(),
+            archive: None,
+            manual: false,
+            runner: Runner::Program(saved.program.clone()),
+            core: None,
+            discs: Arc::default(),
+            start_disc: None,
+            path: saved.path.clone(),
+            search: name.to_lowercase(),
+            system: if saved.game { "pc" } else { "programs" },
+            favorite: false,
+            hidden: false,
+            edits: Edits::default(),
+            disc_code: None,
+            original: name.clone(),
+            name,
+            default_favorite: false,
+            default_hidden: false,
+            custom: vec![],
+            icon: String::new(),
+        };
+        if let Some(edits) = cache.edits.remove(&key(&saved.path)) {
+            game.apply(edits);
+        }
+        lib.games.push(game);
+    }
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -758,7 +841,7 @@ impl Library {
             launch,
             core,
             manual,
-            install,
+            runner: Runner::Emulator(install),
             system,
             original: name.clone(),
             default_favorite: entry.favorite,

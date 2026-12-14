@@ -203,12 +203,17 @@ impl Thumbnails {
                     } else {
                         art::local(&game, &covers, root.as_deref())
                     };
-                    let icon = art::icon(&game, &paths[game.install], &mut saves).or_else(|| {
-                        icons
-                            .entry(game.install)
-                            .or_insert_with(|| icons::executable(&paths[game.install]))
-                            .clone()
-                    });
+                    let icon = match game.install() {
+                        Some(install) => {
+                            art::icon(&game, &paths[install], &mut saves).or_else(|| {
+                                icons
+                                    .entry(install)
+                                    .or_insert_with(|| icons::executable(&paths[install]))
+                                    .clone()
+                            })
+                        }
+                        None => game.program().and_then(|p| icons::executable(&p.target)),
+                    };
                     let images = Images {
                         cover,
                         icon,
