@@ -66,8 +66,8 @@ The Rust app saves its own changes in
   and choose **Move to page** to put it on one, or **New page…** there to make
   a page for it. A game is on one page at a time and leaves its console's or
   store's tab; **All games** and **Favorites** still show it. **Back to** in the
-  same menu returns it. Right-click a page to rename or remove it. Removing a
-  page sends its games back and deletes nothing.
+  same menu returns it. Right-click a page to change its name or icon, or to
+  remove it. Removing a page sends its games back and deletes nothing.
 - Click a card to play. For an automatically detected executable, verify
   its path the first time you use it each session. A matching filename
   alone cannot establish that a file is trustworthy.
@@ -615,7 +615,8 @@ backup to another drive. Put it back in this folder to restore it.
 Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
 and per-view layouts. Addedami saves a backup before upgrading an existing library.
 Older builds that support only earlier versions cannot open version 6.
-Version 7 added programs, version 8 what Addedami shows and version 9 pages.
+Version 7 added programs, version 8 what Addedami shows, version 9 pages and
+version 10 their icons.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 

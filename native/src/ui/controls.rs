@@ -114,7 +114,7 @@ impl App {
         use Action::*;
         let views: Vec<_> = VIEWS
             .into_iter()
-            .chain(self.lib.pages.iter().map(String::as_str))
+            .chain(self.lib.pages.iter().map(|page| page.name.as_str()))
             .chain(self.counts.keys().copied())
             .collect();
         let at = views

@@ -1,4 +1,4 @@
-use super::preview::{Preview, key, logo_position, text_positions};
+use super::preview::{Preview, image_positions, key, logo_position, text_positions};
 use super::*;
 use std::{fs, sync::Arc};
 
@@ -693,13 +693,19 @@ fn logos_stand_in_for_names_that_they_spell() {
     assert_eq!((snes.left(), steam.left()), (gog.left(), gog.left()));
 }
 
+fn bundled_pngs(folder: &str) -> usize {
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let files = fs::read_dir(assets.join(folder)).unwrap();
+    files
+        .filter(|f| f.as_ref().unwrap().path().extension() == Some("png".as_ref()))
+        .count()
+}
+
 #[test]
 fn every_bundled_logo_names_a_tab() {
     let ui = Preview::new();
     let names: Vec<_> = catalog::system_names().collect();
-    let images = fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/logos")).unwrap();
-    let images = images.filter(|f| f.as_ref().unwrap().path().extension() == Some("png".as_ref()));
-    assert_eq!(ui.app.logos.len(), images.count());
+    assert_eq!(ui.app.logos.len(), bundled_pngs("logos"));
     for id in logos::BADGES.iter().chain(&logos::SYMBOLS) {
         assert!(ui.app.logos.contains_key(catalog::system_name(id)), "{id}");
     }
@@ -707,6 +713,42 @@ fn every_bundled_logo_names_a_tab() {
         assert!(names.contains(name), "{name}");
         let [width, height] = logo.texture.size();
         assert!(width <= 354 && height <= 60, "{name}");
+    }
+}
+
+#[test]
+fn every_page_icon_has_an_image() {
+    let ui = Preview::new();
+    assert_eq!(ui.app.page_icons.len(), store::PAGE_ICONS.len());
+    assert_eq!(ui.app.page_icons.len(), bundled_pngs("page-icons"));
+    for (id, _) in store::PAGE_ICONS {
+        assert_eq!(ui.app.page_icons[id].texture.size(), [60, 60], "{id}");
+    }
+}
+
+#[test]
+fn pointing_at_a_page_shows_its_name_only_when_cut_off() {
+    let mut ui = Preview::new();
+    let long = "Games to finish before the summer";
+    ui.app.lib.pages = ["Apps", long]
+        .map(|name| store::Page {
+            name: name.into(),
+            icon: "library",
+        })
+        .into();
+    ui.app.page_counts = vec![1, 1];
+    ui.ctx.style_mut(|s| s.interaction.tooltip_delay = 0.);
+    let size = vec2(1180., 760.);
+    for (name, shown) in [("Apps", 1), (long, 2)] {
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        let tab = text_positions(&frame, name)[0].center();
+        ui.frame_at(size, vec![Event::PointerMoved(tab)]);
+        for _ in 0..30 {
+            ui.frame_at(size, vec![]);
+        }
+        let frame = ui.frame_at(size, vec![]);
+        assert_eq!(text_positions(&frame, name).len(), shown, "{name}");
     }
 }
 
@@ -1611,6 +1653,10 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
         let mut games = ui.app.lib.games.iter();
         games.position(|g| g.name == name).unwrap()
     };
+    let page_names = |ui: &Preview| -> Vec<_> {
+        let pages = ui.app.lib.pages.iter();
+        pages.map(|page| page.name.clone()).collect()
+    };
     let size = vec2(800., 540.);
     let shown = |ui: &mut Preview, label: &str| {
         ui.frame_at(size, vec![]);
@@ -1679,7 +1725,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     ui.press(Key::Enter);
     wait(&mut ui);
     assert_eq!(ui.app.filter, "All games");
-    assert_eq!(ui.app.lib.pages, ["Apps", "Steam Deck"]);
+    assert_eq!(page_names(&ui), ["Apps", "Steam Deck"]);
     assert_eq!(ui.app.page_counts, [1, 1]);
     assert_eq!(ui.app.all_games_count(), 2);
     assert!(!ui.app.counts.contains_key("Programs"));
@@ -1700,7 +1746,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
         text_positions(&frame, "Steam Deck")[0].center()
     };
     menu(&mut ui, tab);
-    click(&mut ui, "Rename page…");
+    click(&mut ui, "Edit page…");
     ui.frame_at(size, vec![]);
     ui.frame_at(size, vec![Event::Text("!".into())]);
     click(&mut ui, "Save");
@@ -1712,7 +1758,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     // Opened with Enter, the dialog replaces the menu and waits for a new name.
     let tab = shown(&mut ui, "Apps").unwrap().center();
     menu(&mut ui, tab);
-    let item = shown(&mut ui, "Rename page…").unwrap().center();
+    let item = shown(&mut ui, "Edit page…").unwrap().center();
     // The item itself, not the menu around it or the sidebar tab below it.
     let focused = |ui: &mut Preview| {
         ui.frame_at(size, vec![key(Key::Tab, true, Modifiers::NONE)]);
@@ -1725,7 +1771,41 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     ui.frame_at(size, vec![key(Key::Enter, true, Modifiers::NONE)]);
     assert!(ui.app.page_dialog.is_some() && ui.app.scan.is_none());
     assert!(!Popup::is_any_open(&ctx));
-    ui.app.page_dialog = None;
+    // Nor is a space that won't be saved a new name.
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![Event::Text(" ".into())]);
+    assert!(matches!(
+        &ui.app.page_dialog,
+        Some(pages::PageDialog::Edit { page, .. }) if page.name == "Apps "
+    ));
+    ui.press(Key::Enter);
+    assert!(ui.app.page_dialog.is_some() && ui.app.scan.is_none());
+
+    // Tab goes from the name to the icons, where Enter picks one.
+    let icon = |ui: &mut Preview, id: &str| {
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        image_positions(&frame, ui.app.page_icons[id].texture.id())
+            .last()
+            .unwrap()
+            .center()
+    };
+    let star = icon(&mut ui, "star");
+    let focused = |ui: &mut Preview| {
+        ui.frame_at(size, vec![key(Key::Tab, true, Modifiers::NONE)]);
+        let id = ctx.memory(|m| m.focused());
+        id.and_then(|id| ctx.read_response(id))
+            .is_some_and(|r| r.rect.height() < 40. && r.rect.contains(star))
+    };
+    assert!((0..20).any(|_| focused(&mut ui)));
+    ui.frame_at(size, vec![key(Key::Enter, true, Modifiers::NONE)]);
+    assert!(ui.app.page_dialog.is_some() && ui.app.scan.is_none());
+    click(&mut ui, "Save");
+    wait(&mut ui);
+    assert_eq!(ui.app.lib.pages[0].icon, "star");
+    assert_eq!(page_names(&ui), ["Apps", "Steam Deck!"]);
+    icon(&mut ui, "star");
 
     // A layout still waiting to be saved reaches the page before its new name,
     // so the restart below finds it.
@@ -1737,11 +1817,16 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     }
     open(&mut ui, "Steam Deck!");
     ui.app.toggle_layout();
-    ui.app.page_dialog = Some(pages::PageDialog::Name {
-        old: Some("Steam Deck!".into()),
+    let old = ui.app.lib.pages[1].clone();
+    ui.app.page_dialog = Some(pages::PageDialog::Edit {
+        page: store::Page {
+            name: "Handheld".into(),
+            ..old.clone()
+        },
+        old: Some(old),
         game: None,
-        name: "Handheld".into(),
     });
+    ui.frame(vec![]);
     ui.press(Key::Enter);
     wait(&mut ui);
     assert_eq!(ui.app.filter, "Handheld");
@@ -1751,6 +1836,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     let mut ui = Preview::isolated(root.clone());
     ui.app.run(&ctx, Change::Refresh);
     wait(&mut ui);
+    assert_eq!(ui.app.lib.pages[0].icon, "star");
     open(&mut ui, "Handheld");
     assert_eq!(names(&ui), ["Puzzle"]);
     assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
@@ -1758,7 +1844,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     click(&mut ui, "Remove page");
     wait(&mut ui);
     assert_eq!(ui.app.filter, "All games");
-    assert_eq!(ui.app.lib.pages, ["Apps"]);
+    assert_eq!(page_names(&ui), ["Apps"]);
     open(&mut ui, "Game Boy Advance");
     assert_eq!(names(&ui), ["Puzzle", "Racer"]);
     assert!(ui.app.lib.games[racer].edits.page.is_none());

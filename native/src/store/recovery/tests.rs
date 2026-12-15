@@ -494,7 +494,11 @@ fn v7_upgrade_shows_everything_and_a_backup_restores_the_choice() {
 
 #[test]
 fn v8_upgrade_adds_pages_that_games_follow_and_a_backup_restores() {
-    use crate::store::{PageChange, ViewLayout};
+    use crate::store::{Page, PageChange, ViewLayout};
+    let named = |name: &str, icon| Page {
+        name: name.into(),
+        icon,
+    };
     let dir = tempdir().unwrap();
     let root = dir.path();
     let path = root.join("library.sqlite3");
@@ -519,13 +523,16 @@ fn v8_upgrade_adds_pages_that_games_follow_and_a_backup_restores() {
     assert!(page(&db).is_none());
 
     // Creating a page with a game keeps the game's other edits.
-    db.save_page(&PageChange::Add("Kids".into(), Some((0, game.clone()))))
-        .unwrap();
+    db.save_page(&PageChange::Add(
+        named("Kids", "star"),
+        Some((0, game.clone())),
+    ))
+    .unwrap();
     assert_eq!(page(&db).as_deref(), Some("Kids"));
     assert_eq!(db.edits().unwrap()[&key(&game)].favorite, Some(true));
     db.save_view_layout("Kids", ViewLayout::Carousel).unwrap();
     for taken in ["kids", "steam", "Favorites", " ", "Two  spaces "] {
-        let add = PageChange::Add(taken.into(), None);
+        let add = PageChange::Add(named(taken, "film"), None);
         let saved = db.save_page(&add).is_ok();
         assert_eq!(saved, taken.starts_with("Two"), "{taken}");
     }
@@ -533,9 +540,10 @@ fn v8_upgrade_adds_pages_that_games_follow_and_a_backup_restores() {
         .unwrap();
 
     // A rename takes the games and the layout along, as does a moved folder.
-    db.save_page(&PageChange::Rename("Kids".into(), "kids' games".into()))
+    let kids = named("kids' games", "music");
+    db.save_page(&PageChange::Edit("Kids".into(), kids.clone()))
         .unwrap();
-    assert_eq!(db.pages().unwrap(), ["kids' games"]);
+    assert_eq!(db.pages().unwrap(), std::slice::from_ref(&kids));
     assert_eq!(page(&db).as_deref(), Some("kids' games"));
     assert!(db.view_layouts().unwrap().contains_key("kids' games"));
     db.change(Change::AddFolder("mgba".into(), folder)).unwrap();
@@ -554,11 +562,14 @@ fn v8_upgrade_adds_pages_that_games_follow_and_a_backup_restores() {
     assert!(db.edits().unwrap().values().all(|e| e.page.is_none()));
     // A game with no other edits leaves no empty row behind.
     let other = root.join("Other.gba");
-    db.save_page(&PageChange::Add("Other".into(), Some((0, other.clone()))))
-        .unwrap();
+    db.save_page(&PageChange::Add(
+        named("Other", "work"),
+        Some((0, other.clone())),
+    ))
+    .unwrap();
     db.save_page(&PageChange::Remove("Other".into())).unwrap();
     assert!(!db.edits().unwrap().contains_key(&key(&other)));
-    let gone = PageChange::Rename("kids' games".into(), "Back".into());
+    let gone = PageChange::Edit("kids' games".into(), named("Back", "code"));
     assert!(db.save_page(&gone).is_err());
     drop(db);
     let manual = list(root)
@@ -568,8 +579,34 @@ fn v8_upgrade_adds_pages_that_games_follow_and_a_backup_restores() {
         .unwrap();
     restore(&path, &manual.name).unwrap();
     let db = Store::open(&path).unwrap();
-    assert_eq!(db.pages().unwrap(), ["kids' games"]);
+    assert_eq!(db.pages().unwrap(), [kids]);
     db.0.execute_batch("ALTER TABLE edits DROP COLUMN page;")
+        .unwrap();
+    assert!(save(&db.0, "broken").is_err());
+}
+
+#[test]
+fn v9_upgrade_gives_pages_an_icon_and_checks_it_in_backups() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("library.sqlite3");
+    let db = Store::open(&path).unwrap();
+    db.0.execute_batch(
+        "ALTER TABLE pages DROP COLUMN icon; INSERT INTO pages VALUES ('Kids');
+         PRAGMA user_version=9;",
+    )
+    .unwrap();
+    drop(db);
+
+    let db = Store::open(&path).unwrap();
+    assert!(list(dir.path()).unwrap()[0].name.contains("before-upgrade"));
+    let icon = || db.pages().unwrap()[0].icon;
+    assert_eq!(icon(), "library");
+    db.0.execute("UPDATE pages SET icon='code'", []).unwrap();
+    assert_eq!(icon(), "code");
+    // An icon this version doesn't have still leaves a page that works.
+    db.0.execute("UPDATE pages SET icon='rocket'", []).unwrap();
+    assert_eq!(icon(), "library");
+    db.0.execute_batch("ALTER TABLE pages DROP COLUMN icon;")
         .unwrap();
     assert!(save(&db.0, "broken").is_err());
 }

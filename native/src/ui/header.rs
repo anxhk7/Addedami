@@ -1,7 +1,14 @@
 use super::*;
 
 // Fit the name in the space left by its count, including five-digit libraries.
-pub(super) fn title(p: &Painter, bounds: Rect, name: &str, color: Color32, size: f32) -> Rect {
+// Returns where it is and whether it was cut off.
+pub(super) fn title(
+    p: &Painter,
+    bounds: Rect,
+    name: &str,
+    color: Color32,
+    size: f32,
+) -> (Rect, bool) {
     let width = bounds.width().max(0.);
     let font = FontId::proportional(size);
     let mut text = p.layout_no_wrap(name.into(), font, color);
@@ -18,8 +25,9 @@ pub(super) fn title(p: &Painter, bounds: Rect, name: &str, color: Color32, size:
         text = p.layout_job(job);
     }
     let rect = Align2::LEFT_CENTER.anchor_size(bounds.left_center(), text.size());
+    let cut = text.elided;
     p.galley(rect.min, text, color);
-    rect
+    (rect, cut)
 }
 
 impl App {
@@ -48,7 +56,7 @@ impl App {
                 MINT,
             );
             let badge = count.size() + vec2(16., 7.);
-            let name = title(
+            let (name, _) = title(
                 p,
                 bounds.with_max_x(bounds.right() - badge.x - 10.),
                 &self.filter,

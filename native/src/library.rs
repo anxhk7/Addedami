@@ -333,8 +333,8 @@ pub struct Library {
     pub database: Option<PathBuf>,
     pub downloads: bool,
     pub view_layouts: HashMap<String, crate::store::ViewLayout>,
-    /// The names of the pages the user made, in the order shown.
-    pub pages: Vec<String>,
+    /// The pages the user made, in the order shown.
+    pub pages: Vec<crate::store::Page>,
     /// The `KINDS` turned off, so a kind added later starts out shown.
     pub off: HashSet<&'static str>,
     pub sources: Sources,
@@ -360,7 +360,7 @@ impl Library {
     /// The page the game was moved to, as an index into `pages`.
     pub fn page(&self, game: &Game) -> Option<usize> {
         let name = game.edits.page.as_ref()?;
-        self.pages.iter().position(|page| page == name)
+        self.pages.iter().position(|page| page.name == *name)
     }
 }
 
