@@ -12,7 +12,7 @@ use windows_sys::Win32::{
 };
 use winreg::{
     RegKey,
-    enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
+    enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
 };
 
 pub fn installed() -> Vec<PathBuf> {
@@ -77,6 +77,33 @@ pub(crate) fn steam_roots() -> impl Iterator<Item = PathBuf> {
         .filter_map(env::var_os)
         .map(|base| PathBuf::from(base).join("Steam"));
     registered.chain(common)
+}
+
+/// The Epic Games Launcher's .exe and its data folder, if it is installed:
+/// the program Windows runs for its links, else its default folder.
+pub(crate) fn epic() -> Option<(PathBuf, PathBuf)> {
+    let data = PathBuf::from(env::var_os("ProgramData")?).join(r"Epic\EpicGamesLauncher\Data");
+    let registered = RegKey::predef(HKEY_CLASSES_ROOT)
+        .open_subkey(r"com.epicgames.launcher\shell\open\command")
+        .and_then(|key| key.get_value::<String, _>(""))
+        .ok()
+        .and_then(|command| epic_launcher(&command));
+    let default = env::var_os("ProgramFiles(x86)").map(|base| {
+        PathBuf::from(base).join(r"Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe")
+    });
+    let launcher = registered
+        .into_iter()
+        .chain(default)
+        .find(|exe| drive_path(exe) && exe.is_file())?;
+    Some((launcher, data))
+}
+
+/// The quoted .exe at the start of the launcher's `"<exe>" %1` command.
+fn epic_launcher(command: &str) -> Option<PathBuf> {
+    let exe = PathBuf::from(command.trim_start().strip_prefix('"')?.split_once('"')?.0);
+    exe.file_name()?
+        .eq_ignore_ascii_case("EpicGamesLauncher.exe")
+        .then_some(exe)
 }
 
 // Steam writes one quoted key/value pair per line. Older files use numbered
@@ -445,6 +472,19 @@ pub fn parse(id: &str, text: &str) -> Vec<(PathBuf, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epic_launcher_is_the_quoted_exe_of_its_link_command() {
+        let exe = r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe";
+        assert_eq!(epic_launcher(&format!(r#""{exe}" %1"#)), Some(exe.into()));
+        for command in [
+            &format!("{exe} %1"),
+            r#""C:\Windows\cmd.exe" /c %1"#,
+            r#"""#,
+        ] {
+            assert_eq!(epic_launcher(command), None, "{command}");
+        }
+    }
 
     #[test]
     fn steam_finds_secondary_libraries_and_ignores_non_library_values() {

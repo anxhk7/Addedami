@@ -78,7 +78,7 @@ fn manifest(text: &str) -> Option<(u32, String, String)> {
     (!name.is_empty() && folder).then_some((id, name, dir))
 }
 
-fn read(path: &Path) -> Option<String> {
+pub(crate) fn read(path: &Path) -> Option<String> {
     let mut text = String::new();
     fs::File::open(path)
         .ok()?

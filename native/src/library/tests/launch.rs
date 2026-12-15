@@ -258,12 +258,15 @@ fn steam_games_start_through_steam_with_their_app_id() {
     let old = dir.path().join("Old Steam");
     installed(&old, 400, "Portal");
     let collect = || {
-        collect_with_steam(
+        collect_with_stores(
             dir.path(),
             None,
             vec![],
             vec![],
-            vec![old.clone(), steam.clone()],
+            Stores {
+                steam: vec![old.clone(), steam.clone()],
+                epic: None,
+            },
         )
     };
     let lib = collect();
@@ -285,6 +288,76 @@ fn steam_games_start_through_steam_with_their_app_id() {
     // Without the client nothing could start them.
     fs::remove_file(&client).unwrap();
     assert!(collect().games.is_empty());
+}
+
+#[test]
+fn epic_games_start_through_the_launcher_with_their_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let launcher = file(dir.path(), "Launcher/EpicGamesLauncher.exe", []);
+    let data = dir.path().join("Data");
+    let game = dir.path().join("Games/Fortnite");
+    let exe = file(&game, "Fortnite.exe", []);
+    let manifest = |app: &str, main: &str| {
+        serde_json::json!({
+            "DisplayName": app,
+            "AppName": app,
+            "MainGameAppName": main,
+            "CatalogNamespace": "fn",
+            "CatalogItemId": format!("{app}Item"),
+            "InstallLocation": game,
+            "LaunchExecutable": "Fortnite.exe",
+        })
+        .to_string()
+    };
+    file(&data, "Manifests/A.item", manifest("Fortnite", "Fortnite"));
+    // An add-on in the same folder.
+    file(
+        &data,
+        "Manifests/B.item",
+        manifest("SaveTheWorld", "Fortnite"),
+    );
+    let url = "https://cdn1.epicgames.com/item/fn/tall";
+    file(
+        &data,
+        "Catalog/catcache.bin",
+        base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            serde_json::json!([{"namespace": "fn", "id": "FortniteItem",
+                "keyImages": [{"type": "DieselGameBoxTall", "url": url}]}])
+            .to_string(),
+        ),
+    );
+    let lib = collect_with_stores(
+        dir.path(),
+        None,
+        vec![],
+        vec![],
+        Stores {
+            steam: vec![],
+            epic: Some((launcher.clone(), data)),
+        },
+    );
+    let games = &lib.games[..];
+    assert_eq!(games.len(), 1);
+    assert_eq!(
+        (games[0].name.as_str(), games[0].system),
+        ("Fortnite", "epic")
+    );
+    assert!(matches!(&games[0].runner, Runner::Store { icon, .. } if *icon == Some(exe)));
+    let lookup = crate::art::local(&games[0], &lib.covers, None).1.unwrap();
+    assert_eq!(
+        (lookup.key.as_deref(), lookup.url.as_deref()),
+        (
+            Some(format!("epic-FortniteItem-{:08x}", crc32fast::hash(url.as_bytes())).as_str()),
+            Some(url)
+        )
+    );
+    let command = lib.command(0).unwrap();
+    assert_eq!(command.get_program(), launcher);
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["com.epicgames.launcher://apps/fn%3AFortniteItem%3AFortnite?action=launch&silent=true"]
+    );
 }
 
 #[test]

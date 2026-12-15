@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
-    config, retroarch, steam,
+    config, epic, retroarch, steam,
     store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
@@ -195,11 +195,14 @@ pub enum Runner {
     /// Index into `Library::installs`.
     Emulator(usize),
     Program(Arc<Program>),
-    /// Found in Steam's libraries; started by steam.exe with the game's
-    /// `steam://rungameid` link.
-    Steam {
+    /// Found by Steam or the Epic Games Launcher (the game's system says
+    /// which) and started by the store's own .exe with a link to the game.
+    Store {
         client: Arc<Program>,
+        /// A cached image, or the game's .exe.
         icon: Option<PathBuf>,
+        /// The cover's cache key and its URL on the store's CDN.
+        cover: Option<(String, String)>,
     },
 }
 
@@ -231,19 +234,19 @@ impl Game {
     pub fn install(&self) -> Option<usize> {
         match self.runner {
             Runner::Emulator(index) => Some(index),
-            Runner::Program(_) | Runner::Steam { .. } => None,
+            Runner::Program(_) | Runner::Store { .. } => None,
         }
     }
 
-    /// An added program, not a Steam game.
+    /// An added program, not a store's game.
     pub fn program(&self) -> Option<&Program> {
         match &self.runner {
             Runner::Program(program) => Some(program),
-            Runner::Emulator(_) | Runner::Steam { .. } => None,
+            Runner::Emulator(_) | Runner::Store { .. } => None,
         }
     }
 
-    /// A program or Steam game: one file or folder, no emulator.
+    /// A program or store game: one file or folder, no emulator.
     fn listed(path: PathBuf, name: String, runner: Runner, system: &'static str) -> Self {
         Self {
             launch: Default::default(),
@@ -471,12 +474,15 @@ pub fn scan(store: Option<&mut Store>) -> Library {
         };
     };
     let mut lib = config::without_media_dialogs(|| {
-        collect_with_steam(
+        collect_with_stores(
             &base.join("Addedami"),
             store,
             config::installed(),
             config::search_roots(),
-            config::steam_roots().collect(),
+            Stores {
+                steam: config::steam_roots().collect(),
+                epic: config::epic(),
+            },
         )
     });
     lib.elapsed = start.elapsed();
@@ -489,15 +495,25 @@ pub(crate) fn collect(
     installed: Vec<PathBuf>,
     roots: Vec<PathBuf>,
 ) -> Library {
-    collect_with_steam(profile, store, installed, roots, vec![])
+    collect_with_stores(profile, store, installed, roots, Stores::default())
 }
 
-pub(crate) fn collect_with_steam(
+/// Where to look for store games. Tests pass none, so they never see the
+/// PC's own.
+#[derive(Default)]
+pub(crate) struct Stores {
+    /// Steam client folders, most likely first.
+    pub steam: Vec<PathBuf>,
+    /// The Epic Games Launcher's .exe and its data folder.
+    pub epic: Option<(PathBuf, PathBuf)>,
+}
+
+pub(crate) fn collect_with_stores(
     profile: &Path,
     store: Option<&mut Store>,
     installed: Vec<PathBuf>,
     roots: Vec<PathBuf>,
-    steam: Vec<PathBuf>,
+    stores: Stores,
 ) -> Library {
     let mut lib = Library {
         covers: profile.join("covers"),
@@ -715,7 +731,10 @@ pub(crate) fn collect_with_steam(
         }
         lib.games.push(game);
     }
-    add_steam(&mut lib, steam, &mut cache.edits);
+    add_steam(&mut lib, stores.steam, &mut cache.edits);
+    if let Some((launcher, data)) = stores.epic {
+        add_epic(&mut lib, launcher, &data, &mut cache.edits);
+    }
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -746,7 +765,7 @@ fn add_steam(lib: &mut Library, roots: Vec<PathBuf>, edits: &mut HashMap<String,
     // can still hold old manifests.
     for app in steam::installed(&config::steam_libraries([client.clone()])) {
         let art = steam::art(&client, &grids, app.id);
-        let runner = Runner::Steam {
+        let runner = Runner::Store {
             client: Arc::new(Program {
                 target: client.join("steam.exe"),
                 // The command Windows runs for a steam:// link. The ID is a
@@ -755,9 +774,43 @@ fn add_steam(lib: &mut Library, roots: Vec<PathBuf>, edits: &mut HashMap<String,
                 start_in: Some(client.clone()),
             }),
             icon: art.icon,
+            cover: None,
         };
         let mut game = Game::listed(app.folder, app.name, runner, "steam");
         game.custom = art.covers;
+        if let Some(saved) = edits.remove(&key(&game.path)) {
+            game.apply(saved);
+        }
+        lib.games.push(game);
+    }
+}
+
+fn add_epic(lib: &mut Library, launcher: PathBuf, data: &Path, edits: &mut HashMap<String, Edits>) {
+    let apps = epic::installed(data);
+    let mut covers = if apps.is_empty() {
+        HashMap::new()
+    } else {
+        epic::covers(data)
+    };
+    let client = |arguments| {
+        Arc::new(Program {
+            target: launcher.clone(),
+            arguments,
+            start_in: launcher.parent().map(Path::to_owned),
+        })
+    };
+    for app in apps {
+        let runner = Runner::Store {
+            client: client(app.launch()),
+            icon: app.exe.clone().filter(|exe| exe.is_file()),
+            // The URL's checksum in the key: new store art, such as a new
+            // season's, is a new URL and so a new download.
+            cover: covers.remove(&app.item).map(|url| {
+                let crc = crc32fast::hash(url.as_bytes());
+                (format!("epic-{}-{crc:08x}", app.item.1), url)
+            }),
+        };
+        let mut game = Game::listed(app.folder, app.name, runner, "epic");
         if let Some(saved) = edits.remove(&key(&game.path)) {
             game.apply(saved);
         }

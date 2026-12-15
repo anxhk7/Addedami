@@ -41,8 +41,14 @@ const TRUST_CORE: &str = "RetroArch loads this core as executable code. \
     Only play if you trust both files.";
 const TRUST_EMULATOR: &str = "Addedami found this executable by name. \
     Only play if you recognize the file.";
-const TRUST_STEAM: &str = "Addedami found Steam in this folder. \
-    Only play if you recognize the file.";
+
+/// The store that starts a game it found, as Play and Launch details name it.
+fn store_name(system: &str) -> &'static str {
+    match system {
+        "epic" => "the Epic Games Launcher",
+        system => catalog::system_name(system),
+    }
+}
 
 #[derive(Clone, Copy)]
 enum MatchDialog {
@@ -1026,7 +1032,7 @@ impl App {
             if ui
                 .checkbox(&mut downloads, "Download missing covers automatically")
                 .on_hover_text(
-                    "Check GameTDB and GitHub for games in view. \
+                    "Check GameTDB, GitHub and Epic's store art for games in view. \
                      Local artwork works offline.",
                 )
                 .changed()
@@ -1603,9 +1609,13 @@ impl App {
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
                 ui.set_max_width(460.);
                 match &game.runner {
-                    library::Runner::Steam { client, .. } => {
-                        ui.heading("Use this copy of Steam?");
-                        ui.label(TRUST_STEAM);
+                    library::Runner::Store { client, .. } => {
+                        let store = store_name(game.system);
+                        ui.heading(format!("Use this copy of {store}?"));
+                        ui.label(format!(
+                            "Addedami found {store} in this folder. \
+                            Only play if you recognize the file."
+                        ));
                         ui.colored_label(MINT, client.target.display().to_string());
                     }
                     library::Runner::Program(program) => {

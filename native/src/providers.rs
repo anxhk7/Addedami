@@ -1,4 +1,4 @@
-use crate::art;
+use crate::{art, epic::CDN as EPIC};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -20,6 +20,8 @@ pub struct Lookup {
     pub system: &'static str,
     pub key: Option<String>,
     pub name: String,
+    /// The one image a store's catalog names for the game.
+    pub url: Option<String>,
 }
 
 impl Lookup {
@@ -310,7 +312,7 @@ fn client() -> Agent {
 }
 
 fn fetch(client: &Agent, url: &str, limit: u64) -> Fetch {
-    if !url.starts_with(TDB) && !url.starts_with(RAW) {
+    if ![TDB, RAW, EPIC].iter().any(|host| url.starts_with(host)) {
         return Err(Failure::Permanent("Unsupported artwork host".into()));
     }
     // Give a slow GameTDB transfer more of the two-request budget for
@@ -350,6 +352,7 @@ pub struct Downloader {
     missed: HashSet<PathBuf>,
     tdb_retry: Option<Instant>,
     github_retry: Option<Instant>,
+    epic_retry: Option<Instant>,
     standard_until: Option<Instant>,
 }
 
@@ -362,6 +365,7 @@ impl Downloader {
             missed: HashSet::new(),
             tdb_retry: None,
             github_retry: None,
+            epic_retry: None,
             standard_until: None,
         }
     }
@@ -474,6 +478,18 @@ impl Downloader {
     }
 
     fn find(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        if let Some(url) = &lookup.url {
+            if self.epic_retry.is_some_and(|until| Instant::now() < until) {
+                return Err(Failure::Temporary(
+                    "Epic's store art is temporarily unavailable.".into(),
+                ));
+            }
+            let result = Self::direct_images(&[(url.clone(), false)], get);
+            if result.as_ref().is_err_and(|e| e.retryable()) {
+                self.epic_retry = Some(Instant::now() + Duration::from_secs(30));
+            }
+            return result;
+        }
         let mut direct = lookup.direct();
         let mut failure = None;
         if direct.first().is_some_and(|(url, _)| url.starts_with(TDB)) {

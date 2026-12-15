@@ -16,6 +16,7 @@ fn local_matches_use_crc_serial_and_corrected_article_order() {
         system: "snes",
         key: None,
         name: words("The_Title"),
+        url: None,
     };
     assert_eq!(titles(&map, &named), titles(&map, &lookup));
     let map = index("\ngame (\nname \"Test\"\nserial \"SLES-12345/P\"\n)");
@@ -250,6 +251,7 @@ fn game(system: &'static str, key: &str) -> Lookup {
         system,
         key: Some(key.into()),
         name: "private local filename".into(),
+        url: None,
     }
 }
 
@@ -279,4 +281,38 @@ fn live_providers() {
         }
     }
     assert_eq!(successful, 3);
+}
+
+#[test]
+fn store_art_is_fetched_only_from_its_catalog_url() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().join("native"), dir.path().join("legacy"));
+    let url = format!("{EPIC}item/fn/tall");
+    let lookup = Lookup {
+        system: "epic",
+        key: Some("epic-a1".into()),
+        name: String::new(),
+        url: Some(url.clone()),
+    };
+    let png = dl.download(&lookup, false, &|asked, _| {
+        assert_eq!(asked, url);
+        Ok(Some(SAMPLE.to_vec()))
+    });
+    assert!(png.unwrap().is_some());
+    assert!(dir.path().join(r"native\covers\epic-a1.png").is_file());
+    // An outage pauses the CDN for every Epic game, not only this one.
+    let other = Lookup {
+        key: Some("epic-b2".into()),
+        ..lookup
+    };
+    let down = |_: &str, _| Err(Failure::Temporary("down".into()));
+    assert!(dl.download(&other, false, &down).is_err());
+    assert!(
+        dl.download(&other, false, &|_, _| panic!("paused host"))
+            .is_err()
+    );
+    assert!(matches!(
+        fetch(&client(), "https://example.com/cover.png", IMAGE_LIMIT),
+        Err(Failure::Permanent(_))
+    ));
 }

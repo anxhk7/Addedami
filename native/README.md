@@ -319,6 +319,24 @@ you to trust it, as for a detected emulator. The cover is the one you set
 in Steam, or the newest portrait Steam keeps in its library cache; the
 icon comes from the same cache. Nothing is downloaded.
 
+### Play Epic games
+
+Addedami finds the games the Epic Games Launcher installed on each scan,
+from the launcher's manifests in
+`%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`. They appear under
+**Epic Games** and **All games**. Add-ons that share a game's folder, such
+as Fortnite's Save the World, are left out, and so is an unfinished first
+download.
+
+Play runs `EpicGamesLauncher.exe` with the game's
+`com.epicgames.launcher://apps/...` link, the program Windows runs for that
+link, so the launcher handles updates and sign-in. The first time each
+session, Play shows where Addedami found the launcher and asks you to trust
+it. The icon comes from the game's own `.exe`. The cover is the tall store
+art the launcher's catalog (`Data\Catalog\catcache.bin`) names, downloaded
+from `cdn1.epicgames.com` and kept until the catalog names new art, such as
+a new season's.
+
 ## Build the Windows installer
 
 Install NSIS 3 alongside the Windows build tools listed above. In
@@ -441,8 +459,9 @@ host pause and leave other covers alone. A confirmed miss waits for a
 manual retry or **Scan again**.
 
 The downloader uses GameTDB, xlenore's PlayStation collections and Libretro
-thumbnails. HTTPS requests go to `art.gametdb.com` and
-`raw.githubusercontent.com` with redirects disabled. Requests may identify
+thumbnails, plus Epic's store art for Epic games. HTTPS requests go to
+`art.gametdb.com`, `raw.githubusercontent.com` and `cdn1.epicgames.com`
+with redirects disabled. Requests may identify
 a game by its public ID, serial or catalog title. File paths, raw filenames,
 custom titles and game contents stay local. Libretro checksums and title
 matches are resolved locally using console catalogs. Cached thumbnails and
