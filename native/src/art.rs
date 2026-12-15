@@ -295,7 +295,11 @@ pub fn local(
             name: String::new(),
             url: url.clone(),
         },
-        // No cover source knows PC programs.
+        // No cover source knows other PC programs.
+        (Runner::Program(_), _) => match crate::ports::lookup(game) {
+            Some(lookup) => lookup,
+            None => return (None, None),
+        },
         _ => return (None, None),
     };
     let cached = native.and_then(|root| lookup.file(root));
@@ -318,7 +322,7 @@ pub fn local(
             if lookup.name.is_empty() {
                 return None;
             }
-            legacy_thumbnail(&legacy.join(format!("{}-~{}.jpg", game.system, lookup.name)))
+            legacy_thumbnail(&legacy.join(format!("{}-~{}.jpg", lookup.system, lookup.name)))
         });
     if let Some(image) = legacy_image {
         if let Some(path) = cached

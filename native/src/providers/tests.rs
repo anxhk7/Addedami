@@ -405,3 +405,20 @@ fn riot_cards_follow_the_config_and_manifest_and_refresh_after_30_days() {
     assert!(fresh.download(&lookup, false, &serve).unwrap().is_some());
     assert!(!lookup.stale(&path));
 }
+
+#[test]
+#[ignore = "contacts GameTDB and Libretro for every known port's cover"]
+fn live_port_covers() {
+    let dir = tempdir().unwrap();
+    let agent = client();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    for port in crate::ports::PORTS {
+        let lookup = port.lookup();
+        let png = dl.download(&lookup, false, &|url, limit| {
+            println!("GET {url}");
+            fetch(&agent, url, limit)
+        });
+        let png = png.unwrap().unwrap_or_else(|| panic!("{}", lookup.name));
+        assert!(art::decode(&png).is_some());
+    }
+}

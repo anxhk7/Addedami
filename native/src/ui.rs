@@ -378,6 +378,12 @@ impl App {
                             let renamed = game.edits.title != edits.title;
                             game.apply(edits);
                             if renamed {
+                                // A port's name can decide its cover.
+                                if game.program().is_some()
+                                    && let Some(art) = &mut self.art
+                                {
+                                    art.invalidate(index);
+                                }
                                 self.order.sort_unstable_by(|&a, &b| {
                                     let (a, b) = (&self.lib.games[a], &self.lib.games[b]);
                                     a.search.cmp(&b.search).then_with(|| a.path.cmp(&b.path))
