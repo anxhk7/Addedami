@@ -127,12 +127,12 @@ pub fn grids(client: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn newest_first(mut found: Vec<(SystemTime, PathBuf)>) -> impl Iterator<Item = PathBuf> {
+pub(crate) fn newest_first(mut found: Vec<(SystemTime, PathBuf)>) -> impl Iterator<Item = PathBuf> {
     found.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
     found.into_iter().map(|(_, path)| path)
 }
 
-fn modified(path: PathBuf) -> Option<(SystemTime, PathBuf)> {
+pub(crate) fn modified(path: PathBuf) -> Option<(SystemTime, PathBuf)> {
     Some((path.metadata().ok()?.modified().ok()?, path))
 }
 

@@ -265,7 +265,7 @@ fn steam_games_start_through_steam_with_their_app_id() {
             vec![],
             Stores {
                 steam: vec![old.clone(), steam.clone()],
-                epic: None,
+                ..Default::default()
             },
         )
     };
@@ -333,8 +333,8 @@ fn epic_games_start_through_the_launcher_with_their_ids() {
         vec![],
         vec![],
         Stores {
-            steam: vec![],
             epic: Some((launcher.clone(), data)),
+            ..Default::default()
         },
     );
     let games = &lib.games[..];
@@ -358,6 +358,54 @@ fn epic_games_start_through_the_launcher_with_their_ids() {
         command.get_args().collect::<Vec<_>>(),
         ["com.epicgames.launcher://apps/fn%3AFortniteItem%3AFortnite?action=launch&silent=true"]
     );
+}
+
+#[test]
+fn gog_games_start_their_own_exe_with_galaxys_art() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Office Party");
+    let exe = file(&folder, "OfficeParty.exe", []);
+    let art = dir.path().join("webcache");
+    let cover = file(&art, r"1\gog\7\a_glx_vertical_cover.webp", []);
+    let icon = file(&art, r"1\gog\7\a_glx_square_icon_v2.webp", []);
+    let found = |id| crate::gog::Game {
+        id,
+        name: "Office Party".into(),
+        folder: folder.clone(),
+        program: Program {
+            target: exe.clone(),
+            arguments: "-windowed".into(),
+            start_in: Some(folder.clone()),
+        },
+    };
+    let collect = |id| {
+        collect_with_stores(
+            dir.path(),
+            None,
+            vec![],
+            vec![],
+            Stores {
+                gog: vec![found(id)],
+                gog_art: vec![art.join("1")],
+                ..Default::default()
+            },
+        )
+    };
+    let lib = collect(7);
+    let game = &lib.games[0];
+    assert_eq!((game.name.as_str(), game.system), ("Office Party", "gog"));
+    assert_eq!(game.custom, [cover]);
+    assert!(matches!(&game.runner, Runner::Store { icon: Some(i), .. } if *i == icon));
+    // Covers come only from Galaxy's cache.
+    assert!(crate::art::local(game, &lib.covers, None).1.is_none());
+    let command = lib.command(0).unwrap();
+    assert_eq!(command.get_program(), exe);
+    assert_eq!(command.get_current_dir(), Some(folder.as_path()));
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["-windowed"]);
+    // Without Galaxy's art, the icon is the game's .exe.
+    let lib = collect(8);
+    assert!(lib.games[0].custom.is_empty());
+    assert!(matches!(&lib.games[0].runner, Runner::Store { icon: Some(i), .. } if *i == exe));
 }
 
 #[test]

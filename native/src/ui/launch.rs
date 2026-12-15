@@ -93,7 +93,8 @@ fn argument_trust(lib: &Library, game: &library::Game) -> Option<ArgumentTrust> 
                 arguments: game.launch.arguments.clone(),
             })
         }
-        // Addedami writes these arguments itself, from the store's IDs.
+        // Addedami writes Steam's and Epic's arguments itself, from the
+        // store's IDs. GOG's show in the store trust prompt with its .exe.
         library::Runner::Store { .. } => None,
     }
 }
@@ -320,7 +321,9 @@ impl App {
             }
         };
         let game = &self.lib.games[index];
-        // A store's folder comes from the registry, like a detected emulator's.
+        // A store's .exe comes from the registry, like a detected emulator's.
+        // GOG's key is admin-only, but the game folders it names usually
+        // let any program replace the .exe.
         let automatic = matches!(game.runner, library::Runner::Store { .. })
             || game
                 .install()

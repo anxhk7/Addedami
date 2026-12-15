@@ -176,7 +176,7 @@ fn thumbnail(bytes: &[u8], full: bool) -> Option<image::DynamicImage> {
     reader.limits(limits);
     if !matches!(
         reader.format()?,
-        image::ImageFormat::Png | image::ImageFormat::Jpeg
+        image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
     ) {
         return None;
     }
@@ -338,4 +338,23 @@ pub fn imported_icon(game: &Game) -> Option<ColorImage> {
         return None;
     }
     decode(&STANDARD.decode(png).ok()?)
+}
+
+#[cfg(test)]
+mod tests {
+    // GOG Galaxy caches its covers and icons as WebP.
+    #[test]
+    fn webp_images_decode() {
+        let image = image::RgbaImage::from_pixel(3, 2, image::Rgba([16, 36, 64, 255]));
+        let mut bytes = vec![];
+        image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
+            .encode(&image, 3, 2, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let decoded = super::decode(&bytes).unwrap();
+        assert_eq!(decoded.size, [3, 2]);
+        assert_eq!(
+            decoded.pixels[0],
+            eframe::egui::Color32::from_rgb(16, 36, 64)
+        );
+    }
 }

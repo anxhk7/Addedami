@@ -199,7 +199,7 @@ fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
     .unwrap();
     let stores = library::Stores {
         steam: vec![steam],
-        epic: None,
+        ..Default::default()
     };
     let lib = library::collect_with_stores(root.path(), None, vec![], vec![], stores);
     let mut ui = Preview::isolated(root);
@@ -262,8 +262,8 @@ fn epic_games_show_on_their_tab_and_ask_to_trust_the_launcher() {
     });
     fs::write(data.join(r"Manifests\A.item"), manifest.to_string()).unwrap();
     let stores = library::Stores {
-        steam: vec![],
         epic: Some((launcher.clone(), data)),
+        ..Default::default()
     };
     let lib = library::collect_with_stores(root.path(), None, vec![], vec![], stores);
     let mut ui = Preview::isolated(root);
@@ -285,6 +285,48 @@ fn epic_games_show_on_their_tab_and_ask_to_trust_the_launcher() {
     let trust = text_positions(&modal, "Trust for this session and play")[0].center();
     ui.click(size, trust);
     assert!(ui.app.confirm.is_none() && ui.app.trusted.contains(&launcher));
+}
+
+#[test]
+fn gog_games_show_their_exe_and_arguments_before_the_first_play() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let exe = root.path().join("Game.exe");
+    fs::write(&exe, []).unwrap();
+    let stores = library::Stores {
+        gog: vec![crate::gog::Game {
+            id: 7,
+            name: "Office Party".into(),
+            folder: root.path().to_owned(),
+            program: library::Program {
+                target: exe.clone(),
+                arguments: "-windowed".into(),
+                start_in: None,
+            },
+        }],
+        ..Default::default()
+    };
+    let lib = library::collect_with_stores(root.path(), None, vec![], vec![], stores);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame(vec![]);
+    assert_eq!((ui.app.filter, ui.app.visible.len()), ("All games", 1));
+    ui.app.filter = "GOG";
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible, [0]);
+
+    let size = vec2(1180., 760.);
+    ui.app.launch(&ui.ctx, 0);
+    assert_eq!(ui.app.confirm, Some(0));
+    ui.frame_at(size, vec![]);
+    let modal = ui.frame_at(size, vec![]);
+    for text in ["Use this GOG game?", "-windowed"] {
+        assert!(!text_positions(&modal, text).is_empty(), "{text}");
+    }
+    let trust = text_positions(&modal, "Trust for this session and play")[0].center();
+    ui.click(size, trust);
+    assert!(ui.app.confirm.is_none() && ui.app.trusted.contains(&exe));
 }
 
 #[test]
