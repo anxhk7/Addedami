@@ -330,6 +330,47 @@ fn gog_games_show_their_exe_and_arguments_before_the_first_play() {
 }
 
 #[test]
+fn riot_games_show_on_their_tab_and_ask_to_trust_the_client() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let client = root.path().join("RiotClientServices.exe");
+    fs::write(&client, []).unwrap();
+    let stores = library::Stores {
+        riot: Some((
+            client.clone(),
+            vec![crate::riot::Game {
+                name: "VALORANT".into(),
+                folder: root.path().to_owned(),
+                icon: None,
+                product: "valorant".into(),
+                patchline: "live".into(),
+            }],
+        )),
+        ..Default::default()
+    };
+    let lib = library::collect_with_stores(root.path(), None, vec![], vec![], stores);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame(vec![]);
+    assert_eq!((ui.app.filter, ui.app.visible.len()), ("All games", 1));
+    ui.app.filter = "Riot Games";
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible, [0]);
+
+    let size = vec2(1180., 760.);
+    ui.app.launch(&ui.ctx, 0);
+    assert_eq!(ui.app.confirm, Some(0));
+    ui.frame_at(size, vec![]);
+    let modal = ui.frame_at(size, vec![]);
+    let heading = "Use this copy of the Riot Client?";
+    assert!(!text_positions(&modal, heading).is_empty());
+    let trust = text_positions(&modal, "Trust for this session and play")[0].center();
+    ui.click(size, trust);
+    assert!(ui.app.confirm.is_none() && ui.app.trusted.contains(&client));
+}
+
+#[test]
 fn shortcut_arguments_ask_for_trust_once_per_session() {
     let root = Arc::new(tempfile::tempdir().unwrap());
     let mut ui = Preview::isolated(root.clone());

@@ -1,4 +1,4 @@
-use crate::{art, epic::CDN as EPIC};
+use crate::{art, epic::CDN as EPIC, riot};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -15,6 +15,9 @@ const RAW: &str = "https://raw.githubusercontent.com/";
 const TDB: &str = "https://art.gametdb.com/";
 const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
 const DAT_LIMIT: u64 = 32 * 1024 * 1024;
+const JSON_LIMIT: u64 = 4 * 1024 * 1024;
+/// Riot changes its library cards with each season.
+const REFRESH_DAYS: u64 = 30;
 
 pub struct Lookup {
     pub system: &'static str,
@@ -25,13 +28,24 @@ pub struct Lookup {
 }
 
 impl Lookup {
+    /// A cached cover this old is downloaded again, and kept while that fails.
+    pub fn stale(&self, cached: &Path) -> bool {
+        self.system == "riot"
+            && cached
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.elapsed().ok())
+                .is_none_or(|age| age.as_secs() >= REFRESH_DAYS * 86400)
+    }
+
     pub fn file(&self, root: &Path) -> Option<PathBuf> {
         let id = match &self.key {
             Some(key)
                 if key.len() <= 64
                     && key
                         .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"- ".contains(&c)) =>
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_ ".contains(&c)) =>
             {
                 key.clone()
             }
@@ -312,7 +326,10 @@ fn client() -> Agent {
 }
 
 fn fetch(client: &Agent, url: &str, limit: u64) -> Fetch {
-    if ![TDB, RAW, EPIC].iter().any(|host| url.starts_with(host)) {
+    let allowed = [TDB, RAW, EPIC].iter().any(|host| url.starts_with(host))
+        || url == riot::CONFIG
+        || riot::cdn(url);
+    if !allowed {
         return Err(Failure::Permanent("Unsupported artwork host".into()));
     }
     // Give a slow GameTDB transfer more of the two-request budget for
@@ -353,6 +370,9 @@ pub struct Downloader {
     tdb_retry: Option<Instant>,
     github_retry: Option<Instant>,
     epic_retry: Option<Instant>,
+    riot_retry: Option<Instant>,
+    /// Riot's public config, fetched once per scan.
+    riot_config: Option<serde_json::Value>,
     standard_until: Option<Instant>,
 }
 
@@ -366,6 +386,8 @@ impl Downloader {
             tdb_retry: None,
             github_retry: None,
             epic_retry: None,
+            riot_retry: None,
+            riot_config: None,
             standard_until: None,
         }
     }
@@ -490,6 +512,18 @@ impl Downloader {
             }
             return result;
         }
+        if lookup.system == "riot" {
+            if self.riot_retry.is_some_and(|until| Instant::now() < until) {
+                return Err(Failure::Temporary(
+                    "Riot's art is temporarily unavailable.".into(),
+                ));
+            }
+            let result = self.riot(lookup, get);
+            if result.as_ref().is_err_and(|e| e.retryable()) {
+                self.riot_retry = Some(Instant::now() + Duration::from_secs(30));
+            }
+            return result;
+        }
         let mut direct = lookup.direct();
         let mut failure = None;
         if direct.first().is_some_and(|(url, _)| url.starts_with(TDB)) {
@@ -519,6 +553,34 @@ impl Downloader {
             }
             result => result,
         }
+    }
+
+    /// The library card: the config names the game's theme manifest, which
+    /// names the card.
+    fn riot(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let json = |url: &str| -> Result<Option<serde_json::Value>, Failure> {
+            Ok(get(url, JSON_LIMIT)?.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
+        };
+        let Some((product, patchline)) = lookup
+            .key
+            .as_deref()
+            .and_then(|key| key.strip_prefix("riot-")?.rsplit_once('-'))
+        else {
+            return Ok(None);
+        };
+        if self.riot_config.is_none() {
+            self.riot_config = json(riot::CONFIG)?;
+        }
+        let Some(config) = &self.riot_config else {
+            return Ok(None);
+        };
+        let Some(theme) = riot::theme(config, product, patchline) else {
+            return Ok(None);
+        };
+        let Some(card) = json(&theme)?.and_then(|manifest| riot::card(&manifest, &theme)) else {
+            return Ok(None);
+        };
+        Self::direct_images(&[(card, false)], get)
     }
 
     fn github(
@@ -574,6 +636,16 @@ impl Downloader {
         let Some(path) = lookup.file(&self.root) else {
             return Ok(None);
         };
+        if path.is_file() && lookup.stale(&path) {
+            return match self.find(lookup, get) {
+                Ok(Some(png)) => {
+                    let _ = save(&path, &png);
+                    Ok(Some(png))
+                }
+                // The old card stays while Riot can't be reached.
+                _ => Ok(art::chosen_cover(&path)),
+            };
+        }
         if let Some(image) = art::chosen_cover(&path) {
             return Ok(Some(image));
         }

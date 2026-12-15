@@ -409,6 +409,47 @@ fn gog_games_start_their_own_exe_with_galaxys_art() {
 }
 
 #[test]
+fn riot_games_start_through_the_riot_client() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = file(dir.path(), r"Riot Client\RiotClientServices.exe", []);
+    let folder = dir.path().join(r"VALORANT\live");
+    fs::create_dir_all(&folder).unwrap();
+    let game = crate::riot::Game {
+        name: "VALORANT".into(),
+        folder: folder.clone(),
+        icon: None,
+        product: "valorant".into(),
+        patchline: "live".into(),
+    };
+    let lib = collect_with_stores(
+        dir.path(),
+        None,
+        vec![],
+        vec![],
+        Stores {
+            riot: Some((client.clone(), vec![game])),
+            ..Default::default()
+        },
+    );
+    let found = &lib.games[0];
+    assert_eq!(
+        (found.name.as_str(), found.system, &found.path),
+        ("VALORANT", "riot", &folder)
+    );
+    let lookup = crate::art::local(found, &lib.covers, None).1.unwrap();
+    assert_eq!(
+        (lookup.key.as_deref(), lookup.url.as_deref()),
+        (Some("riot-valorant-live"), None)
+    );
+    let command = lib.command(0).unwrap();
+    assert_eq!(command.get_program(), client);
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["--launch-product=valorant --launch-patchline=live"]
+    );
+}
+
+#[test]
 #[ignore = "compiles and runs a temporary Windows argument recorder"]
 fn windows_launch_profiles() {
     let dir = tempdir().unwrap();

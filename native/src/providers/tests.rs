@@ -316,3 +316,51 @@ fn store_art_is_fetched_only_from_its_catalog_url() {
         Err(Failure::Permanent(_))
     ));
 }
+
+#[test]
+fn riot_cards_follow_the_config_and_manifest_and_refresh_after_30_days() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().join("native"), dir.path().join("legacy"));
+    let manifest = "https://valorant.secure.dyn.riotcdn.net/theme/03/manifest.json";
+    let card = "https://valorant.secure.dyn.riotcdn.net/theme/card.png";
+    let config = serde_json::json!({"keystone.products.valorant.patchlines.live":
+        {"metadata": {"default": {"theme_manifest": manifest}}}});
+    let serve = |url: &str, _| {
+        Ok(Some(if url == riot::CONFIG {
+            config.to_string().into_bytes()
+        } else if url == manifest {
+            br#"{"game_library": {"game_card_image": "../card.png"}}"#.to_vec()
+        } else {
+            assert_eq!(url, card);
+            SAMPLE.to_vec()
+        }))
+    };
+    let lookup = Lookup {
+        system: "riot",
+        key: Some("riot-valorant-live".into()),
+        name: String::new(),
+        url: None,
+    };
+    assert!(dl.download(&lookup, false, &serve).unwrap().is_some());
+    let path = dir.path().join(r"native\covers\riot-valorant-live.png");
+    assert!(path.is_file() && !lookup.stale(&path));
+    assert!(
+        dl.download(&lookup, false, &|_, _| panic!("fresh card"))
+            .unwrap()
+            .is_some()
+    );
+    // A month on, Riot is asked again; while it can't answer, the old card stays.
+    let month = std::time::SystemTime::now() - Duration::from_secs(31 * 86400);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(month)
+        .unwrap();
+    assert!(lookup.stale(&path));
+    let down = |_: &str, _| Err(Failure::Temporary("down".into()));
+    assert!(dl.download(&lookup, false, &down).unwrap().is_some());
+    let mut fresh = Downloader::new(dir.path().join("native"), dir.path().join("legacy"));
+    assert!(fresh.download(&lookup, false, &serve).unwrap().is_some());
+    assert!(!lookup.stale(&path));
+}
