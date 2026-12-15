@@ -73,6 +73,7 @@ fn check(db: &Connection) -> Result<()> {
         (7, "programs", "id,path,target,arguments,start_in,game"),
         (8, "kinds_off", "id"),
         (9, "pages", if version < 10 { "name" } else { "name,icon" }),
+        (11, "view_sorts", "view,sort"),
     ] {
         if since > version {
             continue;
@@ -129,6 +130,7 @@ pub(super) fn restore(path: &Path, name: &str) -> Result<()> {
     staged.matches()?;
     staged.discs()?;
     staged.view_layouts()?;
+    staged.view_sorts()?;
     staged.kinds_off()?;
     staged.pages()?;
     if let Some(profile) = staged.snapshot()? {

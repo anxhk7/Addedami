@@ -113,15 +113,16 @@ impl Thumbnails {
 
     pub fn preload(lib: &Library) -> Self {
         let mut art = Self::new(lib);
-        // Initial view is All games, sorted by the scanner. Only schedule local work.
-        let indices: Vec<_> = lib
+        // Initial view is All games. Only schedule local work.
+        let mut indices: Vec<_> = lib
             .games
             .iter()
             .enumerate()
             .filter(|(_, g)| !g.hidden && g.system != "programs" && lib.shows(g))
-            .take(FIRST_VIEW)
             .map(|(i, _)| i)
             .collect();
+        lib.arrange("All games", &mut indices);
+        indices.truncate(FIRST_VIEW);
         art.set_view(&indices);
         for index in indices {
             art.get(index, &lib.games[index]);
@@ -611,6 +612,14 @@ mod tests {
         lib.games[1].system = "programs";
         let art = Thumbnails::preload(&lib);
         assert_eq!(art.view, (2..FIRST_VIEW + 2).collect::<Vec<_>>());
+        // By source, the last card's console comes first.
+        lib.games[FIRST_VIEW + 1].system = "atari2600";
+        let source = crate::store::ViewSort::Source;
+        lib.view_sorts.insert("All games".into(), source);
+        let art = Thumbnails::preload(&lib);
+        let mut first = vec![FIRST_VIEW + 1];
+        first.extend(2..=FIRST_VIEW);
+        assert_eq!(art.view, first);
         lib.off.insert("emulators");
         assert!(Thumbnails::preload(&lib).view.is_empty());
     }

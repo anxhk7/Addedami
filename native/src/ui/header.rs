@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::{ViewLayout, ViewSort};
 
 // Fit the name in the space left by its count, including five-digit libraries.
 // Returns where it is and whether it was cut off.
@@ -43,12 +44,19 @@ impl App {
         let compact = ui.available_width() < 680.;
         let toggle_width = 118.;
         let search_width = if compact { 156. } else { 236. };
+        let sort_labels = if compact {
+            [("A–Z", 38.), ("Source", 54.)]
+        } else {
+            [("A to Z", 52.), ("By source", 74.)]
+        };
+        let sort_width = sort_labels[0].1 + sort_labels[1].1 + 8.;
         ui.horizontal(|ui| {
-            let width = ui.available_width()
-                - search_width
-                - toggle_width
-                - 2. * ui.spacing().item_spacing.x;
-            let (bounds, _) = ui.allocate_exact_size(vec2(width, 38.), Sense::hover());
+            let gap = ui.spacing().item_spacing.x;
+            let mut width = ui.available_width() - search_width - toggle_width - 2. * gap;
+            if self.can_sort() {
+                width -= sort_width + gap;
+            }
+            let (bounds, heading) = ui.allocate_exact_size(vec2(width, 38.), Sense::hover());
             let p = ui.painter();
             let count = p.layout_no_wrap(
                 self.visible.len().to_string(),
@@ -56,7 +64,7 @@ impl App {
                 MINT,
             );
             let badge = count.size() + vec2(16., 7.);
-            let (name, _) = title(
+            let (name, cut) = title(
                 p,
                 bounds.with_max_x(bounds.right() - badge.x - 10.),
                 &self.filter,
@@ -66,6 +74,35 @@ impl App {
             let rect = Align2::LEFT_CENTER.anchor_size(name.right_center() + vec2(10., 0.), badge);
             p.rect_filled(rect, 12., NAVY);
             p.galley(rect.min + vec2(8., 3.5), count, MINT);
+            if cut {
+                heading.on_hover_text(&self.filter);
+            }
+
+            // A choice made now could not be saved, so it would quietly revert.
+            let locked = self.lib.recovery_needed;
+            // Left of the search box, so nothing else moves when a tab has none.
+            if self.can_sort() {
+                let [name, source] = sort_labels;
+                let sort = chips(
+                    ui,
+                    sort_width,
+                    self.sort(),
+                    locked,
+                    [
+                        (ViewSort::Name, "sort name", name.0, name.1, "Sort A to Z"),
+                        (
+                            ViewSort::Source,
+                            "sort source",
+                            source.0,
+                            source.1,
+                            "Keep each console's and store's games together",
+                        ),
+                    ],
+                );
+                if can_search && let Some(sort) = sort {
+                    self.set_sort(sort);
+                }
+            }
 
             let focused = ui.memory(|m| m.has_focus(Id::new(SEARCH)));
             let tint = if focused { MINT } else { MUTED };
@@ -120,74 +157,86 @@ impl App {
                     });
                 });
 
-            let current = self.layout();
-            // A choice made now could not be saved, so it would quietly revert.
-            let locked = self.lib.recovery_needed;
-            Frame::new()
-                .fill(NAVY)
-                .corner_radius(8)
-                .inner_margin(Margin::same(3))
-                .show(ui, |ui| {
-                    ui.set_width(toggle_width - 6.);
-                    ui.horizontal(|ui| {
-                        ui.set_height(30.);
-                        ui.spacing_mut().item_spacing.x = 2.;
-                        for (layout, id, label, chip_width, tip) in [
-                            (
-                                store::ViewLayout::Grid,
-                                "layout grid",
-                                "Grid",
-                                44.,
-                                "Grid view (V)",
-                            ),
-                            (
-                                store::ViewLayout::Carousel,
-                                "layout carousel",
-                                "Carousel",
-                                66.,
-                                "Carousel view (V)",
-                            ),
-                        ] {
-                            let active = current == layout;
-                            let (rect, _) =
-                                ui.allocate_exact_size(vec2(chip_width, 30.), Sense::hover());
-                            let response = if locked {
-                                ui.interact(rect, Id::new(id), Sense::hover())
-                                    .on_hover_text(
-                                        "Layouts can be changed once the library is recovered.",
-                                    )
-                            } else {
-                                ui.interact(rect, Id::new(id), Sense::click())
-                                    .on_hover_cursor(CursorIcon::PointingHand)
-                                    .on_hover_text(tip)
-                            };
-                            let p = ui.painter();
-                            if active {
-                                p.rect_filled(rect, 6, SURFACE);
-                            } else if response.hovered() {
-                                p.rect_filled(rect, 6, SURFACE.gamma_multiply(0.6));
-                            }
-                            p.text(
-                                rect.center(),
-                                Align2::CENTER_CENTER,
-                                label,
-                                FontId::proportional(13.5),
-                                if active {
-                                    MINT
-                                } else if locked {
-                                    MUTED.gamma_multiply(0.5)
-                                } else if response.hovered() {
-                                    PEARL
-                                } else {
-                                    MUTED
-                                },
-                            );
-                            if can_search && response.clicked() {
-                                self.set_layout(layout);
-                            }
-                        }
-                    });
-                });
+            let layout = chips(
+                ui,
+                toggle_width,
+                self.layout(),
+                locked,
+                [
+                    (
+                        ViewLayout::Grid,
+                        "layout grid",
+                        "Grid",
+                        44.,
+                        "Grid view (V)",
+                    ),
+                    (
+                        ViewLayout::Carousel,
+                        "layout carousel",
+                        "Carousel",
+                        66.,
+                        "Carousel view (V)",
+                    ),
+                ],
+            );
+            if can_search && let Some(layout) = layout {
+                self.set_layout(layout);
+            }
         });
     }
+}
+
+/// A row of choices with one picked: value, ID, label, width and hover text.
+/// Returns the one clicked.
+fn chips<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    width: f32,
+    current: T,
+    locked: bool,
+    choices: [(T, &str, &str, f32, &str); 2],
+) -> Option<T> {
+    let mut picked = None;
+    // One fixed block: nested frames would nudge the row they are added to.
+    let (bounds, _) = ui.allocate_exact_size(vec2(width, 36.), Sense::hover());
+    ui.painter().rect_filled(bounds, 8, NAVY);
+    let mut left = bounds.left() + 3.;
+    for (value, id, label, chip_width, tip) in choices {
+        let rect = Rect::from_min_size(pos2(left, bounds.top() + 3.), vec2(chip_width, 30.));
+        left = rect.right() + 2.;
+        let response = if locked {
+            ui.interact(rect, Id::new(id), Sense::hover())
+                .on_hover_text("This can be changed once the library is recovered.")
+        } else {
+            ui.interact(rect, Id::new(id), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(tip)
+        };
+        let active = current == value;
+        let lit = response.hovered() || response.has_focus();
+        let p = ui.painter();
+        if active {
+            p.rect_filled(rect, 6, SURFACE);
+        } else if lit {
+            p.rect_filled(rect, 6, SURFACE.gamma_multiply(0.6));
+        }
+        p.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(13.5),
+            if active {
+                MINT
+            } else if locked {
+                MUTED.gamma_multiply(0.5)
+            } else if lit {
+                PEARL
+            } else {
+                MUTED
+            },
+        );
+        if response.clicked() {
+            picked = Some(value);
+        }
+    }
+    picked
 }

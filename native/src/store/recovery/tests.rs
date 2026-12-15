@@ -109,7 +109,7 @@ fn v4_upgrade_preserves_files_and_skips_bad_launch_settings_individually() {
     )
     .unwrap();
     db.0.execute_batch(
-        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
+        "DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
     )
     .unwrap();
     drop(db);
@@ -159,7 +159,7 @@ fn upgrade_from_beta_one_keeps_manual_matches_and_backs_up_v3() {
         }),
     ))
     .unwrap();
-    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
+    db.0.execute_batch("DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
         .unwrap();
     drop(db);
     let db = Store::open(&path).unwrap();
@@ -184,7 +184,7 @@ fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
+        "DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
          UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -293,7 +293,7 @@ fn backup_failure_prevents_import_and_schema_changes() {
     );
     assert!(db.snapshot().unwrap().is_none());
     db.0.execute_batch(
-        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
+        "DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
          DROP TABLE game_matches; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -368,7 +368,7 @@ fn v5_upgrade_and_view_layouts_store_only_non_default_and_ignore_unknown_views()
         ..Default::default()
     };
     db.save_launch(&game, "mgba", &settings).unwrap();
-    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; PRAGMA user_version=5;")
+    db.0.execute_batch("DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; PRAGMA user_version=5;")
         .unwrap();
     drop(db);
 
@@ -428,7 +428,7 @@ fn v6_upgrade_adds_programs_and_a_backup_restores_them() {
     let exe = root.join("Game.exe");
     fs::write(&exe, []).unwrap();
     let db = Store::open(&path).unwrap();
-    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; PRAGMA user_version=6;")
+    db.0.execute_batch("DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; PRAGMA user_version=6;")
         .unwrap();
     drop(db);
 
@@ -465,7 +465,7 @@ fn v7_upgrade_shows_everything_and_a_backup_restores_the_choice() {
     let root = dir.path();
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
-    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; PRAGMA user_version=7;")
+    db.0.execute_batch("DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; PRAGMA user_version=7;")
         .unwrap();
     drop(db);
 
@@ -511,7 +511,7 @@ fn v8_upgrade_adds_pages_that_games_follow_and_a_backup_restores() {
     };
     db.save_edit(&game, &favorite).unwrap();
     db.0.execute_batch(
-        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; PRAGMA user_version=8;",
+        "DROP TABLE view_sorts; DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; PRAGMA user_version=8;",
     )
     .unwrap();
     drop(db);
@@ -591,7 +591,8 @@ fn v9_upgrade_gives_pages_an_icon_and_checks_it_in_backups() {
     let path = dir.path().join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "ALTER TABLE pages DROP COLUMN icon; INSERT INTO pages VALUES ('Kids');
+        "DROP TABLE view_sorts; ALTER TABLE pages DROP COLUMN icon;
+         INSERT INTO pages VALUES ('Kids');
          PRAGMA user_version=9;",
     )
     .unwrap();
@@ -608,5 +609,52 @@ fn v9_upgrade_gives_pages_an_icon_and_checks_it_in_backups() {
     assert_eq!(icon(), "library");
     db.0.execute_batch("ALTER TABLE pages DROP COLUMN icon;")
         .unwrap();
+    assert!(save(&db.0, "broken").is_err());
+}
+
+#[test]
+fn v10_upgrade_adds_sorts_that_follow_pages_and_a_backup_restores() {
+    use crate::store::{Page, PageChange, ViewSort};
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("library.sqlite3");
+    let page = |name: &str| Page {
+        name: name.into(),
+        icon: "star",
+    };
+    let mut db = Store::open(&path).unwrap();
+    db.save_page(&PageChange::Add(page("Kids"), None)).unwrap();
+    db.0.execute_batch("DROP TABLE view_sorts; PRAGMA user_version=10;")
+        .unwrap();
+    drop(db);
+
+    let mut db = Store::open(&path).unwrap();
+    assert!(list(dir.path()).unwrap()[0].name.contains("before-upgrade"));
+    assert_eq!(db.pages().unwrap(), [page("Kids")]);
+    assert!(db.view_sorts().unwrap().is_empty());
+    for view in ["Kids", "Hidden"] {
+        db.save_view_sort(view, ViewSort::Source).unwrap();
+    }
+    db.save_view_sort("Hidden", ViewSort::Name).unwrap();
+    assert!(db.save_view_sort("Gone", ViewSort::Source).is_err());
+    db.0.execute_batch("INSERT INTO view_sorts VALUES ('Gone','source'), ('Favorites','size');")
+        .unwrap();
+    db.save_page(&PageChange::Edit("Kids".into(), page("Family")))
+        .unwrap();
+    let sorts = [("Family".to_owned(), ViewSort::Source)].into();
+    assert_eq!(db.view_sorts().unwrap(), sorts);
+    save(&db.0, "manual").unwrap();
+
+    // A page made later with the same name starts out A to Z.
+    db.save_page(&PageChange::Remove("Family".into())).unwrap();
+    db.save_page(&PageChange::Add(page("Family"), None))
+        .unwrap();
+    assert!(db.view_sorts().unwrap().is_empty());
+    drop(db);
+    let backups = list(dir.path()).unwrap();
+    let manual = backups.iter().find(|b| b.name.contains("manual")).unwrap();
+    restore(&path, &manual.name).unwrap();
+    let db = Store::open(&path).unwrap();
+    assert_eq!(db.view_sorts().unwrap(), sorts);
+    db.0.execute_batch("DROP TABLE view_sorts;").unwrap();
     assert!(save(&db.0, "broken").is_err());
 }

@@ -56,6 +56,9 @@ The Rust app saves its own changes in
   remembers its own layout, defaulting to **Grid**, and keeps the selected game
   when you switch. In **Carousel**, click a side case or scroll the mouse wheel
   to step through covers, and click the center case or press **Enter** to play.
+- Sort **All games**, **Favorites**, **Hidden** and each page you make **A to Z**
+  or **By source**, which keeps each console's and store's games together. Each
+  one remembers its choice. A console's or store's tab is always A to Z.
 - Right-click a card to rename, favorite or hide a game. **Hidden** lists
   games you can unhide. **Reset game edits** restores the title, visibility
   and favorite status from the source and takes the game off its page.
@@ -615,8 +618,8 @@ backup to another drive. Put it back in this folder to restore it.
 Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
 and per-view layouts. Addedami saves a backup before upgrading an existing library.
 Older builds that support only earlier versions cannot open version 6.
-Version 7 added programs, version 8 what Addedami shows, version 9 pages and
-version 10 their icons.
+Version 7 added programs, version 8 what Addedami shows, version 9 pages,
+version 10 their icons and version 11 the order of each view.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 

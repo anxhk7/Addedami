@@ -1161,8 +1161,10 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     ui.app.filter = "All games".into();
     ui.app.filter_games();
     ui.app.set_layout(ViewLayout::Carousel);
+    ui.app.set_sort(store::ViewSort::Source);
     tx.send(Ok((rescanned, None))).unwrap();
     ui.frame(vec![]);
+    assert_eq!(ui.app.sort(), store::ViewSort::Source);
     assert!(ui.app.scan.is_none());
     assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
     assert_eq!(ui.app.layout(), ViewLayout::Carousel);
@@ -1178,8 +1180,10 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     restarted.app.run(&restarted.ctx, Change::Refresh);
     wait_scan(&mut restarted);
     assert_eq!(restarted.app.filter, "All games");
+    assert_eq!(restarted.app.sort(), store::ViewSort::Source);
     restarted.app.filter = "Game Boy Advance".into();
     restarted.app.filter_games();
+    assert_eq!(restarted.app.sort(), store::ViewSort::Name);
     assert_eq!(restarted.app.layout(), ViewLayout::Carousel);
     restarted.app.filter = "All games".into();
     restarted.app.filter_games();
@@ -1218,7 +1222,61 @@ fn layout_stays_put_when_it_could_not_be_saved() {
         .rect;
     ui.click(size, chip.center());
     assert_eq!(ui.app.layout(), store::ViewLayout::Grid);
-    assert!(ui.app.layouts.is_none());
+    let chip = ui.ctx.read_response(Id::new("sort source")).unwrap().rect;
+    ui.click(size, chip.center());
+    assert_eq!(ui.app.sort(), store::ViewSort::Name);
+    assert!(ui.app.view_saver.is_none());
+}
+
+#[test]
+fn by_source_groups_games_and_keeps_the_selected_one() {
+    let mut ui = Preview::new();
+    for (size, label) in [
+        (vec2(800., 540.), "Source"),
+        (vec2(1180., 760.), "By source"),
+    ] {
+        let order = |ui: &Preview| -> Vec<_> {
+            let games = ui.app.visible.iter().map(|&i| &ui.app.lib.games[i]);
+            games
+                .map(|g| (catalog::system_name(g.system), g.search.clone()))
+                .collect()
+        };
+        let chip = |ui: &mut Preview, label: &str| {
+            ui.frame_at(size, vec![]);
+            let frame = ui.frame_at(size, vec![]);
+            ui.click(size, text_positions(&frame, label)[0].center());
+        };
+        let by_name = order(&ui);
+        let mut by_source = by_name.clone();
+        by_source.sort();
+        assert_ne!(by_name, by_source);
+
+        ui.app.cursor.grid();
+        ui.app.cursor.pos = 3;
+        let selected = ui.app.visible[3];
+        chip(&mut ui, label);
+        assert_eq!(order(&ui), by_source);
+        assert_eq!(ui.app.visible[ui.app.cursor.pos], selected);
+
+        // A console's tab has no order to choose, and nothing else moves.
+        let rects = |ui: &mut Preview| {
+            ui.frame_at(size, vec![]);
+            ui.frame_at(size, vec![]);
+            [SEARCH, "layout grid", "layout carousel"]
+                .map(|id| ui.ctx.read_response(Id::new(id)).unwrap().rect)
+        };
+        let before = rects(&mut ui);
+        ui.app.filter = by_name[0].0.into();
+        ui.app.filter_games();
+        assert_eq!(rects(&mut ui), before);
+        assert!(ui.ctx.read_response(Id::new("sort name")).is_none());
+
+        ui.app.filter = "All games".into();
+        ui.app.filter_games();
+        assert_eq!(order(&ui), by_source);
+        chip(&mut ui, if size.x < 1000. { "A–Z" } else { "A to Z" });
+        assert_eq!(order(&ui), by_name);
+    }
 }
 
 #[test]
@@ -1810,13 +1868,14 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     // A layout still waiting to be saved reaches the page before its new name,
     // so the restart below finds it.
     ui.app.toggle_layout();
-    ui.app.layouts = None;
+    ui.app.view_saver = None;
     open(&mut ui, "All games");
     for _ in 0..20 {
         ui.app.toggle_layout();
     }
     open(&mut ui, "Steam Deck!");
     ui.app.toggle_layout();
+    ui.app.set_sort(store::ViewSort::Source);
     let old = ui.app.lib.pages[1].clone();
     ui.app.page_dialog = Some(pages::PageDialog::Edit {
         page: store::Page {
@@ -1830,9 +1889,10 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     ui.press(Key::Enter);
     wait(&mut ui);
     assert_eq!(ui.app.filter, "Handheld");
+    assert_eq!(ui.app.sort(), store::ViewSort::Source);
 
     // A restart keeps the pages. Removing one sends its games back.
-    ui.app.layouts = None;
+    ui.app.view_saver = None;
     let mut ui = Preview::isolated(root.clone());
     ui.app.run(&ctx, Change::Refresh);
     wait(&mut ui);
@@ -1840,6 +1900,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     open(&mut ui, "Handheld");
     assert_eq!(names(&ui), ["Puzzle"]);
     assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
+    assert_eq!(ui.app.sort(), store::ViewSort::Source);
     ui.app.page_dialog = Some(pages::PageDialog::Remove("Handheld".into()));
     click(&mut ui, "Remove page");
     wait(&mut ui);
