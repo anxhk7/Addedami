@@ -1,4 +1,5 @@
-//! Installed Steam games, read from the files the Steam client keeps on disk.
+//! Installed Steam games, read from the files the Steam client keeps on disk,
+//! and store covers for PC games added by hand.
 use std::{
     collections::HashSet,
     fs,
@@ -10,6 +11,56 @@ use std::{
 /// Steamworks Common Redistributables are installed with games, not one.
 /// Steam's RetroArch is already found as an emulator.
 const NOT_GAMES: &[u32] = &[228980, 1118310];
+
+/// Steam's public store search; the game's name follows.
+pub const SEARCH: &str = "https://store.steampowered.com/api/storesearch/?l=english&cc=US&term=";
+pub const COVERS: &str = "https://shared.steamstatic.com/store_item_assets/steam/apps/";
+
+/// A game's name as it is searched and compared: lowercase ASCII words.
+/// The search finds "baldurs gate" but not "baldur s gate", and file names
+/// often lack accents.
+pub fn title(name: &str) -> String {
+    let plain: String = name
+        .to_lowercase()
+        .chars()
+        // Apostrophes, and accents stored apart from their letter.
+        .filter(|c| !matches!(c, '\'' | '’' | '\u{300}'..='\u{36f}'))
+        .map(|c| match c {
+            'à'..='å' | 'ā' => 'a',
+            'ç' => 'c',
+            'è'..='ë' | 'ē' => 'e',
+            'ì'..='ï' | 'ī' => 'i',
+            'ñ' => 'n',
+            'ò'..='ö' | 'ø' | 'ō' => 'o',
+            'ù'..='ü' | 'ū' => 'u',
+            'ý' | 'ÿ' => 'y',
+            c => c,
+        })
+        .collect();
+    crate::providers::words(&plain)
+}
+
+/// Covers of the search results with exactly this `title`, spaces aside.
+/// Anything looser would pick sequels, soundtracks and other games. Steam can
+/// list a name twice, and older apps may have no tall cover.
+pub fn covers(results: &serde_json::Value, wanted: &str) -> Vec<String> {
+    let squashed = |title: &str| title.replace(' ', "");
+    let wanted = squashed(wanted);
+    let items = results["items"].as_array().filter(|_| !wanted.is_empty());
+    items
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            item["type"] == "app"
+                && item["name"]
+                    .as_str()
+                    .is_some_and(|name| squashed(&title(name)) == wanted)
+        })
+        .filter_map(|item| item["id"].as_u64())
+        .take(3)
+        .map(|id| format!("{COVERS}{id}/library_600x900.jpg"))
+        .collect()
+}
 
 pub struct App {
     pub id: u32,

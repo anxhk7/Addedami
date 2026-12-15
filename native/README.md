@@ -304,7 +304,13 @@ Shadow Recomp, Sonic 3 A.I.R., 2 Ship 2 Harkinian, Zelda 64: Recompiled, Ship
 of Harkinian and sm64coopdx. Addedami recognizes them by the card's name, the
 added file's or the program's, not by folder. Sonic Project-06's own file is
 `Sonic the Hedgehog.exe`, so rename its card to Sonic Project-06 to get the
-cover. Covers aren't downloaded for other programs.
+cover.
+
+Other cards under **PC**, such as repacks, get the tall cover of the game with
+the same name on Steam's store. Only an exact name counts, apart from case,
+spaces, accents and punctuation. If a card has no cover or the wrong one,
+rename it to the name on its Steam page, or use **Choose cover**. Cards under
+**Programs** other than known ports are never looked up.
 
 A program that needs administrator rights doesn't start yet; Play says so.
 Find added programs under **Emulators & folders → Programs**, where
@@ -517,14 +523,20 @@ host pause and leave other covers alone. A confirmed miss waits for a
 manual retry or **Scan again**.
 
 The downloader uses GameTDB, xlenore's PlayStation collections and Libretro
-thumbnails, plus Epic's, Riot's and Microsoft's store art for their games.
+thumbnails, plus Epic's, Riot's and Microsoft's store art for their games and
+Steam's for PC games you add.
 HTTPS requests go to `art.gametdb.com`, `raw.githubusercontent.com`,
 `cdn1.epicgames.com`, `clientconfig.rpg.riotgames.com` (its public product
 config only), `<game>.secure.dyn.riotcdn.net`,
-`displaycatalog.mp.microsoft.com` (product lookups only) and
-`store-images.s-microsoft.com`, with redirects disabled.
-Requests may identify a game by its public ID, serial or catalog title. File
-paths, raw filenames, custom titles and game contents stay local. Libretro checksums and title
+`displaycatalog.mp.microsoft.com` (product lookups only),
+`store-images.s-microsoft.com`, `store.steampowered.com` (store search only)
+and `shared.steamstatic.com`, with redirects disabled.
+
+Requests may identify a game by its public ID, serial or catalog title. For
+a card under **PC** that isn't a known port, Steam's search receives the
+card's name, which starts as the added file's name. Turn off downloads or
+choose **Move to Programs** to keep it local. File paths, other filenames and
+custom titles, and game contents stay local. Libretro checksums and title
 matches are resolved locally using console catalogs. Cached thumbnails and
 catalogs live under `%LOCALAPPDATA%\Addedami Native\covers` and `dats`.
 

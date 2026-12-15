@@ -378,7 +378,7 @@ impl App {
                             let renamed = game.edits.title != edits.title;
                             game.apply(edits);
                             if renamed {
-                                // A port's name can decide its cover.
+                                // An added game's name can decide its cover.
                                 if game.program().is_some()
                                     && let Some(art) = &mut self.art
                                 {
@@ -1043,7 +1043,8 @@ impl App {
                 .checkbox(&mut downloads, "Download missing covers automatically")
                 .on_hover_text(
                     "Check GameTDB, GitHub, and Epic's, Riot's and Microsoft's store art for games \
-                     in view. Local artwork works offline.",
+                     in view. Cards under PC are searched on Steam by name. Local artwork works \
+                     offline.",
                 )
                 .changed()
             {

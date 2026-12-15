@@ -422,3 +422,102 @@ fn live_port_covers() {
         assert!(art::decode(&png).is_some());
     }
 }
+
+fn steam_game(name: &str) -> Lookup {
+    Lookup {
+        system: "steam",
+        key: None,
+        name: steam::title(name),
+        url: None,
+    }
+}
+
+#[test]
+fn steam_covers_need_the_exact_game() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().join("native"), dir.path().join("legacy"));
+    let results = serde_json::json!({"items": [
+        {"type": "app", "id": 1, "name": "Baldur's Gate 3 - Soundtrack"},
+        {"type": "sub", "id": 2, "name": "Baldur's Gate 3"},
+        {"type": "app", "id": 3, "name": "Baldur’s Gate™ 3"},
+        {"type": "app", "id": 4, "name": "BALDUR'S GATE 3"}]});
+    let cover = |id| format!("{}{id}/library_600x900.jpg", steam::COVERS);
+    let serve = |url: &str, _| {
+        Ok(if let Some(term) = url.strip_prefix(steam::SEARCH) {
+            assert!(term.starts_with("baldurs%20gate"), "{term}");
+            Some(results.to_string().into_bytes())
+        } else if url == cover(3) {
+            // No tall cover, so the other app with this name is tried.
+            None
+        } else {
+            assert_eq!(url, cover(4));
+            Some(SAMPLE.to_vec())
+        })
+    };
+    let png = dl.download(&steam_game("Baldur's Gate 3"), false, &serve);
+    assert!(png.unwrap().is_some());
+    let file = r"native\covers\steam-~baldurs gate 3.png";
+    assert!(dir.path().join(file).is_file());
+    let png = dl.download(&steam_game("Baldur's Gate"), false, &serve);
+    assert!(png.unwrap().is_none());
+    // An outage pauses Steam and isn't remembered as a miss.
+    let other = steam_game("Baldurs Gate III");
+    let down = |_: &str, _| Err(Failure::Temporary("down".into()));
+    assert!(dl.download(&other, false, &down).is_err());
+    assert!(
+        dl.download(&other, false, &|_, _| panic!("paused host"))
+            .is_err()
+    );
+    assert!(!dl.missed.contains(&other.file(&dl.root).unwrap()));
+}
+
+#[test]
+fn steam_titles_ignore_spaces_accents_and_punctuation() {
+    let matches = |listed: &str, name: &str| {
+        let results = serde_json::json!({"items": [{"type": "app", "id": 1, "name": listed}]});
+        !steam::covers(&results, &steam::title(name)).is_empty()
+    };
+    for (listed, name) in [
+        ("Sonic Forces", "SonicForces"),
+        ("God of War Ragnarök", "God of War - Ragnarok"),
+        // The accent stored apart from its letter.
+        ("God of War Ragnarök", "God of War Ragnaro\u{308}k"),
+        ("OKAMI HD", "Ōkami HD"),
+    ] {
+        assert!(matches(listed, name), "{name}");
+    }
+    assert_eq!(steam::title("Ragnaro\u{308}k"), "ragnarok");
+    assert!(!matches("Hades II", "Hades"));
+    // Two names without Latin letters aren't the same game.
+    assert!(!matches("影廊", "夜廻"));
+    // Only the store's search is allowed, not its pages.
+    for url in [
+        "https://store.steampowered.com/app/620",
+        "https://store.steampowered.com.example.org/api/storesearch/",
+    ] {
+        let result = fetch(&client(), url, JSON_LIMIT);
+        assert!(matches!(result, Err(Failure::Permanent(_))), "{url}");
+    }
+}
+
+#[test]
+#[ignore = "contacts Steam's public store search using fixed names"]
+fn live_steam_covers() {
+    let dir = tempdir().unwrap();
+    let agent = client();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    for (name, listed) in [
+        ("SonicForces", true),
+        ("Baldurs Gate 3", true),
+        ("God of War Ragnarök", true),
+        ("Discord", false),
+    ] {
+        let png = dl.download(&steam_game(name), false, &|url, limit| {
+            println!("GET {url}");
+            fetch(&agent, url, limit)
+        });
+        let size = png.unwrap().map(|png| art::decode(&png).unwrap().size);
+        // A 2:3 poster.
+        assert_eq!(size, listed.then_some([293, 440]), "{name}");
+    }
+}

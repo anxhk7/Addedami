@@ -712,7 +712,8 @@ fn known_ports_look_up_the_console_game_they_came_from() {
         ("Sohail 06", r"C:\Games\Chap06.exe", PLAY, None),
         ("Discord", PLAY, PLAY, None),
     ] {
-        let game = added_program(name, added, target);
+        let mut game = added_program(name, added, target);
+        game.system = "programs";
         let lookup = crate::art::local(&game, Path::new(r"C:\No covers"), None).1;
         let found = lookup.as_ref().map(|lookup| lookup.name.as_str());
         assert_eq!(found, expected, "{name}, {added}, {target}");
@@ -730,6 +731,28 @@ fn known_ports_look_up_the_console_game_they_came_from() {
     };
     let (cover, lookup) = crate::art::local(&game, Path::new(r"C:\No covers"), None);
     assert!(cover.is_none() && lookup.is_none());
+}
+
+#[test]
+fn other_pc_games_look_up_steam_by_the_cards_name() {
+    const FORCES: &str = r"C:\Games\Sonic Forces.exe";
+    let lookup = |game: &Game| crate::art::local(game, Path::new(r"C:\No covers"), None).1;
+    let mut game = added_program("God of War: Ragnarök", FORCES, FORCES);
+    let found = lookup(&game).unwrap();
+    assert_eq!(
+        (found.system, found.key, found.name.as_str()),
+        ("steam", None, "god of war ragnarok")
+    );
+    // A port keeps its console cover.
+    let port = lookup(&added_program("Ship of Harkinian", FORCES, FORCES));
+    assert_eq!(port.unwrap().system, "n64");
+    // Names that can't be searched offer no retry.
+    for name in ["影廊".to_owned(), "a".repeat(121)] {
+        assert!(lookup(&added_program(&name, FORCES, FORCES)).is_none());
+    }
+    // Moved to Programs, its name stays on this PC.
+    game.system = "programs";
+    assert!(lookup(&game).is_none());
 }
 
 #[test]

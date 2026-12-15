@@ -295,9 +295,15 @@ pub fn local(
             name: String::new(),
             url: url.clone(),
         },
-        // No cover source knows other PC programs.
         (Runner::Program(_), _) => match crate::ports::lookup(game) {
             Some(lookup) => lookup,
+            // Other games may be on Steam. Programs' names are never sent.
+            None if game.system == "pc" => Lookup {
+                system: "steam",
+                key: None,
+                name: crate::steam::title(&game.name),
+                url: None,
+            },
             None => return (None, None),
         },
         _ => return (None, None),
@@ -332,7 +338,9 @@ pub fn local(
         }
         return (Some(color_image(image)), None);
     }
-    (None, Some(lookup))
+    // Without a cache name nothing is ever asked, so a retry would do nothing.
+    let usable = lookup.file(Path::new("")).is_some();
+    (None, usable.then_some(lookup))
 }
 
 pub fn icon(game: &Game, exe: &Path, saves: &mut crate::saves::Icons) -> Option<ColorImage> {
