@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
-    config, epic, gog, retroarch, riot, steam,
+    config, epic, gog, microsoft, retroarch, riot, steam,
     store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
@@ -197,7 +197,8 @@ pub enum Runner {
     Program(Arc<Program>),
     /// Found by a store (the game's system says which). Steam, Epic and
     /// Riot games start through the store's .exe with arguments naming the
-    /// game; GOG games start their own .exe.
+    /// game, Microsoft Store games through Explorer; GOG games start their
+    /// own .exe.
     Store {
         client: Arc<Program>,
         /// A cached image, or the game's .exe.
@@ -487,6 +488,7 @@ pub fn scan(store: Option<&mut Store>) -> Library {
                 gog_art: gog::accounts(),
                 riot: std::env::var_os("ProgramData")
                     .and_then(|data| riot::installed(&PathBuf::from(data).join("Riot Games"))),
+                microsoft: microsoft::installed(),
             },
         )
     });
@@ -516,6 +518,8 @@ pub(crate) struct Stores {
     pub gog_art: Vec<PathBuf>,
     /// RiotClientServices.exe and the games it installed.
     pub riot: Option<(PathBuf, Vec<riot::Game>)>,
+    /// Explorer and the games Windows lists as installed.
+    pub microsoft: Option<(PathBuf, Vec<microsoft::Game>)>,
 }
 
 pub(crate) fn collect_with_stores(
@@ -749,6 +753,9 @@ pub(crate) fn collect_with_stores(
     if let Some((client, games)) = stores.riot {
         add_riot(&mut lib, client, games, &mut cache.edits);
     }
+    if let Some((explorer, games)) = stores.microsoft {
+        add_microsoft(&mut lib, explorer, games, &mut cache.edits);
+    }
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -849,6 +856,31 @@ fn add_riot(
             cover: Some((found.key(), None)),
         };
         let mut game = Game::listed(found.folder, found.name, runner, "riot");
+        if let Some(saved) = edits.remove(&key(&game.path)) {
+            game.apply(saved);
+        }
+        lib.games.push(game);
+    }
+}
+
+fn add_microsoft(
+    lib: &mut Library,
+    explorer: PathBuf,
+    games: Vec<microsoft::Game>,
+    edits: &mut HashMap<String, Edits>,
+) {
+    for found in games {
+        let link = found.link();
+        let runner = Runner::Store {
+            client: Arc::new(Program {
+                target: explorer.clone(),
+                arguments: link.clone(),
+                start_in: None,
+            }),
+            icon: found.icon,
+            cover: found.store_id.map(|id| (format!("microsoft-{id}"), None)),
+        };
+        let mut game = Game::listed(link.into(), found.name, runner, "microsoft");
         if let Some(saved) = edits.remove(&key(&game.path)) {
             game.apply(saved);
         }

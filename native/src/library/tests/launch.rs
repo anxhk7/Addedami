@@ -450,6 +450,48 @@ fn riot_games_start_through_the_riot_client() {
 }
 
 #[test]
+fn microsoft_store_games_start_through_explorer_by_app_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let explorer = file(dir.path(), "explorer.exe", []);
+    let mut store = Store::open(&dir.path().join("library.sqlite3")).unwrap();
+    let link = r"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft";
+    let edits = Edits {
+        favorite: Some(true),
+        ..Default::default()
+    };
+    store.save_edit(Path::new(link), &edits).unwrap();
+    let game = crate::microsoft::Game {
+        name: "Minecraft Launcher".into(),
+        app: "Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft".into(),
+        icon: None,
+        store_id: Some("9PGW18NPBZV5".into()),
+    };
+    let lib = collect_with_stores(
+        dir.path(),
+        Some(&mut store),
+        vec![],
+        vec![],
+        Stores {
+            microsoft: Some((explorer.clone(), vec![game])),
+            ..Default::default()
+        },
+    );
+    let found = &lib.games[0];
+    assert_eq!(
+        (found.name.as_str(), found.system, found.favorite),
+        ("Minecraft Launcher", "microsoft", true)
+    );
+    let lookup = crate::art::local(found, &lib.covers, None).1.unwrap();
+    assert_eq!(
+        (lookup.key.as_deref(), lookup.url.as_deref()),
+        (Some("microsoft-9PGW18NPBZV5"), None)
+    );
+    let command = lib.command(0).unwrap();
+    assert_eq!(command.get_program(), explorer);
+    assert_eq!(command.get_args().collect::<Vec<_>>(), [link]);
+}
+
+#[test]
 #[ignore = "compiles and runs a temporary Windows argument recorder"]
 fn windows_launch_profiles() {
     let dir = tempdir().unwrap();
@@ -483,6 +525,24 @@ fn windows_launch_profiles() {
             }
         }
     });
+    // Explorer's error exit still means the game was opened.
+    let mut lib = Library::default();
+    for name in ["explorer.exe", "game.exe"] {
+        let exe = file(dir.path(), name, []);
+        fs::copy(&recorder, &exe).unwrap();
+        let program = Program {
+            target: exe.clone(),
+            arguments: String::new(),
+            start_in: None,
+        };
+        let runner = Runner::Program(program.into());
+        lib.games
+            .push(Game::listed(exe, name.into(), runner, "programs"));
+    }
+    let fail = file(dir.path(), "fail", []);
+    assert!(lib.plan(0).unwrap().start().is_ok());
+    assert!(lib.plan(1).unwrap().start().is_err());
+    fs::remove_file(fail).unwrap();
     let steam = dir.path().join("Steam");
     let library = dir.path().join("Steam & games");
     file(

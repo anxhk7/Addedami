@@ -1,4 +1,4 @@
-use crate::{art, epic::CDN as EPIC, riot};
+use crate::{art, epic::CDN as EPIC, microsoft, riot};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -16,7 +16,7 @@ const TDB: &str = "https://art.gametdb.com/";
 const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
 const DAT_LIMIT: u64 = 32 * 1024 * 1024;
 const JSON_LIMIT: u64 = 4 * 1024 * 1024;
-/// Riot changes its library cards with each season.
+/// Riot changes its library cards with each season, and the Store its posters.
 const REFRESH_DAYS: u64 = 30;
 
 pub struct Lookup {
@@ -30,7 +30,7 @@ pub struct Lookup {
 impl Lookup {
     /// A cached cover this old is downloaded again, and kept while that fails.
     pub fn stale(&self, cached: &Path) -> bool {
-        self.system == "riot"
+        matches!(self.system, "riot" | "microsoft")
             && cached
                 .metadata()
                 .and_then(|meta| meta.modified())
@@ -326,7 +326,9 @@ fn client() -> Agent {
 }
 
 fn fetch(client: &Agent, url: &str, limit: u64) -> Fetch {
-    let allowed = [TDB, RAW, EPIC].iter().any(|host| url.starts_with(host))
+    let allowed = [TDB, RAW, EPIC, microsoft::CATALOG, microsoft::IMAGES]
+        .iter()
+        .any(|host| url.starts_with(host))
         || url == riot::CONFIG
         || riot::cdn(url);
     if !allowed {
@@ -362,6 +364,13 @@ fn fetch(client: &Agent, url: &str, limit: u64) -> Fetch {
     }
 }
 
+fn json(
+    url: &str,
+    get: &impl Fn(&str, u64) -> Fetch,
+) -> Result<Option<serde_json::Value>, Failure> {
+    Ok(get(url, JSON_LIMIT)?.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
+}
+
 pub struct Downloader {
     root: PathBuf,
     legacy: PathBuf,
@@ -369,8 +378,8 @@ pub struct Downloader {
     missed: HashSet<PathBuf>,
     tdb_retry: Option<Instant>,
     github_retry: Option<Instant>,
-    epic_retry: Option<Instant>,
-    riot_retry: Option<Instant>,
+    /// When each paused store can be asked again.
+    store_retry: HashMap<&'static str, Instant>,
     /// Riot's public config, fetched once per scan.
     riot_config: Option<serde_json::Value>,
     standard_until: Option<Instant>,
@@ -385,8 +394,7 @@ impl Downloader {
             missed: HashSet::new(),
             tdb_retry: None,
             github_retry: None,
-            epic_retry: None,
-            riot_retry: None,
+            store_retry: HashMap::new(),
             riot_config: None,
             standard_until: None,
         }
@@ -500,27 +508,26 @@ impl Downloader {
     }
 
     fn find(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
-        if let Some(url) = &lookup.url {
-            if self.epic_retry.is_some_and(|until| Instant::now() < until) {
-                return Err(Failure::Temporary(
-                    "Epic's store art is temporarily unavailable.".into(),
-                ));
+        if lookup.url.is_some() || matches!(lookup.system, "riot" | "microsoft") {
+            let system = lookup.system;
+            if self
+                .store_retry
+                .get(system)
+                .is_some_and(|until| Instant::now() < *until)
+            {
+                return Err(Failure::Temporary(format!(
+                    "{} art is temporarily unavailable.",
+                    crate::catalog::system_name(system)
+                )));
             }
-            let result = Self::direct_images(&[(url.clone(), false)], get);
+            let result = match &lookup.url {
+                Some(url) => Self::direct_images(&[(url.clone(), false)], get),
+                None if system == "riot" => self.riot(lookup, get),
+                None => Self::microsoft(lookup, get),
+            };
             if result.as_ref().is_err_and(|e| e.retryable()) {
-                self.epic_retry = Some(Instant::now() + Duration::from_secs(30));
-            }
-            return result;
-        }
-        if lookup.system == "riot" {
-            if self.riot_retry.is_some_and(|until| Instant::now() < until) {
-                return Err(Failure::Temporary(
-                    "Riot's art is temporarily unavailable.".into(),
-                ));
-            }
-            let result = self.riot(lookup, get);
-            if result.as_ref().is_err_and(|e| e.retryable()) {
-                self.riot_retry = Some(Instant::now() + Duration::from_secs(30));
+                self.store_retry
+                    .insert(system, Instant::now() + Duration::from_secs(30));
             }
             return result;
         }
@@ -558,9 +565,6 @@ impl Downloader {
     /// The library card: the config names the game's theme manifest, which
     /// names the card.
     fn riot(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
-        let json = |url: &str| -> Result<Option<serde_json::Value>, Failure> {
-            Ok(get(url, JSON_LIMIT)?.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
-        };
         let Some((product, patchline)) = lookup
             .key
             .as_deref()
@@ -569,7 +573,7 @@ impl Downloader {
             return Ok(None);
         };
         if self.riot_config.is_none() {
-            self.riot_config = json(riot::CONFIG)?;
+            self.riot_config = json(riot::CONFIG, get)?;
         }
         let Some(config) = &self.riot_config else {
             return Ok(None);
@@ -577,10 +581,24 @@ impl Downloader {
         let Some(theme) = riot::theme(config, product, patchline) else {
             return Ok(None);
         };
-        let Some(card) = json(&theme)?.and_then(|manifest| riot::card(&manifest, &theme)) else {
+        let Some(card) = json(&theme, get)?.and_then(|manifest| riot::card(&manifest, &theme))
+        else {
             return Ok(None);
         };
         Self::direct_images(&[(card, false)], get)
+    }
+
+    /// The Store's catalog names the game's poster.
+    fn microsoft(lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let Some(id) = lookup.serial() else {
+            return Ok(None);
+        };
+        let Some(poster) =
+            json(&microsoft::product(id), get)?.and_then(|product| microsoft::poster(&product))
+        else {
+            return Ok(None);
+        };
+        Self::direct_images(&[(poster, false)], get)
     }
 
     fn github(
@@ -642,7 +660,7 @@ impl Downloader {
                     let _ = save(&path, &png);
                     Ok(Some(png))
                 }
-                // The old card stays while Riot can't be reached.
+                // The old art stays while the store can't be reached.
                 _ => Ok(art::chosen_cover(&path)),
             };
         }

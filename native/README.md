@@ -372,6 +372,22 @@ manifest, which names the card, all on Riot's CDN. Riot changes the card
 with each season, so it's downloaded again after 30 days; the old one stays
 while Riot can't be reached.
 
+### Play Microsoft Store games
+
+Addedami finds the games the Microsoft Store or the Xbox app installed on
+each scan, from Windows' own list of packages. Games made with Microsoft's
+game tools carry a `MicrosoftGame.config`, which tells them from the Store's
+other apps. They appear under **Microsoft Store** and **All games**. Older
+Store games without that file aren't found.
+
+Play runs `explorer.exe shell:AppsFolder\<app ID>`, which starts the game as
+its Start menu tile does. Windows names the app and starts it, so there is no
+file to trust first. Favorites and names are kept by app ID and survive
+updates. The icon is the logo in the game's folder. The cover is the game's
+2:3 poster from the Store's public catalog, looked up by the Store ID in its
+config and downloaded again after 30 days; the old one stays while the Store
+can't be reached.
+
 ## Build the Windows installer
 
 Install NSIS 3 alongside the Windows build tools listed above. In
@@ -494,10 +510,12 @@ host pause and leave other covers alone. A confirmed miss waits for a
 manual retry or **Scan again**.
 
 The downloader uses GameTDB, xlenore's PlayStation collections and Libretro
-thumbnails, plus Epic's and Riot's store art for their games. HTTPS
-requests go to `art.gametdb.com`, `raw.githubusercontent.com`,
+thumbnails, plus Epic's, Riot's and Microsoft's store art for their games.
+HTTPS requests go to `art.gametdb.com`, `raw.githubusercontent.com`,
 `cdn1.epicgames.com`, `clientconfig.rpg.riotgames.com` (its public product
-config only) and `<game>.secure.dyn.riotcdn.net`, with redirects disabled.
+config only), `<game>.secure.dyn.riotcdn.net`,
+`displaycatalog.mp.microsoft.com` (product lookups only) and
+`store-images.s-microsoft.com`, with redirects disabled.
 Requests may identify a game by its public ID, serial or catalog title. File
 paths, raw filenames, custom titles and game contents stay local. Libretro checksums and title
 matches are resolved locally using console catalogs. Cached thumbnails and

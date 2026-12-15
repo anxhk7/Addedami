@@ -339,7 +339,12 @@ impl Plan {
         // SAFETY: child owns the process handle for the entire bounded wait.
         if unsafe { WaitForSingleObject(child.as_raw_handle(), 1000) } == WAIT_OBJECT_0 {
             let status = child.wait().map_err(|e| e.to_string())?;
-            if !status.success() {
+            // Explorer reports an error even when it opened what it was given.
+            let explorer = self
+                .executable
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("explorer.exe"));
+            if !status.success() && !explorer {
                 return Err(format!("It closed during startup ({status})."));
             }
         }

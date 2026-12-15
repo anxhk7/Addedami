@@ -371,6 +371,48 @@ fn riot_games_show_on_their_tab_and_ask_to_trust_the_client() {
 }
 
 #[test]
+fn microsoft_store_games_show_on_their_tab_and_play_without_a_trust_prompt() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    // Not a program, so Play tries it and nothing opens.
+    let explorer = root.path().join("explorer.exe");
+    fs::write(&explorer, []).unwrap();
+    let stores = library::Stores {
+        microsoft: Some((
+            explorer,
+            vec![crate::microsoft::Game {
+                name: "Minecraft Launcher".into(),
+                app: "Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft".into(),
+                icon: None,
+                store_id: None,
+            }],
+        )),
+        ..Default::default()
+    };
+    let lib = library::collect_with_stores(root.path(), None, vec![], vec![], stores);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame(vec![]);
+    assert_eq!((ui.app.filter, ui.app.visible.len()), ("All games", 1));
+    ui.app.filter = "Microsoft Store";
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible, [0]);
+
+    let size = vec2(1180., 760.);
+    ui.app.inspect(&ui.ctx, 0);
+    ui.frame_at(size, vec![]);
+    let details = ui.frame_at(size, vec![]);
+    let link = r"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft";
+    assert_eq!(text_positions(&details, link).len(), 1);
+    assert!(text_positions(&details, "Game folder").is_empty());
+    ui.app.details = None;
+
+    ui.app.launch(&ui.ctx, 0);
+    assert!(ui.app.confirm.is_none() && ui.app.starting.is_some());
+}
+
+#[test]
 fn shortcut_arguments_ask_for_trust_once_per_session() {
     let root = Arc::new(tempfile::tempdir().unwrap());
     let mut ui = Preview::isolated(root.clone());
