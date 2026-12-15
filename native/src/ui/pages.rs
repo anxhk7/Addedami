@@ -47,7 +47,7 @@ impl App {
         let sidebar = self.cursor.area == Area::Sidebar;
         let ready = self.scan.is_none() && !self.lib.recovery_needed;
         for (name, &count) in self.lib.pages.iter().zip(&self.page_counts) {
-            let tab = nav(ui, name, count, self.filter == *name, sidebar, reveal);
+            let tab = nav(ui, name, None, count, self.filter == *name, sidebar, reveal);
             if tab.clicked() {
                 selected = Some(name.clone());
             }

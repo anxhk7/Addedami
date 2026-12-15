@@ -1,4 +1,4 @@
-use super::preview::{Preview, key, text_positions};
+use super::preview::{Preview, key, logo_position, text_positions};
 use super::*;
 use std::{fs, sync::Arc};
 
@@ -657,7 +657,8 @@ fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
     for size in [vec2(800., 540.), vec2(1180., 760.)] {
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
-        let names = text_positions(&frame, console);
+        let mut names = text_positions(&frame, console);
+        names.push(logo_position(&ui, &frame, console));
         let counts = text_positions(&frame, "10000");
         assert_eq!(counts.len(), 2);
         for count in counts {
@@ -673,6 +674,39 @@ fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
                 assert!(clear.left() > input.right() && clear.right() <= size.x);
             }
         }
+    }
+}
+
+#[test]
+fn logos_stand_in_for_names_that_they_spell() {
+    let mut ui = Preview::new();
+    ui.app.counts = [("Steam", 1), ("GOG", 1), ("Super Nintendo", 1)].into();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let snes = logo_position(&ui, &frame, "Super Nintendo");
+    assert!(text_positions(&frame, "Super Nintendo").is_empty());
+    let steam = logo_position(&ui, &frame, "Steam");
+    let name = text_positions(&frame, "Steam")[0];
+    assert!(steam.right() < name.left() && name.y_range().contains(steam.center().y));
+    let gog = text_positions(&frame, "GOG")[0];
+    assert_eq!((snes.left(), steam.left()), (gog.left(), gog.left()));
+}
+
+#[test]
+fn every_bundled_logo_names_a_tab() {
+    let ui = Preview::new();
+    let names: Vec<_> = catalog::system_names().collect();
+    let images = fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/logos")).unwrap();
+    let images = images.filter(|f| f.as_ref().unwrap().path().extension() == Some("png".as_ref()));
+    assert_eq!(ui.app.logos.len(), images.count());
+    for id in logos::BADGES.iter().chain(&logos::SYMBOLS) {
+        assert!(ui.app.logos.contains_key(catalog::system_name(id)), "{id}");
+    }
+    for (name, logo) in &ui.app.logos {
+        assert!(names.contains(name), "{name}");
+        let [width, height] = logo.texture.size();
+        assert!(width <= 354 && height <= 60, "{name}");
     }
 }
 
@@ -1058,7 +1092,7 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
 
     let frame = ui.frame_at(vec2(1180., 760.), vec![]);
-    let gba = text_positions(&frame, "Game Boy Advance")[0].center();
+    let gba = logo_position(&ui, &frame, "Game Boy Advance").center();
     ui.click(vec2(1180., 760.), gba);
     assert_eq!(ui.app.filter, "Game Boy Advance");
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
@@ -1072,8 +1106,8 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     assert!(ui.app.scan.is_none());
     assert_eq!(ui.app.layout(), ViewLayout::Carousel);
 
-    let snes =
-        text_positions(&ui.frame_at(vec2(1180., 760.), vec![]), "Super Nintendo")[0].center();
+    let frame = ui.frame_at(vec2(1180., 760.), vec![]);
+    let snes = logo_position(&ui, &frame, "Super Nintendo").center();
     ui.click(vec2(1180., 760.), snes);
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
 
