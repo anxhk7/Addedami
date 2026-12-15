@@ -333,6 +333,8 @@ pub struct Library {
     pub database: Option<PathBuf>,
     pub downloads: bool,
     pub view_layouts: HashMap<String, crate::store::ViewLayout>,
+    /// The names of the pages the user made, in the order shown.
+    pub pages: Vec<String>,
     /// The `KINDS` turned off, so a kind added later starts out shown.
     pub off: HashSet<&'static str>,
     pub sources: Sources,
@@ -353,6 +355,12 @@ pub struct Library {
 impl Library {
     pub fn shows(&self, game: &Game) -> bool {
         self.off.is_empty() || !self.off.contains(game.kind())
+    }
+
+    /// The page the game was moved to, as an index into `pages`.
+    pub fn page(&self, game: &Game) -> Option<usize> {
+        let name = game.edits.page.as_ref()?;
+        self.pages.iter().position(|page| page == name)
     }
 }
 
@@ -598,6 +606,7 @@ pub(crate) fn collect_with_stores(
         }
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
         lib.view_layouts = db.view_layouts().map_err(&mut report).unwrap_or_default();
+        lib.pages = db.pages().map_err(&mut report).unwrap_or_default();
         lib.off = db.kinds_off().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()
     });

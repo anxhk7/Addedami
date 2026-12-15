@@ -2,7 +2,7 @@ use crate::{
     catalog,
     library::{self, Library},
     navigation::{Action, Area, Cursor, Input},
-    store::{self, Change, Edits, GameMatch, Update},
+    store::{self, Change, Edits, GameMatch, Update, VIEWS},
     thumbnails::{Images, Thumbnails},
 };
 use eframe::egui::{self, *};
@@ -10,6 +10,7 @@ mod carousel;
 mod controls;
 mod header;
 mod launch;
+mod pages;
 mod preview;
 pub use preview::check_migration;
 #[cfg(test)]
@@ -33,7 +34,6 @@ const CANVAS: Color32 = Color32::from_rgb(10, 23, 42);
 const SEARCH: &str = "library search";
 /// Height under each grid cover for the icon and a two-line name.
 const CARD_TEXT: f32 = 52.;
-const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
 const NO_CORES: &str = "No compatible cores found. Install a core in RetroArch, then scan again.";
 const CORE_HELP: &str = "To set a default for a console, set its playlist core in RetroArch \
     and scan again. For one game, right-click its card and select ‘Choose console & emulator’.";
@@ -117,8 +117,14 @@ pub struct App {
     saving: Option<store::PendingSave>,
     art: Option<Thumbnails>,
     query: String,
-    filter: &'static str,
+    /// The open tab, by name.
+    filter: String,
     counts: BTreeMap<&'static str, usize>,
+    /// Cards on each of the library's `pages`.
+    page_counts: Vec<usize>,
+    /// Cards on pages that All games shows too, so all but programs.
+    paged_games: usize,
+    page_dialog: Option<pages::PageDialog>,
     favorites: usize,
     hidden: usize,
     order: Vec<usize>,
@@ -220,8 +226,11 @@ impl App {
             saving: None,
             art: None,
             query: String::new(),
-            filter: "All games",
+            filter: "All games".into(),
             counts: BTreeMap::new(),
+            page_counts: vec![],
+            paged_games: 0,
+            page_dialog: None,
             favorites: 0,
             hidden: 0,
             order: Vec::new(),
@@ -256,7 +265,7 @@ impl App {
     pub(super) fn layout(&self) -> store::ViewLayout {
         self.lib
             .view_layouts
-            .get(self.filter)
+            .get(&self.filter)
             .copied()
             .unwrap_or_default()
     }
@@ -267,19 +276,19 @@ impl App {
         }
         match layout {
             store::ViewLayout::Grid => {
-                self.lib.view_layouts.remove(self.filter);
+                self.lib.view_layouts.remove(&self.filter);
             }
             store::ViewLayout::Carousel => {
                 self.lib
                     .view_layouts
-                    .insert(self.filter.into(), store::ViewLayout::Carousel);
+                    .insert(self.filter.clone(), store::ViewLayout::Carousel);
             }
         }
         self.carousel.snap();
         self.cursor.reveal = true;
         self.layouts
             .get_or_insert_with(|| store::LayoutSaver::new(self.location.clone()))
-            .save(self.filter, layout);
+            .save(&self.filter, layout);
     }
 
     pub(super) fn toggle_layout(&mut self) {
@@ -344,14 +353,14 @@ impl App {
                                 self.notice = Some(import_notice(&self.lib, &lib, report));
                                 self.settings = false;
                                 self.query.clear();
-                                self.filter = add_view.unwrap_or("All games");
+                                self.filter = add_view.unwrap_or("All games").into();
                             } else if lib.restored {
                                 self.backups = None;
                                 self.restore = None;
                                 self.trusted.clear();
                                 self.trusted_args.clear();
                                 self.query.clear();
-                                self.filter = "All games";
+                                self.filter = "All games".into();
                                 self.settings = false;
                                 self.notice = Some("Library restored.".into());
                             } else if self.lib.imported != lib.imported
@@ -390,6 +399,7 @@ impl App {
                             return;
                         }
                         Update::Shown(off) => self.lib.off = off,
+                        Update::Page(change) => self.page_changed(change),
                         Update::Edited(index, edits) => {
                             let game = &mut self.lib.games[index];
                             let renamed = game.edits.title != edits.title;
@@ -411,6 +421,8 @@ impl App {
                     self.counts.clear();
                     self.hidden = 0;
                     self.favorites = 0;
+                    self.page_counts = vec![0; self.lib.pages.len()];
+                    self.paged_games = 0;
                     for game in &self.lib.games {
                         if !self.lib.shows(game) {
                             continue;
@@ -420,15 +432,21 @@ impl App {
                             continue;
                         }
                         self.favorites += usize::from(game.favorite);
+                        if let Some(page) = self.lib.page(game) {
+                            self.page_counts[page] += 1;
+                            self.paged_games += usize::from(game.system != "programs");
+                            continue;
+                        }
                         *self
                             .counts
                             .entry(catalog::system_name(game.system))
                             .or_default() += 1;
                     }
-                    if !matches!(self.filter, "All games" | "Favorites" | "Hidden")
-                        && !self.counts.contains_key(self.filter)
+                    if !VIEWS.contains(&self.filter.as_str())
+                        && !self.counts.contains_key(self.filter.as_str())
+                        && !self.lib.pages.contains(&self.filter)
                     {
-                        self.filter = "All games";
+                        self.filter = "All games".into();
                     }
                     self.filter_games();
                     if let Some(path) = selected {
@@ -470,11 +488,14 @@ impl App {
             if game.hidden != (self.filter == "Hidden") || !self.lib.shows(game) {
                 continue;
             }
-            let matches = match self.filter {
+            let matches = match self.filter.as_str() {
                 "All games" => game.system != "programs",
                 "Hidden" => true,
                 "Favorites" => game.favorite,
-                console => catalog::system_name(game.system) == console,
+                tab => match self.lib.page(game) {
+                    Some(page) => self.lib.pages[page] == tab,
+                    None => catalog::system_name(game.system) == tab,
+                },
             };
             if matches && game.search.contains(&query) {
                 self.visible.push(i);
@@ -488,14 +509,14 @@ impl App {
 
     fn all_games_count(&self) -> usize {
         let programs = self.counts.get("Programs").copied().unwrap_or(0);
-        self.counts.values().sum::<usize>() - programs
+        self.counts.values().sum::<usize>() - programs + self.paged_games
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
         ui.add_space(9.);
         ui.image((self.logo.id(), vec2(153., 32.)));
         ui.add_space(21.);
-        let mut selected = self.filter;
+        let mut selected = None;
         let sidebar = self.cursor.area == Area::Sidebar;
         let reveal = std::mem::take(&mut self.cursor.reveal_filter);
         for (name, count) in [
@@ -503,17 +524,12 @@ impl App {
             ("Favorites", self.favorites),
             ("Hidden", self.hidden),
         ] {
-            if nav(ui, name, count, selected == name, sidebar, false) {
-                selected = name;
+            if nav(ui, name, count, self.filter == name, sidebar, false).clicked() {
+                selected = Some(name.to_owned());
             }
         }
         ui.add_space(14.);
-        ui.label(
-            RichText::new("  CONSOLES")
-                .size(11.)
-                .color(MUTED)
-                .extra_letter_spacing(1.5),
-        );
+        self.pages_heading(ui);
         ScrollArea::vertical()
             .max_height(
                 (ui.available_height()
@@ -526,13 +542,20 @@ impl App {
             )
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                selected = self.page_tabs(ui, reveal).or(selected.take());
+                if !self.lib.pages.is_empty() {
+                    ui.add_space(14.);
+                }
+                pages::heading(ui, "CONSOLES");
                 for (&name, &count) in &self.counts {
-                    if nav(ui, name, count, selected == name, sidebar, reveal) {
-                        selected = name;
+                    if nav(ui, name, count, self.filter == name, sidebar, reveal).clicked() {
+                        selected = Some(name.to_owned());
                     }
                 }
             });
-        if selected != self.filter {
+        if let Some(selected) = selected
+            && selected != self.filter
+        {
             self.cursor.area = Area::Mouse;
             self.filter = selected;
             self.filter_games();
@@ -662,12 +685,16 @@ impl App {
                     // Hidden would be empty too, so lead to the chips instead.
                     let turned_off =
                         self.filter == "All games" && self.hidden == 0 && !self.lib.off.is_empty();
-                    let (title, tip) = match self.filter {
+                    let (title, tip) = match self.filter.as_str() {
                         "Favorites" => (
                             "No favorites yet",
                             "Right-click a game or press F to add it here.",
                         ),
                         "Hidden" => ("No hidden games", "Games you hide will appear here."),
+                        page if self.lib.pages.iter().any(|p| p == page) => (
+                            "Nothing to show on this page",
+                            "Right-click a game and choose Move to page.",
+                        ),
                         _ if turned_off => (
                             "No visible games",
                             "Turn on more to show in Emulators & folders.",
@@ -697,7 +724,8 @@ impl App {
                             "Hidden"
                         } else {
                             "All games"
-                        };
+                        }
+                        .into();
                         self.query.clear();
                         self.filter_games();
                     }
@@ -901,6 +929,13 @@ impl App {
             return;
         }
         ui.separator();
+        if let Some(edits) = self.page_menu(ui, index) {
+            let path = self.lib.games[index].path.clone();
+            actions.change = Some(Change::Edit(index, path, edits));
+            ui.close();
+            return;
+        }
+        let game = &self.lib.games[index];
         let mut edits = game.edits.clone();
         if ui
             .button(if game.favorite {
@@ -1673,6 +1708,7 @@ impl App {
         }
         self.backup_dialog(ctx);
         self.rename_game(ctx);
+        self.edit_page(ctx);
         self.choose_match(ctx);
         self.edit_launch(ctx);
         self.launch_details(ctx);
@@ -1766,7 +1802,14 @@ impl App {
     }
 }
 
-fn nav(ui: &mut Ui, name: &str, count: usize, active: bool, sidebar: bool, reveal: bool) -> bool {
+fn nav(
+    ui: &mut Ui,
+    name: &str,
+    count: usize,
+    active: bool,
+    sidebar: bool,
+    reveal: bool,
+) -> Response {
     let (r, res) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
     let p = ui.painter();
     let color = if active { CANVAS } else { PEARL };
@@ -1798,7 +1841,7 @@ fn nav(ui: &mut Ui, name: &str, count: usize, active: bool, sidebar: bool, revea
         color,
         15.,
     );
-    res.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    res.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 #[derive(Default)]

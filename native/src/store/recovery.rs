@@ -53,7 +53,15 @@ fn check(db: &Connection) -> Result<()> {
     for (since, table, columns) in [
         (1, "emulators", "id,path"),
         (1, "folders", "emulator,id,path"),
-        (1, "edits", "id,title,favorite,hidden"),
+        (
+            1,
+            "edits",
+            if version < 9 {
+                "id,title,favorite,hidden"
+            } else {
+                "id,title,favorite,hidden,page"
+            },
+        ),
         (1, "legacy", "id,profile"),
         (1, "discs", "id,size,created,modified,system,code"),
         (2, "covers", "id,png"),
@@ -64,6 +72,7 @@ fn check(db: &Connection) -> Result<()> {
         (6, "view_layouts", "view,layout"),
         (7, "programs", "id,path,target,arguments,start_in,game"),
         (8, "kinds_off", "id"),
+        (9, "pages", "name"),
     ] {
         if since > version {
             continue;
@@ -121,6 +130,7 @@ pub(super) fn restore(path: &Path, name: &str) -> Result<()> {
     staged.discs()?;
     staged.view_layouts()?;
     staged.kinds_off()?;
+    staged.pages()?;
     if let Some(profile) = staged.snapshot()? {
         profile.validate()?;
     }

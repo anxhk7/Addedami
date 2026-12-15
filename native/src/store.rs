@@ -16,7 +16,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 8;
+const VERSION: i64 = 9;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewLayout {
@@ -42,8 +42,37 @@ impl ViewLayout {
     }
 }
 
-pub fn valid_view(name: &str) -> bool {
-    matches!(name, "All games" | "Favorites" | "Hidden") || crate::catalog::is_system_name(name)
+pub const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
+pub const MAX_PAGE_NAME: usize = 40;
+
+/// The sidebar tabs Addedami makes itself.
+fn built_in_views() -> impl Iterator<Item = &'static str> {
+    VIEWS.into_iter().chain(crate::catalog::system_names())
+}
+
+/// The name as a page would save it, or why it can't. Tabs go by name, so no
+/// two may share one. `current` is the name of a page being renamed.
+pub fn page_name(
+    name: &str,
+    pages: &[String],
+    current: Option<&str>,
+) -> std::result::Result<String, &'static str> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = name.to_lowercase();
+    if name.is_empty() {
+        Err("Enter a name.")
+    } else if name.chars().count() > MAX_PAGE_NAME {
+        Err("That name is too long.")
+    } else if built_in_views().any(|view| view.to_lowercase() == lower) {
+        Err("Addedami has its own tab with that name.")
+    } else if pages
+        .iter()
+        .any(|page| Some(page.as_str()) != current && page.to_lowercase() == lower)
+    {
+        Err("You already have a page with that name.")
+    } else {
+        Ok(name)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -51,6 +80,16 @@ pub struct Edits {
     pub title: Option<String>,
     pub favorite: Option<bool>,
     pub hidden: Option<bool>,
+    /// The page the game was moved to, instead of its console's or store's tab.
+    pub page: Option<String>,
+}
+
+#[derive(Clone)]
+pub enum PageChange {
+    /// A new page, and the game that moves there with it.
+    Add(String, Option<(usize, PathBuf)>),
+    Rename(String, String),
+    Remove(String),
 }
 
 pub enum Change {
@@ -74,6 +113,7 @@ pub enum Change {
     Downloads(bool),
     /// The `library::KINDS` to turn off; the rest are shown.
     Show(HashSet<&'static str>),
+    Page(PageChange),
     Import(Arc<Legacy>),
     UseLive,
 }
@@ -85,6 +125,7 @@ pub enum Update {
     Launch(usize, LaunchSettings),
     Cover(usize),
     Shown(HashSet<&'static str>),
+    Page(PageChange),
 }
 
 // While import paths are being checked, closing the window can cancel the
@@ -235,6 +276,10 @@ fn run_at(
     if let Change::Show(off) = change {
         db.save_kinds_off(&off)?;
         return Ok(Update::Shown(off));
+    }
+    if let Change::Page(change) = change {
+        db.save_page(&change)?;
+        return Ok(Update::Page(change));
     }
     if let Change::Cover(index, game, source) = change {
         db.set_cover(&game, source.as_deref())?;
@@ -453,7 +498,13 @@ impl Store {
                      game INTEGER NOT NULL);",
                 )?;
             }
-            tx.execute_batch("CREATE TABLE kinds_off (id TEXT PRIMARY KEY);")?;
+            if version < 8 {
+                tx.execute_batch("CREATE TABLE kinds_off (id TEXT PRIMARY KEY);")?;
+            }
+            tx.execute_batch(
+                "CREATE TABLE pages (name TEXT PRIMARY KEY);
+                 ALTER TABLE edits ADD COLUMN page TEXT;",
+            )?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
         }
@@ -619,6 +670,62 @@ impl Store {
         Ok(())
     }
 
+    pub fn pages(&self) -> Result<Vec<String>> {
+        let mut stmt = self.0.prepare("SELECT name FROM pages")?;
+        let mut pages = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        pages.sort_by_key(|page| page.to_lowercase());
+        Ok(pages)
+    }
+
+    pub fn save_page(&mut self, change: &PageChange) -> Result<()> {
+        let pages = self.pages()?;
+        let tx = self.0.transaction()?;
+        match change {
+            PageChange::Add(name, game) => {
+                let name = &page_name(name, &pages, None)?;
+                tx.execute("INSERT INTO pages VALUES (?)", [name])?;
+                if let Some((_, path)) = game {
+                    tx.execute(
+                        "INSERT INTO edits (id,page) VALUES (?,?)
+                         ON CONFLICT(id) DO UPDATE SET page=excluded.page",
+                        params![key(path), name],
+                    )?;
+                }
+            }
+            PageChange::Rename(old, new) => {
+                let new = &page_name(new, &pages, Some(old))?;
+                if tx.execute("UPDATE pages SET name=? WHERE name=?", [new, old])? != 1 {
+                    return Err("The page is no longer saved. Scan again.".into());
+                }
+                tx.execute("UPDATE edits SET page=? WHERE page=?", [new, old])?;
+                tx.execute("UPDATE view_layouts SET view=? WHERE view=?", [new, old])?;
+            }
+            PageChange::Remove(name) => {
+                tx.execute("DELETE FROM pages WHERE name=?", [name])?;
+                tx.execute("UPDATE edits SET page=NULL WHERE page=?", [name])?;
+                tx.execute(
+                    "DELETE FROM edits WHERE title IS NULL AND favorite IS NULL
+                     AND hidden IS NULL AND page IS NULL",
+                    [],
+                )?;
+                tx.execute("DELETE FROM view_layouts WHERE view=?", [name])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn valid_view(&self, name: &str) -> Result<bool> {
+        Ok(built_in_views().any(|view| view == name)
+            || self.0.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pages WHERE name=?)",
+                [name],
+                |r| r.get(0),
+            )?)
+    }
+
     pub fn view_layouts(&self) -> Result<HashMap<String, ViewLayout>> {
         let mut layouts = HashMap::new();
         let mut stmt = self.0.prepare("SELECT view,layout FROM view_layouts")?;
@@ -627,7 +734,7 @@ impl Store {
             let (Ok(view), Ok(layout)) = (row.get::<_, String>(0), row.get::<_, String>(1)) else {
                 continue;
             };
-            if valid_view(&view) && ViewLayout::parse(&layout) == Some(ViewLayout::Carousel) {
+            if ViewLayout::parse(&layout) == Some(ViewLayout::Carousel) && self.valid_view(&view)? {
                 layouts.insert(view, ViewLayout::Carousel);
             }
         }
@@ -635,7 +742,7 @@ impl Store {
     }
 
     pub fn save_view_layout(&self, view: &str, layout: ViewLayout) -> Result<()> {
-        if !valid_view(view) {
+        if !self.valid_view(view)? {
             return Err("Unknown view".into());
         }
         if layout == ViewLayout::Grid {
@@ -702,7 +809,7 @@ impl Store {
     pub fn edits(&self) -> Result<HashMap<String, Edits>> {
         let mut stmt = self
             .0
-            .prepare("SELECT id,title,favorite,hidden FROM edits")?;
+            .prepare("SELECT id,title,favorite,hidden,page FROM edits")?;
         Ok(stmt
             .query_map([], |r| {
                 Ok((
@@ -711,6 +818,7 @@ impl Store {
                         title: r.get(1)?,
                         favorite: r.get(2)?,
                         hidden: r.get(3)?,
+                        page: r.get(4)?,
                     },
                 ))
             })?
@@ -718,14 +826,19 @@ impl Store {
     }
 
     pub fn save_edit(&self, path: &Path, edit: &Edits) -> Result<()> {
-        if edit.title.is_none() && edit.favorite.is_none() && edit.hidden.is_none() {
+        if edit.title.is_none()
+            && edit.favorite.is_none()
+            && edit.hidden.is_none()
+            && edit.page.is_none()
+        {
             self.0
                 .execute("DELETE FROM edits WHERE id=?", [key(path)])?;
         } else {
             self.0.execute(
-                "INSERT INTO edits VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                title=excluded.title, favorite=excluded.favorite, hidden=excluded.hidden",
-                params![key(path), edit.title, edit.favorite, edit.hidden],
+                "INSERT INTO edits VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                title=excluded.title, favorite=excluded.favorite, hidden=excluded.hidden,
+                page=excluded.page",
+                params![key(path), edit.title, edit.favorite, edit.hidden, edit.page],
             )?;
         }
         Ok(())
@@ -957,6 +1070,7 @@ impl Store {
             | Change::Restore(..)
             | Change::Refresh
             | Change::Show(_)
+            | Change::Page(_)
             | Change::Edit(..)
             | Change::Launch(..)
             | Change::Cover(..) => unreachable!(),
