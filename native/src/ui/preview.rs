@@ -80,6 +80,19 @@ pub(super) fn text_positions(frame: &FullOutput, label: &str) -> Vec<Rect> {
         .collect()
 }
 
+/// Where a console's logo is drawn.
+#[cfg(test)]
+pub(super) fn logo_position(ui: &Preview, frame: &FullOutput, name: &str) -> Rect {
+    let logo = ui.app.logos[name].texture.id();
+    let mut shapes = frame.shapes.iter();
+    shapes
+        .find_map(|item| match &item.shape {
+            Shape::Mesh(mesh) if mesh.texture_id == logo => Some(mesh.calc_bounds()),
+            _ => None,
+        })
+        .unwrap()
+}
+
 impl Preview {
     fn wait(&mut self) -> Check {
         let deadline = Instant::now() + Duration::from_secs(5);

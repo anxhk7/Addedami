@@ -10,6 +10,7 @@ mod carousel;
 mod controls;
 mod header;
 mod launch;
+mod logos;
 mod pages;
 mod preview;
 pub use preview::check_migration;
@@ -19,7 +20,7 @@ mod recovery;
 #[cfg(test)]
 mod tests;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
@@ -112,6 +113,8 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
 pub struct App {
     location: store::Location,
     logo: TextureHandle,
+    /// Console and store logos, by the name of their tab.
+    logos: HashMap<&'static str, logos::Logo>,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
     saving: Option<store::PendingSave>,
@@ -186,15 +189,9 @@ impl App {
     }
 
     fn empty(ctx: &Context, location: store::Location) -> Self {
-        let logo = image::load_from_memory(include_bytes!(
+        let image = logos::decode(include_bytes!(
             "../../src/assets/branding/Addedami-Pearl.png"
-        ))
-        .expect("bundled wordmark")
-        .to_rgba8();
-        let image = ColorImage::from_rgba_unmultiplied(
-            [logo.width() as usize, logo.height() as usize],
-            &logo,
-        );
+        ));
         let mut style = (*ctx.style()).clone();
         style.visuals = Visuals::dark();
         style.visuals.override_text_color = Some(PEARL);
@@ -221,6 +218,7 @@ impl App {
         Self {
             location,
             logo: ctx.load_texture("Addedami", image, TextureOptions::LINEAR),
+            logos: logos::load(ctx),
             lib: Box::default(),
             scan: None,
             saving: None,
@@ -524,7 +522,7 @@ impl App {
             ("Favorites", self.favorites),
             ("Hidden", self.hidden),
         ] {
-            if nav(ui, name, count, self.filter == name, sidebar, false).clicked() {
+            if nav(ui, name, None, count, self.filter == name, sidebar, false).clicked() {
                 selected = Some(name.to_owned());
             }
         }
@@ -548,7 +546,9 @@ impl App {
                 }
                 pages::heading(ui, "CONSOLES");
                 for (&name, &count) in &self.counts {
-                    if nav(ui, name, count, self.filter == name, sidebar, reveal).clicked() {
+                    let logo = self.logos.get(name);
+                    let active = self.filter == name;
+                    if nav(ui, name, logo, count, active, sidebar, reveal).clicked() {
                         selected = Some(name.to_owned());
                     }
                 }
@@ -1807,6 +1807,7 @@ impl App {
 fn nav(
     ui: &mut Ui,
     name: &str,
+    logo: Option<&logos::Logo>,
     count: usize,
     active: bool,
     sidebar: bool,
@@ -1836,14 +1837,17 @@ fn nav(
         FontId::proportional(13.),
         if active { CANVAS } else { MUTED },
     );
-    header::title(
-        p,
-        r.shrink2(vec2(10., 0.)).with_max_x(badge.left() - 8.),
-        name,
-        color,
-        15.,
-    );
-    res.on_hover_cursor(CursorIcon::PointingHand)
+    let mut bounds = r.shrink2(vec2(10., 0.)).with_max_x(badge.left() - 8.);
+    let res = res.on_hover_cursor(CursorIcon::PointingHand);
+    if let Some(logo) = logo {
+        let rect = logo.paint(p, bounds, color);
+        if !logo.symbol {
+            return res.on_hover_text(name);
+        }
+        bounds.min.x = rect.right() + 8.;
+    }
+    header::title(p, bounds, name, color, 15.);
+    res
 }
 
 #[derive(Default)]
