@@ -1508,10 +1508,12 @@ impl App {
                 if ui.button("Cancel").clicked() {
                     return Some(false);
                 }
-                if !title.trim().is_empty()
-                    && (ui.button("Save title").clicked()
-                        || ui.input(|i| i.key_pressed(Key::Enter)))
-                {
+                // The Enter that opened the dialog must not save the old title.
+                let new = title.trim();
+                let game = self.lib.games.get(index);
+                let ready = !new.is_empty() && game.is_some_and(|game| game.name != new);
+                let save = ui.add_enabled(ready, Button::new("Save title"));
+                if save.clicked() || ready && ui.input(|i| i.key_pressed(Key::Enter)) {
                     return Some(true);
                 }
                 None

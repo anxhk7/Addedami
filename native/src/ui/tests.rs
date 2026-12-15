@@ -948,6 +948,23 @@ fn library_shortcuts_do_not_reach_through_settings_or_rename() {
 }
 
 #[test]
+fn rename_waits_for_a_new_title_before_enter_saves_it() {
+    let mut ui = Preview::new();
+    let name = ui.app.lib.games[0].name.clone();
+    // The Enter that picks Rename… in the menu reaches the dialog too.
+    for same in [name.clone(), format!(" {name} "), " ".into()] {
+        ui.app.rename = Some((0, same));
+        ui.press(Key::Enter);
+        assert!(ui.app.rename.is_some() && ui.app.scan.is_none());
+    }
+    let frame = ui.frame_at(vec2(800., 540.), vec![]);
+    assert_eq!(text_positions(&frame, "Save title").len(), 1);
+    ui.app.rename = Some((0, format!("{name} 2")));
+    ui.press(Key::Enter);
+    assert!(ui.app.rename.is_none() && ui.app.scan.is_some());
+}
+
+#[test]
 fn escape_cancels_restore_before_closing_the_backup_list() {
     let mut ui = Preview::new();
     ui.app.settings = true;
