@@ -4,6 +4,7 @@ mod art;
 mod catalog;
 mod config;
 mod disc;
+mod epic;
 mod icons;
 mod identify;
 mod library;
@@ -77,8 +78,8 @@ fn local_scan() {
                 art::icon(g, &lib.installs[i].path, &mut saves).is_some() || emulators[i].is_some()
             }
             None => match &g.runner {
-                library::Runner::Steam { icon, .. } => {
-                    icon.as_deref().and_then(art::load).is_some()
+                library::Runner::Store { icon, .. } => {
+                    icon.as_deref().and_then(art::store_icon).is_some()
                 }
                 _ => g
                     .program()
@@ -86,7 +87,7 @@ fn local_scan() {
             },
         })
         .count();
-    // The last row counts added programs and Steam games.
+    // The last row counts added programs and store games.
     let mut profiles = vec![(0, 0); lib.installs.len() + 1];
     let mut ready = 0;
     for (index, game) in lib.games.iter().enumerate() {
@@ -100,7 +101,7 @@ fn local_scan() {
             Err(problem) => println!("Launch check failed for {}. {problem}", game.name),
         }
     }
-    let other = "programs and Steam";
+    let other = "programs and stores";
     let names = lib.installs.iter().map(|i| i.emu.name).chain([other]);
     for (name, (valid, total)) in names.zip(profiles) {
         // Emulators report even with no games, as before; the rest only when found.

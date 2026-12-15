@@ -197,7 +197,11 @@ fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
         "\"AppState\"\n{\n\"appid\" \"620\"\n\"name\" \"Portal 2\"\n\"installdir\" \"Portal 2\"\n}",
     )
     .unwrap();
-    let lib = library::collect_with_steam(root.path(), None, vec![], vec![], vec![steam]);
+    let stores = library::Stores {
+        steam: vec![steam],
+        epic: None,
+    };
+    let lib = library::collect_with_stores(root.path(), None, vec![], vec![], stores);
     let mut ui = Preview::isolated(root);
     let (tx, rx) = mpsc::channel();
     tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
@@ -240,6 +244,47 @@ fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
     let trust = text_positions(&modal, "Trust for this session and play")[0].center();
     ui.click(size, trust);
     assert!(ui.app.confirm.is_none() && ui.app.trusted.contains(&client));
+}
+
+#[test]
+fn epic_games_show_on_their_tab_and_ask_to_trust_the_launcher() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let launcher = root.path().join("EpicGamesLauncher.exe");
+    let (data, game) = (root.path().join("Data"), root.path().join("Fortnite"));
+    fs::create_dir_all(data.join("Manifests")).unwrap();
+    fs::create_dir(&game).unwrap();
+    fs::write(&launcher, []).unwrap();
+    let manifest = serde_json::json!({
+        "AppName": "Fortnite",
+        "CatalogNamespace": "fn",
+        "CatalogItemId": "a1",
+        "InstallLocation": game,
+    });
+    fs::write(data.join(r"Manifests\A.item"), manifest.to_string()).unwrap();
+    let stores = library::Stores {
+        steam: vec![],
+        epic: Some((launcher.clone(), data)),
+    };
+    let lib = library::collect_with_stores(root.path(), None, vec![], vec![], stores);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame(vec![]);
+    ui.app.filter = "Epic Games";
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible, [0]);
+
+    let size = vec2(1180., 760.);
+    ui.app.launch(&ui.ctx, 0);
+    assert_eq!(ui.app.confirm, Some(0));
+    ui.frame_at(size, vec![]);
+    let modal = ui.frame_at(size, vec![]);
+    let heading = "Use this copy of the Epic Games Launcher?";
+    assert!(!text_positions(&modal, heading).is_empty());
+    let trust = text_positions(&modal, "Trust for this session and play")[0].center();
+    ui.click(size, trust);
+    assert!(ui.app.confirm.is_none() && ui.app.trusted.contains(&launcher));
 }
 
 #[test]

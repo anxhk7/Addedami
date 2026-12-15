@@ -213,8 +213,8 @@ impl Thumbnails {
                             })
                         }
                         None => match &game.runner {
-                            crate::library::Runner::Steam { icon, .. } => {
-                                icon.as_deref().and_then(art::load)
+                            crate::library::Runner::Store { icon, .. } => {
+                                icon.as_deref().and_then(art::store_icon)
                             }
                             _ => game.program().and_then(|p| icons::executable(&p.target)),
                         },
@@ -444,6 +444,7 @@ mod tests {
                 system: "gba",
                 key: None,
                 name: "test".into(),
+                url: None,
             },
             attempts: 0,
             manual: false,

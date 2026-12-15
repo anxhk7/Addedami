@@ -1,4 +1,7 @@
-use crate::{library::Game, providers::Lookup};
+use crate::{
+    library::{Game, Runner},
+    providers::Lookup,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use eframe::egui::ColorImage;
 use std::{
@@ -225,6 +228,18 @@ pub fn load(path: &Path) -> Option<ColorImage> {
     decode(&read_limited(path)?)
 }
 
+/// A store game's icon: an image the store cached, or the game's .exe.
+pub fn store_icon(path: &Path) -> Option<ColorImage> {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
+        crate::icons::executable(path)
+    } else {
+        load(path)
+    }
+}
+
 pub fn local(
     game: &Game,
     legacy: &Path,
@@ -246,15 +261,34 @@ pub fn local(
                 .and_then(|path| beside(path))
         })
     });
-    // No cover source knows PC programs, so nothing is looked up or
-    // downloaded. Steam games take theirs from Steam's cache, in `custom`.
-    if selected.is_some() || game.install().is_none() {
+    if selected.is_some() {
         return (selected, None);
     }
-    let lookup = Lookup {
-        system: game.system,
-        key: cache_key(game),
-        name: crate::providers::words(&game.path.file_stem().unwrap_or_default().to_string_lossy()),
+    let lookup = match (&game.runner, game.install()) {
+        (_, Some(_)) => Lookup {
+            system: game.system,
+            key: cache_key(game),
+            name: crate::providers::words(
+                &game.path.file_stem().unwrap_or_default().to_string_lossy(),
+            ),
+            url: None,
+        },
+        // Only the art the store's catalog names. Steam games take theirs
+        // from Steam's cache, in `custom`.
+        (
+            Runner::Store {
+                cover: Some((key, url)),
+                ..
+            },
+            _,
+        ) => Lookup {
+            system: game.system,
+            key: Some(key.clone()),
+            name: String::new(),
+            url: Some(url.clone()),
+        },
+        // No cover source knows PC programs.
+        _ => return (None, None),
     };
     let cached = native.and_then(|root| lookup.file(root));
     if let Some(image) = cached.as_deref().and_then(load) {
@@ -263,11 +297,16 @@ pub fn local(
     // Only migrate downloaded art. A custom or adjacent file can be removed
     // intentionally and must never reappear as an automatic download.
     let legacy_thumbnail = |path: &Path| thumbnail(&read_limited(path)?, false);
+    // The 0.3.0 app cached store art under other names.
     let legacy_image = lookup
         .key
         .as_ref()
+        .filter(|_| lookup.url.is_none())
         .and_then(|id| legacy_thumbnail(&legacy.join(format!("{id}.jpg"))))
         .or_else(|| {
+            if lookup.name.is_empty() {
+                return None;
+            }
             legacy_thumbnail(&legacy.join(format!("{}-~{}.jpg", game.system, lookup.name)))
         });
     if let Some(image) = legacy_image {

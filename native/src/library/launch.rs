@@ -39,7 +39,7 @@ impl Library {
                 .get(*index)
                 .ok_or("Emulator is no longer available")?,
             Runner::Program(program)
-            | Runner::Steam {
+            | Runner::Store {
                 client: program, ..
             } => {
                 return Ok(Plan {

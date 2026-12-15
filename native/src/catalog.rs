@@ -123,12 +123,18 @@ const SYSTEMS: &[(&str, &str, &str)] = &[
     ("pc", "PC", ""),
     ("programs", "Programs", ""),
     ("steam", "Steam", ""),
+    ("epic", "Epic Games", ""),
 ];
 
-/// Names the runner of added programs and Steam games in launch plans. Not in
+/// Names the runner of added programs and store games in launch plans. Not in
 /// EMULATORS, so discovery never identifies a file as it.
-pub static WINDOWS: Emulator =
-    emulator("windows", "Windows", "", &["pc", "programs", "steam"], &[]);
+pub static WINDOWS: Emulator = emulator(
+    "windows",
+    "Windows",
+    "",
+    &["pc", "programs", "steam", "epic"],
+    &[],
+);
 
 pub fn system_name(id: &str) -> &'static str {
     system(id).0

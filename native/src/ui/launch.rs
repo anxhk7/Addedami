@@ -93,8 +93,8 @@ fn argument_trust(lib: &Library, game: &library::Game) -> Option<ArgumentTrust> 
                 arguments: game.launch.arguments.clone(),
             })
         }
-        // Addedami writes these arguments itself, from the app ID.
-        library::Runner::Steam { .. } => None,
+        // Addedami writes these arguments itself, from the store's IDs.
+        library::Runner::Store { .. } => None,
     }
 }
 
@@ -303,7 +303,7 @@ impl App {
                 self.trusted.insert(core.path.clone());
             }
         }
-        if let library::Runner::Steam { client, .. } = &game.runner {
+        if let library::Runner::Store { client, .. } = &game.runner {
             self.trusted.insert(client.target.clone());
         }
     }
@@ -320,8 +320,8 @@ impl App {
             }
         };
         let game = &self.lib.games[index];
-        // Steam's folder comes from the registry, like a detected emulator's.
-        let automatic = matches!(game.runner, library::Runner::Steam { .. })
+        // A store's folder comes from the registry, like a detected emulator's.
+        let automatic = matches!(game.runner, library::Runner::Store { .. })
             || game
                 .install()
                 .is_some_and(|install| self.lib.installs[install].automatic);
@@ -392,7 +392,7 @@ impl App {
                 )
             }
             None if game.program().is_some() => "Added program".into(),
-            None => "Found in Steam".into(),
+            None => format!("Found in {}", super::store_name(game.system)),
         };
         let mut close = false;
         let mut retry = false;
