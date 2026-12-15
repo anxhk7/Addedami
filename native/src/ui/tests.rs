@@ -1325,3 +1325,51 @@ fn carousel_caption_fits_inside_the_library_margin() {
         assert!(counter.bottom() <= size.y - 26., "{size:?}: {counter:?}");
     }
 }
+
+#[test]
+fn renaming_an_added_program_looks_for_its_cover_again() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let mut ui = Preview::isolated(root.clone());
+    let exe = root.path().join("soh.exe");
+    fs::write(&exe, []).unwrap();
+    let Ok(Update::Scanned(mut lib)) = ui
+        .app
+        .location
+        .run(Change::AddPrograms(vec![exe], true), None)
+    else {
+        panic!("expected a scan");
+    };
+    // Covers the old app downloaded, so nothing needs the network.
+    lib.database = None;
+    lib.covers = root.path().join("old");
+    fs::create_dir(&lib.covers).unwrap();
+    for (game, side) in [
+        ("the legend of zelda ocarina of time", 8),
+        ("super mario 64", 16),
+    ] {
+        image::RgbaImage::new(side, side)
+            .save_with_format(
+                lib.covers.join(format!("n64-~{game}.jpg")),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+    }
+    ui.app.art = Some(Thumbnails::new(&lib));
+    ui.app.lib = lib;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    for (title, side) in [("Ship of Harkinian", 8), ("sm64coopdx", 16)] {
+        let edits = store::Edits {
+            title: Some(title.into()),
+            ..Default::default()
+        };
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ok((Update::Edited(0, edits), None))).unwrap();
+        ui.app.scan = Some(rx);
+        ui.app.order = vec![0];
+        while ui.app.art.as_ref().unwrap().profile(0..1) != (true, side * side * 4) {
+            assert!(std::time::Instant::now() < deadline, "{title}");
+            ui.frame(vec![]);
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}

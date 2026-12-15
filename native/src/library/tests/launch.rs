@@ -662,3 +662,87 @@ fn windows_launch_profiles() {
         CASES.len()
     );
 }
+
+fn added_program(name: &str, added: &str, target: &str) -> Game {
+    let program = Program {
+        target: target.into(),
+        arguments: String::new(),
+        start_in: None,
+    };
+    let runner = Runner::Program(Arc::new(program));
+    Game::listed(added.into(), name.into(), runner, "pc")
+}
+
+#[test]
+fn known_ports_look_up_the_console_game_they_came_from() {
+    const PLAY: &str = r"C:\Games\Play.exe";
+    let unleashed = Some("sonic unleashed");
+    let sonic_06 = Some("sonic the hedgehog");
+    let shadow = Some("shadow the hedgehog");
+    let sonic_3 = Some("sonic the hedgehog 3");
+    let majora = Some("the legend of zelda majora s mask");
+    let ocarina = Some("the legend of zelda ocarina of time");
+    for (name, added, target, expected) in [
+        // Every name the README gives.
+        ("Unleashed Recompiled", PLAY, PLAY, unleashed),
+        ("Marathon Recompiled", PLAY, PLAY, sonic_06),
+        ("Sonic Project-06", PLAY, PLAY, sonic_06),
+        ("Shadow Recomp", PLAY, PLAY, shadow),
+        ("Sonic 3 A.I.R.", PLAY, PLAY, sonic_3),
+        ("2 Ship 2 Harkinian", PLAY, PLAY, majora),
+        ("Zelda 64: Recompiled", PLAY, PLAY, majora),
+        ("Ship of Harkinian", PLAY, PLAY, ocarina),
+        ("sm64coopdx", PLAY, PLAY, Some("super mario 64")),
+        // A renamed card still goes by its shortcut, then by its target.
+        ("Renamed", r"C:\Links\P-06.lnk", PLAY, sonic_06),
+        (
+            "Renamed",
+            r"C:\Links\Play.lnk",
+            r"C:\Games\UnleashedRecomp.exe",
+            unleashed,
+        ),
+        // The card's name wins over both.
+        (
+            "Ship of Harkinian",
+            r"C:\Links\P-06.lnk",
+            r"C:\Games\UnleashedRecomp.exe",
+            ocarina,
+        ),
+        // Only whole words count, and other programs are never looked up.
+        ("Sohail 06", r"C:\Games\Chap06.exe", PLAY, None),
+        ("Discord", PLAY, PLAY, None),
+    ] {
+        let game = added_program(name, added, target);
+        let lookup = crate::art::local(&game, Path::new(r"C:\No covers"), None).1;
+        let found = lookup.as_ref().map(|lookup| lookup.name.as_str());
+        assert_eq!(found, expected, "{name}, {added}, {target}");
+    }
+
+    // A store's game keeps to its store, whatever it is called.
+    let mut game = added_program("Ship of Harkinian", PLAY, PLAY);
+    let Runner::Program(client) = game.runner.clone() else {
+        unreachable!()
+    };
+    game.runner = Runner::Store {
+        client,
+        icon: None,
+        cover: None,
+    };
+    let (cover, lookup) = crate::art::local(&game, Path::new(r"C:\No covers"), None);
+    assert!(cover.is_none() && lookup.is_none());
+}
+
+#[test]
+fn ports_reuse_covers_the_old_app_downloaded() {
+    let dir = tempdir().unwrap();
+    let (legacy, native) = (dir.path().join("old"), dir.path().join("native"));
+    file(
+        &legacy,
+        "n64-~super mario 64.jpg",
+        include_bytes!("../../../../src/assets/branding/Addedami-Pearl.png"),
+    );
+    let game = added_program("sm64coopdx", r"C:\Games\Play.exe", r"C:\Games\Play.exe");
+    let (cover, lookup) = crate::art::local(&game, &legacy, Some(&native));
+    assert!(cover.is_some() && lookup.is_none());
+    assert!(native.join("covers/n64-~super mario 64.png").is_file());
+}

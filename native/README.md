@@ -298,10 +298,17 @@ first time you play it each session. Add the shortcut again after you
 change it. Removing the shortcut file afterwards doesn't affect the card.
 
 The card uses the program's own icon. Choose a local cover with **Choose
-cover**. Addedami doesn't download covers for programs. A program that
-needs administrator rights doesn't start yet; Play says so. Find added
-programs under **Emulators & folders → Programs**, where **Remove**
-forgets one and leaves its files on disk.
+cover**. Known PC ports and recomps download the cover of the console game
+they came from: Unleashed Recompiled, Marathon Recompiled, Sonic Project-06,
+Shadow Recomp, Sonic 3 A.I.R., 2 Ship 2 Harkinian, Zelda 64: Recompiled, Ship
+of Harkinian and sm64coopdx. Addedami recognizes them by the card's name, the
+added file's or the program's, not by folder. Sonic Project-06's own file is
+`Sonic the Hedgehog.exe`, so rename its card to Sonic Project-06 to get the
+cover. Covers aren't downloaded for other programs.
+
+A program that needs administrator rights doesn't start yet; Play says so.
+Find added programs under **Emulators & folders → Programs**, where
+**Remove** forgets one and leaves its files on disk.
 
 ### Play Steam games
 

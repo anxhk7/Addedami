@@ -11,6 +11,7 @@ mod identify;
 mod library;
 mod microsoft;
 mod navigation;
+mod ports;
 mod providers;
 mod retroarch;
 mod riot;
