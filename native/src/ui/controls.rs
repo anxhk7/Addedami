@@ -12,6 +12,7 @@ impl App {
             || self.backups.is_some()
             || self.review
             || self.rename.is_some()
+            || self.page_dialog.is_some()
             || self.matching.is_some()
             || self.adding.is_some()
             || Popup::is_any_open(ctx)
@@ -61,6 +62,8 @@ impl App {
                     self.matching = None;
                 } else if self.rename.is_some() {
                     self.rename = None;
+                } else if self.page_dialog.is_some() {
+                    self.page_dialog = None;
                 } else if self.adding.is_some() {
                     self.adding = None;
                 } else if self.review {
@@ -111,6 +114,7 @@ impl App {
         use Action::*;
         let views: Vec<_> = VIEWS
             .into_iter()
+            .chain(self.lib.pages.iter().map(String::as_str))
             .chain(self.counts.keys().copied())
             .collect();
         let at = views
@@ -133,7 +137,7 @@ impl App {
             _ => return,
         };
         if at != target {
-            self.filter = views[target];
+            self.filter = views[target].to_owned();
             self.filter_games();
         }
         self.cursor.reveal_filter = true;
@@ -175,7 +179,7 @@ impl App {
                 self.filter_games();
                 self.cursor.grid();
             } else if self.cursor.area == Area::Sidebar {
-                self.filter = "All games";
+                self.filter = "All games".into();
                 self.filter_games();
                 self.cursor.grid();
             } else {
@@ -273,7 +277,7 @@ impl App {
                 if !self.lib.recovery_needed {
                     hint(key("V", "View"), other_layout);
                 }
-                hint(key("PgUp / PgDn", "LB / RB"), "Console");
+                hint(key("PgUp / PgDn", "LB / RB"), "Tabs");
                 hint(
                     key("Esc", "B"),
                     if self.query.is_empty() {

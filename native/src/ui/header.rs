@@ -51,7 +51,7 @@ impl App {
             let name = title(
                 p,
                 bounds.with_max_x(bounds.right() - badge.x - 10.),
-                self.filter,
+                &self.filter,
                 PEARL,
                 if compact { 24. } else { 29. },
             );

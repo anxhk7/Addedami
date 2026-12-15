@@ -151,8 +151,8 @@ pub fn system_name(id: &str) -> &'static str {
     system(id).0
 }
 
-pub fn is_system_name(name: &str) -> bool {
-    SYSTEMS.iter().any(|&(_, label, _)| label == name)
+pub fn system_names() -> impl Iterator<Item = &'static str> {
+    SYSTEMS.iter().map(|&(_, label, _)| label)
 }
 
 fn system(id: &str) -> (&'static str, &'static str) {

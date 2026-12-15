@@ -58,7 +58,14 @@ The Rust app saves its own changes in
   to step through covers, and click the center case or press **Enter** to play.
 - Right-click a card to rename, favorite or hide a game. **Hidden** lists
   games you can unhide. **Reset game edits** restores the title, visibility
-  and favorite status from the source. Renaming leaves the filename intact.
+  and favorite status from the source and takes the game off its page.
+  Renaming leaves the filename intact.
+- Make your own sidebar tabs with **+** beside **Pages**. Right-click a card
+  and choose **Move to page** to put it on one, or **New page…** there to make
+  a page for it. A game is on one page at a time and leaves its console's or
+  store's tab; **All games** and **Favorites** still show it. **Back to** in the
+  same menu returns it. Right-click a page to rename or remove it. Removing a
+  page sends its games back and deletes nothing.
 - Click a card to play. For an automatically detected executable, verify
   its path the first time you use it each session. A matching filename
   alone cannot establish that a file is trustworthy.
@@ -483,7 +490,7 @@ mouse returns to pointer controls.
 | Clear search, return to the sidebar or cancel | Esc                 | B                   |
 | Toggle a favorite                             | F                   | X                   |
 | Switch between Grid and Carousel              | V                   | View (Back)         |
-| Cycle through consoles and All games          | Page Up / Page Down | LB / RB             |
+| Cycle through pages, consoles and All games   | Page Up / Page Down | LB / RB             |
 | Jump to the first or last item                | Home / End          |                     |
 
 Move left from the first column to reach the sidebar. Choose a view with
@@ -584,7 +591,7 @@ importing a snapshot, switching back to live data, reconnecting a folder
 with **Locate** or restoring over a healthy library. If the backup fails,
 the operation stops. Individual edits do not trigger automatic backups.
 
-Backups include native paths, game edits, matches, chosen covers, the cover
+Backups include native paths, game edits, pages, matches, chosen covers, the cover
 download setting, what Addedami shows and any imported snapshot. Games, emulators, downloaded
 artwork and the original 0.3.0 profile stay separate. Restoring a backup
 made in live mode reads the **current** 0.3.0 profile again.
@@ -606,7 +613,7 @@ backup to another drive. Put it back in this folder to restore it.
 Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
 and per-view layouts. Addedami saves a backup before upgrading an existing library.
 Older builds that support only earlier versions cannot open version 6.
-Version 7 added programs and version 8 added what Addedami shows.
+Version 7 added programs, version 8 what Addedami shows and version 9 pages.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 

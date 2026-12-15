@@ -27,6 +27,7 @@ fn saves_choices_and_game_edits_across_restarts() {
             title: Some("My Puzzle".into()),
             favorite: Some(true),
             hidden: Some(true),
+            ..Default::default()
         },
     )
     .unwrap();

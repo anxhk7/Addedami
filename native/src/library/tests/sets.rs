@@ -266,6 +266,7 @@ fn mixed_folder_reviews_one_playlist_and_reuses_its_match_and_edits() {
             title: Some("Custom".into()),
             favorite: Some(true),
             hidden: None,
+            ..Default::default()
         },
     )
     .unwrap();

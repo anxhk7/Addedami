@@ -40,6 +40,7 @@ fn restore_recovers_committed_wal_data_and_can_be_undone() {
             title: Some("First".into()),
             favorite: Some(true),
             hidden: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -108,7 +109,7 @@ fn v4_upgrade_preserves_files_and_skips_bad_launch_settings_individually() {
     )
     .unwrap();
     db.0.execute_batch(
-        "DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
+        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
     )
     .unwrap();
     drop(db);
@@ -158,7 +159,7 @@ fn upgrade_from_beta_one_keeps_manual_matches_and_backs_up_v3() {
         }),
     ))
     .unwrap();
-    db.0.execute_batch("DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
+    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
         .unwrap();
     drop(db);
     let db = Store::open(&path).unwrap();
@@ -183,7 +184,7 @@ fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
+        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
          UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -292,7 +293,7 @@ fn backup_failure_prevents_import_and_schema_changes() {
     );
     assert!(db.snapshot().unwrap().is_none());
     db.0.execute_batch(
-        "DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
+        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
          DROP TABLE game_matches; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -367,7 +368,7 @@ fn v5_upgrade_and_view_layouts_store_only_non_default_and_ignore_unknown_views()
         ..Default::default()
     };
     db.save_launch(&game, "mgba", &settings).unwrap();
-    db.0.execute_batch("DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; PRAGMA user_version=5;")
+    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; PRAGMA user_version=5;")
         .unwrap();
     drop(db);
 
@@ -427,7 +428,7 @@ fn v6_upgrade_adds_programs_and_a_backup_restores_them() {
     let exe = root.join("Game.exe");
     fs::write(&exe, []).unwrap();
     let db = Store::open(&path).unwrap();
-    db.0.execute_batch("DROP TABLE kinds_off; DROP TABLE programs; PRAGMA user_version=6;")
+    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; DROP TABLE programs; PRAGMA user_version=6;")
         .unwrap();
     drop(db);
 
@@ -464,7 +465,7 @@ fn v7_upgrade_shows_everything_and_a_backup_restores_the_choice() {
     let root = dir.path();
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
-    db.0.execute_batch("DROP TABLE kinds_off; PRAGMA user_version=7;")
+    db.0.execute_batch("DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; DROP TABLE kinds_off; PRAGMA user_version=7;")
         .unwrap();
     drop(db);
 
@@ -489,4 +490,86 @@ fn v7_upgrade_shows_everything_and_a_backup_restores_the_choice() {
         .unwrap();
     restore(&path, &manual.name).unwrap();
     assert_eq!(Store::open(&path).unwrap().kinds_off().unwrap(), off);
+}
+
+#[test]
+fn v8_upgrade_adds_pages_that_games_follow_and_a_backup_restores() {
+    use crate::store::{PageChange, ViewLayout};
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let folder = root.join("roms");
+    let game = folder.join("Puzzle.gba");
+    let db = Store::open(&path).unwrap();
+    let favorite = Edits {
+        favorite: Some(true),
+        ..Default::default()
+    };
+    db.save_edit(&game, &favorite).unwrap();
+    db.0.execute_batch(
+        "DROP TABLE pages; ALTER TABLE edits DROP COLUMN page; PRAGMA user_version=8;",
+    )
+    .unwrap();
+    drop(db);
+
+    let mut db = Store::open(&path).unwrap();
+    assert!(list(root).unwrap()[0].name.contains("before-upgrade"));
+    assert!(db.pages().unwrap().is_empty());
+    let page = |db: &Store| db.edits().unwrap()[&key(&game)].page.clone();
+    assert!(page(&db).is_none());
+
+    // Creating a page with a game keeps the game's other edits.
+    db.save_page(&PageChange::Add("Kids".into(), Some((0, game.clone()))))
+        .unwrap();
+    assert_eq!(page(&db).as_deref(), Some("Kids"));
+    assert_eq!(db.edits().unwrap()[&key(&game)].favorite, Some(true));
+    db.save_view_layout("Kids", ViewLayout::Carousel).unwrap();
+    for taken in ["kids", "steam", "Favorites", " ", "Two  spaces "] {
+        let add = PageChange::Add(taken.into(), None);
+        let saved = db.save_page(&add).is_ok();
+        assert_eq!(saved, taken.starts_with("Two"), "{taken}");
+    }
+    db.save_page(&PageChange::Remove("Two spaces".into()))
+        .unwrap();
+
+    // A rename takes the games and the layout along, as does a moved folder.
+    db.save_page(&PageChange::Rename("Kids".into(), "kids' games".into()))
+        .unwrap();
+    assert_eq!(db.pages().unwrap(), ["kids' games"]);
+    assert_eq!(page(&db).as_deref(), Some("kids' games"));
+    assert!(db.view_layouts().unwrap().contains_key("kids' games"));
+    db.change(Change::AddFolder("mgba".into(), folder)).unwrap();
+    let saved = db.sources().unwrap().folders.remove(0);
+    let moved = root.join("moved");
+    db.change(Change::Locate(saved, moved.clone())).unwrap();
+    let edits = db.edits().unwrap();
+    let moved = &edits[&key(&moved.join("Puzzle.gba"))];
+    assert_eq!(moved.page.as_deref(), Some("kids' games"));
+
+    save(&db.0, "manual").unwrap();
+    db.save_page(&PageChange::Remove("kids' games".into()))
+        .unwrap();
+    assert!(db.pages().unwrap().is_empty());
+    assert!(db.view_layouts().unwrap().is_empty());
+    assert!(db.edits().unwrap().values().all(|e| e.page.is_none()));
+    // A game with no other edits leaves no empty row behind.
+    let other = root.join("Other.gba");
+    db.save_page(&PageChange::Add("Other".into(), Some((0, other.clone()))))
+        .unwrap();
+    db.save_page(&PageChange::Remove("Other".into())).unwrap();
+    assert!(!db.edits().unwrap().contains_key(&key(&other)));
+    let gone = PageChange::Rename("kids' games".into(), "Back".into());
+    assert!(db.save_page(&gone).is_err());
+    drop(db);
+    let manual = list(root)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.name.contains("manual"))
+        .unwrap();
+    restore(&path, &manual.name).unwrap();
+    let db = Store::open(&path).unwrap();
+    assert_eq!(db.pages().unwrap(), ["kids' games"]);
+    db.0.execute_batch("ALTER TABLE edits DROP COLUMN page;")
+        .unwrap();
+    assert!(save(&db.0, "broken").is_err());
 }
