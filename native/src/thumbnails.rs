@@ -118,7 +118,7 @@ impl Thumbnails {
             .games
             .iter()
             .enumerate()
-            .filter(|(_, g)| !g.hidden)
+            .filter(|(_, g)| !g.hidden && g.system != "programs" && lib.shows(g))
             .take(FIRST_VIEW)
             .map(|(i, _)| i)
             .collect();
@@ -595,7 +595,7 @@ mod tests {
     }
 
     #[test]
-    fn preload_skips_hidden_games_and_stops_at_first_view() {
+    fn preload_skips_cards_outside_all_games_and_stops_at_first_view() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir(root.join("roms")).unwrap();
@@ -608,6 +608,11 @@ mod tests {
         let art = Thumbnails::preload(&lib);
         assert_eq!(art.view, (1..=FIRST_VIEW).collect::<Vec<_>>());
         assert_eq!(art.cache.len(), FIRST_VIEW);
+        lib.games[1].system = "programs";
+        let art = Thumbnails::preload(&lib);
+        assert_eq!(art.view, (2..FIRST_VIEW + 2).collect::<Vec<_>>());
+        lib.off.insert("emulators");
+        assert!(Thumbnails::preload(&lib).view.is_empty());
     }
 
     #[test]

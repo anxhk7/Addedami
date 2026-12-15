@@ -108,7 +108,7 @@ fn v4_upgrade_preserves_files_and_skips_bad_launch_settings_individually() {
     )
     .unwrap();
     db.0.execute_batch(
-        "DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
+        "DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; PRAGMA user_version=4;",
     )
     .unwrap();
     drop(db);
@@ -158,7 +158,7 @@ fn upgrade_from_beta_one_keeps_manual_matches_and_backs_up_v3() {
         }),
     ))
     .unwrap();
-    db.0.execute_batch("DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
+    db.0.execute_batch("DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; PRAGMA user_version=3;")
         .unwrap();
     drop(db);
     let db = Store::open(&path).unwrap();
@@ -183,7 +183,7 @@ fn pre_upgrade_backup_preserves_old_format_and_restores_using_a_working_copy() {
     let path = root.join("library.sqlite3");
     let db = Store::open(&path).unwrap();
     db.0.execute_batch(
-        "DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
+        "DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files; DROP TABLE game_matches;
          UPDATE artwork_settings SET downloads=0; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -292,7 +292,7 @@ fn backup_failure_prevents_import_and_schema_changes() {
     );
     assert!(db.snapshot().unwrap().is_none());
     db.0.execute_batch(
-        "DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
+        "DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; DROP TABLE launch_settings; DROP TABLE game_files;
          DROP TABLE game_matches; PRAGMA user_version=2;",
     )
     .unwrap();
@@ -367,7 +367,7 @@ fn v5_upgrade_and_view_layouts_store_only_non_default_and_ignore_unknown_views()
         ..Default::default()
     };
     db.save_launch(&game, "mgba", &settings).unwrap();
-    db.0.execute_batch("DROP TABLE programs; DROP TABLE view_layouts; PRAGMA user_version=5;")
+    db.0.execute_batch("DROP TABLE kinds_off; DROP TABLE programs; DROP TABLE view_layouts; PRAGMA user_version=5;")
         .unwrap();
     drop(db);
 
@@ -427,7 +427,7 @@ fn v6_upgrade_adds_programs_and_a_backup_restores_them() {
     let exe = root.join("Game.exe");
     fs::write(&exe, []).unwrap();
     let db = Store::open(&path).unwrap();
-    db.0.execute_batch("DROP TABLE programs; PRAGMA user_version=6;")
+    db.0.execute_batch("DROP TABLE kinds_off; DROP TABLE programs; PRAGMA user_version=6;")
         .unwrap();
     drop(db);
 
@@ -456,4 +456,37 @@ fn v6_upgrade_adds_programs_and_a_backup_restores_them() {
     assert_eq!(saved[0].path, exe);
     assert_eq!(*saved[0].program, program);
     assert!(saved[0].game);
+}
+
+#[test]
+fn v7_upgrade_shows_everything_and_a_backup_restores_the_choice() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let db = Store::open(&path).unwrap();
+    db.0.execute_batch("DROP TABLE kinds_off; PRAGMA user_version=7;")
+        .unwrap();
+    drop(db);
+
+    let mut db = Store::open(&path).unwrap();
+    assert!(list(root).unwrap()[0].name.contains("before-upgrade"));
+    assert!(db.kinds_off().unwrap().is_empty());
+    let off = std::collections::HashSet::from(["steam", "programs"]);
+    db.save_kinds_off(&off).unwrap();
+    // An ID from a newer build is ignored.
+    db.0.execute_batch("INSERT INTO kinds_off VALUES ('unknown');")
+        .unwrap();
+    assert_eq!(db.kinds_off().unwrap(), off);
+    save(&db.0, "manual").unwrap();
+    db.save_kinds_off(&Default::default()).unwrap();
+    assert!(db.kinds_off().unwrap().is_empty());
+    drop(db);
+
+    let manual = list(root)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.name.contains("manual"))
+        .unwrap();
+    restore(&path, &manual.name).unwrap();
+    assert_eq!(Store::open(&path).unwrap().kinds_off().unwrap(), off);
 }

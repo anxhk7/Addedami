@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
-    config, epic, gog, microsoft, retroarch, riot, steam,
+    config, epic, gog, microsoft, ports, retroarch, riot, steam,
     store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
@@ -248,6 +248,16 @@ impl Game {
         }
     }
 
+    /// The entry in `KINDS` that shows or hides this card.
+    pub fn kind(&self) -> &'static str {
+        match self.runner {
+            Runner::Emulator(_) => "emulators",
+            Runner::Program(_) if self.system == "pc" && ports::lookup(self).is_some() => "ports",
+            // A store's system has the same ID as its kind.
+            Runner::Program(_) | Runner::Store { .. } => self.system,
+        }
+    }
+
     /// A program or store game: one file or folder, no emulator.
     fn listed(path: PathBuf, name: String, runner: Runner, system: &'static str) -> Self {
         Self {
@@ -295,6 +305,19 @@ impl Game {
 
 pub const MIXED: &str = "mixed";
 
+/// What "What should Addedami show?" turns on and off, in the order shown.
+pub const KINDS: [(&str, &str); 9] = [
+    ("emulators", "Emulators"),
+    ("ports", "PC ports"),
+    ("steam", "Steam"),
+    ("epic", "Epic Games"),
+    ("gog", "GOG"),
+    ("riot", "Riot Games"),
+    ("microsoft", "Microsoft Store"),
+    ("pc", "Other PC games"),
+    ("programs", "Programs"),
+];
+
 pub struct Pending {
     pub path: PathBuf,
     pub reason: String,
@@ -310,6 +333,8 @@ pub struct Library {
     pub database: Option<PathBuf>,
     pub downloads: bool,
     pub view_layouts: HashMap<String, crate::store::ViewLayout>,
+    /// The `KINDS` turned off, so a kind added later starts out shown.
+    pub off: HashSet<&'static str>,
     pub sources: Sources,
     pub legacy: Arc<Legacy>,
     pub imported: bool,
@@ -323,6 +348,12 @@ pub struct Library {
     pub issues: Vec<String>,
     pub elapsed: Duration,
     pub covers: PathBuf,
+}
+
+impl Library {
+    pub fn shows(&self, game: &Game) -> bool {
+        self.off.is_empty() || !self.off.contains(game.kind())
+    }
 }
 
 pub fn key(path: &Path) -> String {
@@ -567,6 +598,7 @@ pub(crate) fn collect_with_stores(
         }
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
         lib.view_layouts = db.view_layouts().map_err(&mut report).unwrap_or_default();
+        lib.off = db.kinds_off().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()
     });
     lib.recovery_needed = !lib.issues.is_empty();
