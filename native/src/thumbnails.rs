@@ -212,7 +212,12 @@ impl Thumbnails {
                                     .clone()
                             })
                         }
-                        None => game.program().and_then(|p| icons::executable(&p.target)),
+                        None => match &game.runner {
+                            crate::library::Runner::Steam { icon, .. } => {
+                                icon.as_deref().and_then(art::load)
+                            }
+                            _ => game.program().and_then(|p| icons::executable(&p.target)),
+                        },
                     };
                     let images = Images {
                         cover,

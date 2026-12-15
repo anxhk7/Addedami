@@ -303,6 +303,22 @@ needs administrator rights doesn't start yet; Play says so. Find added
 programs under **Emulators & folders → Programs**, where **Remove**
 forgets one and leaves its files on disk.
 
+### Play Steam games
+
+Addedami finds the games installed in every library of your Steam client
+on each scan, from Steam's `appmanifest_<id>.acf` files. They appear under
+**Steam** and **All games**. A game still on its first download waits
+until it finishes, and one you uninstall leaves on the next scan. Steam's
+RetroArch is listed under emulators instead. To keep an installed game
+out of view, right-click it and choose **Hide game**.
+
+Play runs `steam.exe` with the game's `steam://rungameid/<id>` link, as
+Windows does when you open one, so Steam handles updates and sign-in. The
+first time each session, Play shows where Addedami found Steam and asks
+you to trust it, as for a detected emulator. The cover is the one you set
+in Steam, or the newest portrait Steam keeps in its library cache; the
+icon comes from the same cache. Nothing is downloaded.
+
 ## Build the Windows installer
 
 Install NSIS 3 alongside the Windows build tools listed above. In

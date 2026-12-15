@@ -186,6 +186,63 @@ fn added_program_asks_game_or_program_and_stays_out_of_all_games() {
 }
 
 #[test]
+fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let steam = root.path().join("Steam");
+    let client = steam.join("steam.exe");
+    fs::create_dir_all(steam.join(r"steamapps\common\Portal 2")).unwrap();
+    fs::write(&client, []).unwrap();
+    fs::write(
+        steam.join(r"steamapps\appmanifest_620.acf"),
+        "\"AppState\"\n{\n\"appid\" \"620\"\n\"name\" \"Portal 2\"\n\"installdir\" \"Portal 2\"\n}",
+    )
+    .unwrap();
+    let lib = library::collect_with_steam(root.path(), None, vec![], vec![], vec![steam]);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame(vec![]);
+    assert_eq!((ui.app.filter, ui.app.visible.len()), ("All games", 1));
+    ui.app.filter = "Steam";
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible, [0]);
+
+    // The right-click menu has no Move to PC or Programs.
+    let size = vec2(1180., 760.);
+    ui.press(Key::V);
+    let card = settled_rect(&mut ui, size, 0).center();
+    ui.frame_at(size, vec![Event::PointerMoved(card)]);
+    for pressed in [true, false] {
+        ui.frame_at(
+            size,
+            vec![Event::PointerButton {
+                pos: card,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&menu, "Hide game").is_empty());
+    assert!(text_positions(&menu, "Move to PC").is_empty());
+    assert!(text_positions(&menu, "Move to Programs").is_empty());
+    ui.press(Key::Escape);
+
+    // Steam's folder comes from the registry, so Play asks once per session.
+    ui.app.launch(&ui.ctx, 0);
+    assert_eq!(ui.app.confirm, Some(0));
+    ui.frame_at(size, vec![]);
+    let modal = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&modal, "Use this copy of Steam?").is_empty());
+    let trust = text_positions(&modal, "Trust for this session and play")[0].center();
+    ui.click(size, trust);
+    assert!(ui.app.confirm.is_none() && ui.app.trusted.contains(&client));
+}
+
+#[test]
 fn shortcut_arguments_ask_for_trust_once_per_session() {
     let root = Arc::new(tempfile::tempdir().unwrap());
     let mut ui = Preview::isolated(root.clone());

@@ -122,11 +122,13 @@ const SYSTEMS: &[(&str, &str, &str)] = &[
     // Added programs. No formats, so folders and file imports never claim an .exe.
     ("pc", "PC", ""),
     ("programs", "Programs", ""),
+    ("steam", "Steam", ""),
 ];
 
-/// Names the runner of added programs in launch plans. Not in EMULATORS, so
-/// discovery never identifies a file as it.
-pub static WINDOWS: Emulator = emulator("windows", "Windows", "", &["pc", "programs"], &[]);
+/// Names the runner of added programs and Steam games in launch plans. Not in
+/// EMULATORS, so discovery never identifies a file as it.
+pub static WINDOWS: Emulator =
+    emulator("windows", "Windows", "", &["pc", "programs", "steam"], &[]);
 
 pub fn system_name(id: &str) -> &'static str {
     system(id).0
