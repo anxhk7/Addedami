@@ -209,8 +209,8 @@ impl App {
         });
         if let Some(change) = change {
             self.page_dialog = None;
-            // Waits for layouts still being saved under the page's old name.
-            self.layouts = None;
+            // Waits for choices still being saved under the page's old name.
+            self.view_saver = None;
             self.run(ctx, Change::Page(change));
         } else if cancel || modal.should_close() {
             self.page_dialog = None;
@@ -246,6 +246,9 @@ impl App {
                 if let Some(layout) = lib.view_layouts.remove(&old) {
                     lib.view_layouts.insert(new.clone(), layout);
                 }
+                if let Some(sort) = lib.view_sorts.remove(&old) {
+                    lib.view_sorts.insert(new.clone(), sort);
+                }
                 if self.filter == old {
                     self.filter = new;
                 }
@@ -256,6 +259,7 @@ impl App {
                     game.edits.page.take_if(|page| *page == name);
                 }
                 lib.view_layouts.remove(&name);
+                lib.view_sorts.remove(&name);
             }
         }
         lib.pages.sort_by_key(|page| page.name.to_lowercase());

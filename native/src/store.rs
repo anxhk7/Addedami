@@ -16,7 +16,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 10;
+const VERSION: i64 = 11;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewLayout {
@@ -40,6 +40,37 @@ impl ViewLayout {
             _ => None,
         }
     }
+}
+
+/// The order of a view's games. Each source is itself sorted A to Z.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewSort {
+    #[default]
+    Name,
+    Source,
+}
+
+impl ViewSort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Source => "source",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "name" => Some(Self::Name),
+            "source" => Some(Self::Source),
+            _ => None,
+        }
+    }
+}
+
+/// What can be chosen for each view.
+pub enum ViewChoice {
+    Layout(ViewLayout),
+    Sort(ViewSort),
 }
 
 pub const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
@@ -322,20 +353,20 @@ fn run_at(
     Ok(Update::Scanned(Box::new(lib)))
 }
 
-// Layout choices skip the library worker, so switching layouts never waits
+// Layout and sort choices skip the library worker, so switching never waits
 // for a scan or blocks play. One thread keeps the saves in order.
-pub struct LayoutSaver {
-    queue: Option<mpsc::Sender<(String, ViewLayout)>>,
+pub struct ViewSaver {
+    queue: Option<mpsc::Sender<(String, ViewChoice)>>,
     failed: mpsc::Receiver<String>,
     worker: Option<thread::JoinHandle<()>>,
 }
 
-impl LayoutSaver {
+impl ViewSaver {
     pub fn new(location: Location) -> Self {
-        let (queue, saves) = mpsc::channel::<(String, ViewLayout)>();
+        let (queue, saves) = mpsc::channel::<(String, ViewChoice)>();
         let (report, failed) = mpsc::channel();
         let worker = thread::spawn(move || {
-            for (view, layout) in saves {
+            for (view, choice) in saves {
                 // Opened for each save so a restore can replace the file between them.
                 let saved = location
                     .root()
@@ -344,7 +375,10 @@ impl LayoutSaver {
                         fs::create_dir_all(&root)?;
                         Store::open(&root.join("library.sqlite3"))
                     })
-                    .and_then(|db| db.save_view_layout(&view, layout));
+                    .and_then(|db| match choice {
+                        ViewChoice::Layout(layout) => db.save_view_layout(&view, layout),
+                        ViewChoice::Sort(sort) => db.save_view_sort(&view, sort),
+                    });
                 if let Err(err) = saved {
                     let _ = report.send(err.to_string());
                 }
@@ -357,9 +391,9 @@ impl LayoutSaver {
         }
     }
 
-    pub fn save(&self, view: &str, layout: ViewLayout) {
+    pub fn save(&self, view: &str, choice: ViewChoice) {
         if let Some(queue) = &self.queue {
-            let _ = queue.send((view.into(), layout));
+            let _ = queue.send((view.into(), choice));
         }
     }
 
@@ -369,7 +403,7 @@ impl LayoutSaver {
 }
 
 // Closing the window waits for queued choices instead of dropping them.
-impl Drop for LayoutSaver {
+impl Drop for ViewSaver {
     fn drop(&mut self) {
         self.queue = None;
         if let Some(worker) = self.worker.take() {
@@ -527,7 +561,14 @@ impl Store {
                      ALTER TABLE edits ADD COLUMN page TEXT;",
                 )?;
             }
-            tx.execute_batch("ALTER TABLE pages ADD COLUMN icon TEXT NOT NULL DEFAULT 'library';")?;
+            if version < 10 {
+                tx.execute_batch(
+                    "ALTER TABLE pages ADD COLUMN icon TEXT NOT NULL DEFAULT 'library';",
+                )?;
+            }
+            tx.execute_batch(
+                "CREATE TABLE view_sorts (view TEXT PRIMARY KEY, sort TEXT NOT NULL);",
+            )?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
         }
@@ -735,6 +776,7 @@ impl Store {
                 }
                 tx.execute("UPDATE edits SET page=? WHERE page=?", [new, old])?;
                 tx.execute("UPDATE view_layouts SET view=? WHERE view=?", [new, old])?;
+                tx.execute("UPDATE view_sorts SET view=? WHERE view=?", [new, old])?;
             }
             PageChange::Remove(name) => {
                 tx.execute("DELETE FROM pages WHERE name=?", [name])?;
@@ -745,6 +787,7 @@ impl Store {
                     [],
                 )?;
                 tx.execute("DELETE FROM view_layouts WHERE view=?", [name])?;
+                tx.execute("DELETE FROM view_sorts WHERE view=?", [name])?;
             }
         }
         tx.commit()?;
@@ -761,32 +804,58 @@ impl Store {
     }
 
     pub fn view_layouts(&self) -> Result<HashMap<String, ViewLayout>> {
-        let mut layouts = HashMap::new();
-        let mut stmt = self.0.prepare("SELECT view,layout FROM view_layouts")?;
+        self.view_choices("SELECT view,layout FROM view_layouts", ViewLayout::parse)
+    }
+
+    pub fn view_sorts(&self) -> Result<HashMap<String, ViewSort>> {
+        self.view_choices("SELECT view,sort FROM view_sorts", ViewSort::parse)
+    }
+
+    /// The views that don't use the default.
+    fn view_choices<T: Default + PartialEq>(
+        &self,
+        sql: &str,
+        parse: fn(&str) -> Option<T>,
+    ) -> Result<HashMap<String, T>> {
+        let mut choices = HashMap::new();
+        let mut stmt = self.0.prepare(sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let (Ok(view), Ok(layout)) = (row.get::<_, String>(0), row.get::<_, String>(1)) else {
+            let (Ok(view), Ok(saved)) = (row.get::<_, String>(0), row.get::<_, String>(1)) else {
                 continue;
             };
-            if ViewLayout::parse(&layout) == Some(ViewLayout::Carousel) && self.valid_view(&view)? {
-                layouts.insert(view, ViewLayout::Carousel);
+            if let Some(choice) = parse(&saved)
+                && choice != T::default()
+                && self.valid_view(&view)?
+            {
+                choices.insert(view, choice);
             }
         }
-        Ok(layouts)
+        Ok(choices)
     }
 
     pub fn save_view_layout(&self, view: &str, layout: ViewLayout) -> Result<()> {
+        let saved = (layout != ViewLayout::default()).then(|| layout.as_str());
+        self.save_view_choice("view_layouts", view, saved)
+    }
+
+    pub fn save_view_sort(&self, view: &str, sort: ViewSort) -> Result<()> {
+        let saved = (sort != ViewSort::default()).then(|| sort.as_str());
+        self.save_view_choice("view_sorts", view, saved)
+    }
+
+    fn save_view_choice(&self, table: &str, view: &str, choice: Option<&str>) -> Result<()> {
         if !self.valid_view(view)? {
             return Err("Unknown view".into());
         }
-        if layout == ViewLayout::Grid {
-            self.0
-                .execute("DELETE FROM view_layouts WHERE view=?", [view])?;
-        } else {
+        if let Some(choice) = choice {
             self.0.execute(
-                "INSERT OR REPLACE INTO view_layouts VALUES (?,?)",
-                params![view, layout.as_str()],
+                &format!("INSERT OR REPLACE INTO {table} VALUES (?,?)"),
+                [view, choice],
             )?;
+        } else {
+            self.0
+                .execute(&format!("DELETE FROM {table} WHERE view=?"), [view])?;
         }
         Ok(())
     }

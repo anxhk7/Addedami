@@ -333,6 +333,7 @@ pub struct Library {
     pub database: Option<PathBuf>,
     pub downloads: bool,
     pub view_layouts: HashMap<String, crate::store::ViewLayout>,
+    pub view_sorts: HashMap<String, crate::store::ViewSort>,
     /// The pages the user made, in the order shown.
     pub pages: Vec<crate::store::Page>,
     /// The `KINDS` turned off, so a kind added later starts out shown.
@@ -355,6 +356,13 @@ pub struct Library {
 impl Library {
     pub fn shows(&self, game: &Game) -> bool {
         self.off.is_empty() || !self.off.contains(game.kind())
+    }
+
+    /// Puts a view's games, given A to Z, in the order chosen for it.
+    pub fn arrange(&self, view: &str, games: &mut [usize]) {
+        if self.view_sorts.get(view) == Some(&crate::store::ViewSort::Source) {
+            games.sort_by_cached_key(|&i| catalog::system_name(self.games[i].system));
+        }
     }
 
     /// The page the game was moved to, as an index into `pages`.
@@ -606,6 +614,7 @@ pub(crate) fn collect_with_stores(
         }
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
         lib.view_layouts = db.view_layouts().map_err(&mut report).unwrap_or_default();
+        lib.view_sorts = db.view_sorts().map_err(&mut report).unwrap_or_default();
         lib.pages = db.pages().map_err(&mut report).unwrap_or_default();
         lib.off = db.kinds_off().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()

@@ -142,7 +142,7 @@ pub struct App {
     visible: Vec<usize>,
     reset_scroll: bool,
     carousel: carousel::State,
-    layouts: Option<store::LayoutSaver>,
+    view_saver: Option<store::ViewSaver>,
     input: Input,
     cursor: Cursor,
     trust_selected: bool,
@@ -244,7 +244,7 @@ impl App {
             visible: vec![],
             reset_scroll: false,
             carousel: carousel::State::default(),
-            layouts: None,
+            view_saver: None,
             input,
             cursor: Cursor::default(),
             trust_selected: false,
@@ -287,9 +287,44 @@ impl App {
         }
         self.carousel.snap();
         self.cursor.reveal = true;
-        self.layouts
-            .get_or_insert_with(|| store::LayoutSaver::new(self.location.clone()))
-            .save(&self.filter, layout);
+        self.save_choice(store::ViewChoice::Layout(layout));
+    }
+
+    fn save_choice(&mut self, choice: store::ViewChoice) {
+        self.view_saver
+            .get_or_insert_with(|| store::ViewSaver::new(self.location.clone()))
+            .save(&self.filter, choice);
+    }
+
+    /// A console's or store's tab has one source, so it is always A to Z.
+    pub(super) fn can_sort(&self) -> bool {
+        VIEWS.contains(&self.filter.as_str())
+            || self.lib.pages.iter().any(|page| page.name == self.filter)
+    }
+
+    pub(super) fn sort(&self) -> store::ViewSort {
+        let saved = self.lib.view_sorts.get(&self.filter);
+        saved.copied().unwrap_or_default()
+    }
+
+    pub(super) fn set_sort(&mut self, sort: store::ViewSort) {
+        if self.sort() == sort || self.lib.recovery_needed {
+            return;
+        }
+        match sort {
+            store::ViewSort::Name => {
+                self.lib.view_sorts.remove(&self.filter);
+            }
+            store::ViewSort::Source => {
+                self.lib.view_sorts.insert(self.filter.clone(), sort);
+            }
+        }
+        let selected = self.visible.get(self.cursor.pos).copied();
+        self.filter_games();
+        // The same game stays selected, wherever it moved to.
+        let moved = self.visible.iter().position(|&i| Some(i) == selected);
+        self.cursor.pos = moved.unwrap_or(0);
+        self.save_choice(store::ViewChoice::Sort(sort));
     }
 
     pub(super) fn toggle_layout(&mut self) {
@@ -378,8 +413,9 @@ impl App {
                             self.matching = None;
                             // A scan can read the table before the newest choice is saved, so
                             // this session's choices win unless a backup was just restored.
-                            if self.layouts.is_some() && !lib.restored {
+                            if self.view_saver.is_some() && !lib.restored {
                                 lib.view_layouts = std::mem::take(&mut self.lib.view_layouts);
+                                lib.view_sorts = std::mem::take(&mut self.lib.view_sorts);
                             }
                             self.lib = lib;
                             self.order = (0..self.lib.games.len()).collect();
@@ -473,8 +509,8 @@ impl App {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if let Some(err) = self.layouts.as_ref().and_then(|saver| saver.failure()) {
-            self.message = Some(format!("Could not save the layout. {err}"));
+        if let Some(err) = self.view_saver.as_ref().and_then(|saver| saver.failure()) {
+            self.message = Some(format!("Could not save the layout or order. {err}"));
         }
         if let Some(art) = &mut self.art {
             art.refresh(ctx);
@@ -502,6 +538,7 @@ impl App {
                 self.visible.push(i);
             }
         }
+        self.lib.arrange(&self.filter, &mut self.visible);
         self.reset_scroll = true;
         self.cursor.pos = 0;
         self.cursor.reveal = true;
