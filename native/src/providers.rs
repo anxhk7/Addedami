@@ -1,4 +1,4 @@
-use crate::{art, epic::CDN as EPIC, microsoft, riot};
+use crate::{art, epic::CDN as EPIC, microsoft, riot, steam};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -326,9 +326,17 @@ fn client() -> Agent {
 }
 
 fn fetch(client: &Agent, url: &str, limit: u64) -> Fetch {
-    let allowed = [TDB, RAW, EPIC, microsoft::CATALOG, microsoft::IMAGES]
-        .iter()
-        .any(|host| url.starts_with(host))
+    let allowed = [
+        TDB,
+        RAW,
+        EPIC,
+        microsoft::CATALOG,
+        microsoft::IMAGES,
+        steam::SEARCH,
+        steam::COVERS,
+    ]
+    .iter()
+    .any(|host| url.starts_with(host))
         || url == riot::CONFIG
         || riot::cdn(url);
     if !allowed {
@@ -508,7 +516,7 @@ impl Downloader {
     }
 
     fn find(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
-        if lookup.url.is_some() || matches!(lookup.system, "riot" | "microsoft") {
+        if lookup.url.is_some() || matches!(lookup.system, "riot" | "microsoft" | "steam") {
             let system = lookup.system;
             if self
                 .store_retry
@@ -523,6 +531,7 @@ impl Downloader {
             let result = match &lookup.url {
                 Some(url) => Self::direct_images(&[(url.clone(), false)], get),
                 None if system == "riot" => self.riot(lookup, get),
+                None if system == "steam" => Self::steam(lookup, get),
                 None => Self::microsoft(lookup, get),
             };
             if result.as_ref().is_err_and(|e| e.retryable()) {
@@ -599,6 +608,19 @@ impl Downloader {
             return Ok(None);
         };
         Self::direct_images(&[(poster, false)], get)
+    }
+
+    /// Steam's store search names the game's app.
+    fn steam(lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let search = format!("{}{}", steam::SEARCH, encode(&lookup.name));
+        let Some(results) = json(&search, get)? else {
+            return Ok(None);
+        };
+        let covers: Vec<_> = steam::covers(&results, &lookup.name)
+            .into_iter()
+            .map(|url| (url, false))
+            .collect();
+        Self::direct_images(&covers, get)
     }
 
     fn github(
