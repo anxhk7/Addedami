@@ -46,6 +46,13 @@ fn import_notice_distinguishes_existing_cards_and_pending_matches() {
         "No new cards. 1 file needs review. Saved 1 file path."
     );
     assert!(!import_notice(&rescanned, &rescanned, saved.into()).contains("needs review"));
+    // The review banner is hidden with the emulators, so the message says why.
+    rescanned.off.insert("emulators");
+    assert_eq!(
+        import_notice(lib, &rescanned, saved.into()),
+        "No new cards. 1 file needs review. Saved 1 file path. \
+         Turn on Emulators in Emulators & folders to see everything you added."
+    );
 }
 
 #[test]
@@ -1372,4 +1379,133 @@ fn renaming_an_added_program_looks_for_its_cover_again() {
             thread::sleep(std::time::Duration::from_millis(5));
         }
     }
+}
+
+#[test]
+fn kind_chips_hide_cards_everywhere_and_are_remembered() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let mut ui = Preview::isolated(root.clone());
+    let file = |name: &str| {
+        let path = root.path().join(name);
+        fs::write(&path, []).unwrap();
+        path
+    };
+    let location = ui.app.location.clone();
+    let save = |change| location.run(change, None).unwrap();
+    save(Change::Emulator("mgba".into(), Some(file("mGBA.exe"))));
+    save(Change::AddPaths(vec![file("Puzzle.gba")]));
+    save(Change::AddPrograms(
+        vec![file("soh.exe"), file("Sonic Forces.exe")],
+        true,
+    ));
+    save(Change::AddPrograms(vec![file("Discord.exe")], false));
+    let wait = |ui: &mut Preview| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.app.scan.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+            ui.frame(vec![]);
+        }
+        assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    };
+    let names = |ui: &Preview| -> Vec<_> {
+        let games = ui.app.visible.iter().map(|&i| &ui.app.lib.games[i]);
+        games.map(|g| g.name.clone()).collect()
+    };
+    let ctx = ui.ctx.clone();
+    ui.app.run(&ctx, Change::Refresh);
+    wait(&mut ui);
+    assert_eq!(names(&ui), ["Puzzle", "soh", "Sonic Forces"]);
+
+    // The first-run welcome asks, and its chips fit the smallest window.
+    let size = vec2(800., 540.);
+    ui.app.lib.first_run = true;
+    let frame = ui.frame_at(size, vec![]);
+    for (_, label) in library::KINDS {
+        // The sidebar may list a tab of the same name.
+        let mut found = text_positions(&frame, label).into_iter();
+        let chip = found.rfind(|r| r.left() > 215.).expect(label);
+        assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(chip));
+    }
+    ui.click(size, text_positions(&frame, "PC ports")[0].center());
+    wait(&mut ui);
+    assert_eq!(names(&ui), ["Puzzle", "Sonic Forces"]);
+    assert_eq!(ui.app.counts.get("PC"), Some(&1));
+    ui.app.lib.first_run = false;
+
+    // Settings has the same chips. A tab with nothing left falls back.
+    ui.app.filter = "Game Boy Advance";
+    ui.app.filter_games();
+    ui.app.settings = true;
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    ui.click(size, text_positions(&frame, "Emulators")[0].center());
+    wait(&mut ui);
+    assert_eq!(ui.app.filter, "All games");
+    assert_eq!(names(&ui), ["Sonic Forces"]);
+    assert_eq!(ui.app.all_games_count(), 1);
+
+    // A restart remembers, and an add that stays out of sight says why.
+    let mut ui = Preview::isolated(root.clone());
+    ui.app.run(&ctx, Change::Refresh);
+    wait(&mut ui);
+    assert_eq!(names(&ui), ["Sonic Forces"]);
+    ui.app.run(&ctx, Change::AddPaths(vec![file("Racer.gba")]));
+    wait(&mut ui);
+    assert_eq!(names(&ui), ["Sonic Forces"]);
+    let notice = ui.app.notice.as_deref().unwrap();
+    assert!(notice.contains("Turn on Emulators in"), "{notice}");
+
+    // Turning a kind back on brings its cards back.
+    ui.app.run(&ctx, Change::Show(HashSet::new()));
+    wait(&mut ui);
+    assert_eq!(names(&ui), ["Puzzle", "Racer", "soh", "Sonic Forces"]);
+
+    // Favorites and Hidden leave out what is turned off.
+    let edit = |ui: &mut Preview, name: &str, edits| {
+        let index = ui.app.lib.games.iter().position(|g| g.name == name);
+        let index = index.expect(name);
+        let path = ui.app.lib.games[index].path.clone();
+        ui.app.run(&ctx, Change::Edit(index, path, edits));
+        wait(ui);
+    };
+    let favorite = Edits {
+        favorite: Some(true),
+        ..Default::default()
+    };
+    let hidden = Edits {
+        hidden: Some(true),
+        ..Default::default()
+    };
+    edit(&mut ui, "soh", favorite);
+    edit(&mut ui, "Racer", hidden);
+    assert_eq!((ui.app.favorites, ui.app.hidden), (1, 1));
+    ui.app
+        .run(&ctx, Change::Show(HashSet::from(["emulators", "ports"])));
+    wait(&mut ui);
+    assert_eq!((ui.app.favorites, ui.app.hidden), (0, 0));
+    for view in ["Favorites", "Hidden"] {
+        ui.app.filter = view;
+        ui.app.filter_games();
+        assert!(ui.app.visible.is_empty(), "{view}");
+    }
+    ui.app.filter = "All games";
+    ui.app.filter_games();
+    assert_eq!(names(&ui), ["Sonic Forces"]);
+
+    // A new name can make a card a port, which is turned off.
+    let port = Edits {
+        title: Some("Sonic Project-06".into()),
+        ..Default::default()
+    };
+    edit(&mut ui, "Sonic Forces", port);
+    assert!(ui.app.visible.is_empty());
+
+    // With nothing in Hidden either, the empty library leads to the chips.
+    let frame = ui.frame_at(size, vec![]);
+    assert!(text_positions(&frame, "Show hidden games").is_empty());
+    let mut found = text_positions(&frame, "Emulators & folders").into_iter();
+    let button = found.find(|r| r.left() > 215.).unwrap();
+    ui.click(size, button.center());
+    assert!(ui.app.settings);
 }

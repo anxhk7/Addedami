@@ -46,6 +46,7 @@ impl App {
         if !self.lib.first_run || (self.lib.games.is_empty() && self.lib.legacy.count() == 0) {
             return;
         }
+        let mut change = None;
         Frame::new()
             .fill(NAVY)
             .corner_radius(10)
@@ -57,6 +58,10 @@ impl App {
                         .strong()
                         .color(MINT),
                 );
+                change = ui
+                    .add_enabled_ui(self.scan.is_none(), |ui| kind_chips(ui, &self.lib.off))
+                    .inner;
+                ui.colored_label(MUTED, "Change this later in Emulators & folders.");
                 let profile = &self.lib.legacy;
                 let live = profile.count() > 0;
                 if live {
@@ -87,6 +92,9 @@ impl App {
                 });
             });
         ui.add_space(8.);
+        if let Some(change) = change {
+            self.run(ui.ctx(), change);
+        }
     }
 
     pub(super) fn backup_dialog(&mut self, ctx: &Context) {

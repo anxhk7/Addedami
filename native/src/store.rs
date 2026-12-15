@@ -1,7 +1,7 @@
 use crate::library::{self, Folder, Legacy, Library, Sources, key, options::LaunchSettings};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -16,7 +16,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 7;
+const VERSION: i64 = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewLayout {
@@ -72,6 +72,8 @@ pub enum Change {
     Launch(usize, PathBuf, String, LaunchSettings),
     Cover(usize, PathBuf, Option<PathBuf>),
     Downloads(bool),
+    /// The `library::KINDS` to turn off; the rest are shown.
+    Show(HashSet<&'static str>),
     Import(Arc<Legacy>),
     UseLive,
 }
@@ -82,6 +84,7 @@ pub enum Update {
     Edited(usize, Edits),
     Launch(usize, LaunchSettings),
     Cover(usize),
+    Shown(HashSet<&'static str>),
 }
 
 // While import paths are being checked, closing the window can cancel the
@@ -228,6 +231,10 @@ fn run_at(
     if let Change::Edit(index, path, edits) = change {
         db.save_edit(&path, &edits)?;
         return Ok(Update::Edited(index, edits));
+    }
+    if let Change::Show(off) = change {
+        db.save_kinds_off(&off)?;
+        return Ok(Update::Shown(off));
     }
     if let Change::Cover(index, game, source) = change {
         db.set_cover(&game, source.as_deref())?;
@@ -439,11 +446,14 @@ impl Store {
                     "CREATE TABLE view_layouts (view TEXT PRIMARY KEY, layout TEXT NOT NULL);",
                 )?;
             }
-            tx.execute_batch(
-                "CREATE TABLE programs (id TEXT PRIMARY KEY, path TEXT NOT NULL,
-                 target TEXT NOT NULL, arguments TEXT NOT NULL, start_in TEXT,
-                 game INTEGER NOT NULL);",
-            )?;
+            if version < 7 {
+                tx.execute_batch(
+                    "CREATE TABLE programs (id TEXT PRIMARY KEY, path TEXT NOT NULL,
+                     target TEXT NOT NULL, arguments TEXT NOT NULL, start_in TEXT,
+                     game INTEGER NOT NULL);",
+                )?;
+            }
+            tx.execute_batch("CREATE TABLE kinds_off (id TEXT PRIMARY KEY);")?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
         }
@@ -585,6 +595,28 @@ impl Store {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn kinds_off(&self) -> Result<HashSet<&'static str>> {
+        let mut stmt = self.0.prepare("SELECT id FROM kinds_off")?;
+        let saved = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<HashSet<String>>>()?;
+        Ok(library::KINDS
+            .iter()
+            .map(|&(id, _)| id)
+            .filter(|&id| saved.contains(id))
+            .collect())
+    }
+
+    pub fn save_kinds_off(&mut self, off: &HashSet<&'static str>) -> Result<()> {
+        let tx = self.0.transaction()?;
+        tx.execute("DELETE FROM kinds_off", [])?;
+        for id in off {
+            tx.execute("INSERT INTO kinds_off VALUES (?)", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn view_layouts(&self) -> Result<HashMap<String, ViewLayout>> {
@@ -924,6 +956,7 @@ impl Store {
             | Change::Backup
             | Change::Restore(..)
             | Change::Refresh
+            | Change::Show(_)
             | Change::Edit(..)
             | Change::Launch(..)
             | Change::Cover(..) => unreachable!(),

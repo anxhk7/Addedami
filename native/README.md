@@ -62,6 +62,12 @@ The Rust app saves its own changes in
 - Click a card to play. For an automatically detected executable, verify
   its path the first time you use it each session. A matching filename
   alone cannot establish that a file is trustworthy.
+- Under **What should Addedami show?**, click a chip to show or hide
+  **Emulators**, **PC ports**, **Steam**, **Epic Games**, **GOG**, **Riot
+  Games**, **Microsoft Store**, **Other PC games** or **Programs**, in any mix.
+  The first-run welcome asks, and the chips stay in **Emulators & folders**.
+  Hidden kinds leave every view and count. Scans still find them, and their
+  edits are kept for when you turn them back on.
 - Open **Emulators & folders** to choose a recognized executable or attach a
   games folder to it. These choices survive restarts. The **Scan notes**
   tab lists problems and cached disc header counts. When a scan finds an
@@ -579,7 +585,7 @@ with **Locate** or restoring over a healthy library. If the backup fails,
 the operation stops. Individual edits do not trigger automatic backups.
 
 Backups include native paths, game edits, matches, chosen covers, the cover
-download setting and any imported snapshot. Games, emulators, downloaded
+download setting, what Addedami shows and any imported snapshot. Games, emulators, downloaded
 artwork and the original 0.3.0 profile stay separate. Restoring a backup
 made in live mode reads the **current** 0.3.0 profile again.
 
@@ -600,6 +606,7 @@ backup to another drive. Put it back in this folder to restore it.
 Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
 and per-view layouts. Addedami saves a backup before upgrading an existing library.
 Older builds that support only earlier versions cannot open version 6.
+Version 7 added programs and version 8 added what Addedami shows.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 

@@ -66,11 +66,11 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
         .filter(|g| !g.hidden)
         .map(|g| library::key(&g.path))
         .collect();
-    let added = current
+    let added: Vec<_> = current
         .games
         .iter()
         .filter(|g| !g.hidden && !before.contains(&library::key(&g.path)))
-        .count();
+        .collect();
     let pending: HashSet<_> = previous
         .pending
         .iter()
@@ -81,16 +81,32 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
         .iter()
         .filter(|f| !pending.contains(&library::key(&f.path)))
         .count();
-    let cards = match added {
+    let cards = match added.len() {
         0 => "No new cards.".into(),
         1 => "1 new card.".into(),
         n => format!("{n} new cards."),
     };
-    match review {
+    let off: Vec<_> = library::KINDS
+        .iter()
+        .filter(|(id, _)| {
+            // Files to review are ROMs, and their banner hides with the emulators.
+            current.off.contains(id)
+                && (added.iter().any(|g| g.kind() == *id) || (*id == "emulators" && review > 0))
+        })
+        .map(|&(_, label)| label)
+        .collect();
+    let mut notice = match review {
         0 => format!("{cards} {report}"),
         1 => format!("{cards} 1 file needs review. {report}"),
         n => format!("{cards} {n} files need review. {report}"),
+    };
+    if !off.is_empty() {
+        notice += &format!(
+            " Turn on {} in Emulators & folders to see everything you added.",
+            off.join(", ")
+        );
     }
+    notice
 }
 
 pub struct App {
@@ -373,6 +389,7 @@ impl App {
                             }
                             return;
                         }
+                        Update::Shown(off) => self.lib.off = off,
                         Update::Edited(index, edits) => {
                             let game = &mut self.lib.games[index];
                             let renamed = game.edits.title != edits.title;
@@ -395,6 +412,9 @@ impl App {
                     self.hidden = 0;
                     self.favorites = 0;
                     for game in &self.lib.games {
+                        if !self.lib.shows(game) {
+                            continue;
+                        }
                         if game.hidden {
                             self.hidden += 1;
                             continue;
@@ -447,7 +467,7 @@ impl App {
         self.visible.clear();
         for &i in &self.order {
             let game = &self.lib.games[i];
-            if game.hidden != (self.filter == "Hidden") {
+            if game.hidden != (self.filter == "Hidden") || !self.lib.shows(game) {
                 continue;
             }
             let matches = match self.filter {
@@ -468,7 +488,7 @@ impl App {
 
     fn all_games_count(&self) -> usize {
         let programs = self.counts.get("Programs").copied().unwrap_or(0);
-        self.lib.games.len() - self.hidden - programs
+        self.counts.values().sum::<usize>() - programs
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
@@ -593,7 +613,7 @@ impl App {
                 }
             });
         }
-        if !self.lib.pending.is_empty() {
+        if !self.lib.pending.is_empty() && !self.lib.off.contains("emulators") {
             ui.horizontal(|ui| {
                 let count = self.lib.pending.len();
                 ui.colored_label(
@@ -639,17 +659,33 @@ impl App {
                         self.settings = true;
                     }
                 } else {
+                    // Hidden would be empty too, so lead to the chips instead.
+                    let turned_off =
+                        self.filter == "All games" && self.hidden == 0 && !self.lib.off.is_empty();
                     let (title, tip) = match self.filter {
                         "Favorites" => (
                             "No favorites yet",
                             "Right-click a game or press F to add it here.",
                         ),
                         "Hidden" => ("No hidden games", "Games you hide will appear here."),
+                        _ if turned_off => (
+                            "No visible games",
+                            "Turn on more to show in Emulators & folders.",
+                        ),
+                        _ if !self.lib.off.is_empty() => (
+                            "No visible games",
+                            "Check Hidden, or turn on more to show in Emulators & folders.",
+                        ),
                         _ => ("No visible games", "Check Hidden or add a games folder."),
                     };
                     ui.heading(title);
                     ui.colored_label(MUTED, tip);
-                    if ui
+                    if turned_off {
+                        if ui.button("Emulators & folders").clicked() {
+                            self.scan_notes = false;
+                            self.settings = true;
+                        }
+                    } else if ui
                         .button(if self.filter == "All games" {
                             "Show hidden games"
                         } else {
@@ -1038,6 +1074,11 @@ impl App {
             ui.colored_label(Color32::LIGHT_RED, message);
         }
         ui.add_enabled_ui(self.scan.is_none(), |ui| {
+            if !lib.recovery_needed
+                && let Some(change) = kind_chips(ui, &lib.off)
+            {
+                action = Some(change);
+            }
             let mut downloads = lib.downloads;
             if ui
                 .checkbox(&mut downloads, "Download missing covers automatically")
@@ -1451,6 +1492,28 @@ impl App {
             self.rename = Some((index, title));
         }
     }
+}
+
+/// One chip per kind of card, any mix. Returns the change a click asks for.
+fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
+    let mut change = None;
+    ui.label(RichText::new("What should Addedami show?").strong());
+    ui.horizontal_wrapped(|ui| {
+        for (id, label) in library::KINDS {
+            let shown = !off.contains(id);
+            let text = RichText::new(label).color(if shown { PEARL } else { MUTED });
+            if ui.add(Button::new(text).selected(shown)).clicked() {
+                let mut off = off.clone();
+                if shown {
+                    off.insert(id);
+                } else {
+                    off.remove(id);
+                }
+                change = Some(Change::Show(off));
+            }
+        }
+    });
+    change
 }
 
 fn pick_games() -> Option<Vec<PathBuf>> {
