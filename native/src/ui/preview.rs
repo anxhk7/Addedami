@@ -83,14 +83,27 @@ pub(super) fn text_positions(frame: &FullOutput, label: &str) -> Vec<Rect> {
 /// Where a console's logo is drawn.
 #[cfg(test)]
 pub(super) fn logo_position(ui: &Preview, frame: &FullOutput, name: &str) -> Rect {
-    let logo = ui.app.logos[name].texture.id();
-    let mut shapes = frame.shapes.iter();
+    image_positions(frame, ui.app.logos[name].texture.id())[0]
+}
+
+#[cfg(test)]
+pub(super) fn image_positions(frame: &FullOutput, image: TextureId) -> Vec<Rect> {
+    let shapes = frame.shapes.iter();
     shapes
-        .find_map(|item| match &item.shape {
-            Shape::Mesh(mesh) if mesh.texture_id == logo => Some(mesh.calc_bounds()),
+        .filter_map(|item| match &item.shape {
+            Shape::Mesh(mesh) if mesh.texture_id == image => Some(mesh.calc_bounds()),
+            // How buttons draw theirs.
+            Shape::Rect(rect)
+                if rect
+                    .brush
+                    .as_ref()
+                    .is_some_and(|b| b.fill_texture_id == image) =>
+            {
+                Some(rect.rect)
+            }
             _ => None,
         })
-        .unwrap()
+        .collect()
 }
 
 impl Preview {

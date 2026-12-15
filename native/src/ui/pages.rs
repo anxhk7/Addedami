@@ -1,23 +1,26 @@
 //! Pages the user makes: sidebar tabs for games moved there by hand.
 use super::*;
-use crate::store::PageChange;
+use crate::store::{PAGE_ICONS, Page, PageChange};
 
 pub(super) enum PageDialog {
-    /// A new page, or `old` renamed. A new page can take one game with it.
-    Name {
-        old: Option<String>,
+    /// A new page, or `old` edited. A new page can take one game with it.
+    Edit {
+        old: Option<Page>,
         game: Option<usize>,
-        name: String,
+        page: Page,
     },
     Remove(String),
 }
 
 impl PageDialog {
     pub(super) fn new_page(game: Option<usize>) -> Self {
-        Self::Name {
+        Self::Edit {
             old: None,
             game,
-            name: String::new(),
+            page: Page {
+                name: String::new(),
+                icon: PAGE_ICONS[0].0,
+            },
         }
     }
 }
@@ -46,18 +49,20 @@ impl App {
         let mut selected = None;
         let sidebar = self.cursor.area == Area::Sidebar;
         let ready = self.scan.is_none() && !self.lib.recovery_needed;
-        for (name, &count) in self.lib.pages.iter().zip(&self.page_counts) {
-            let tab = nav(ui, name, None, count, self.filter == *name, sidebar, reveal);
+        for (page, &count) in self.lib.pages.iter().zip(&self.page_counts) {
+            let name = &page.name;
+            let icon = self.page_icons.get(page.icon);
+            let tab = nav(ui, name, icon, count, self.filter == *name, sidebar, reveal);
             if tab.clicked() {
                 selected = Some(name.clone());
             }
             if ready {
                 tab.context_menu(|ui| {
-                    if ui.button("Rename page…").clicked() {
-                        self.page_dialog = Some(PageDialog::Name {
-                            old: Some(name.clone()),
+                    if ui.button("Edit page…").clicked() {
+                        self.page_dialog = Some(PageDialog::Edit {
+                            old: Some(page.clone()),
                             game: None,
-                            name: name.clone(),
+                            page: page.clone(),
                         });
                         ui.close();
                     } else if ui.button("Remove page…").clicked() {
@@ -78,7 +83,7 @@ impl App {
         ui.add_enabled_ui(!self.lib.recovery_needed, |ui| {
             ui.menu_button("Move to page", |ui| {
                 ScrollArea::vertical().max_height(250.).show(ui, |ui| {
-                    for (i, name) in self.lib.pages.iter().enumerate() {
+                    for (i, Page { name, .. }) in self.lib.pages.iter().enumerate() {
                         let here = current == Some(i);
                         if ui.add(Button::new(name).selected(here)).clicked() && !here {
                             target = Some(Some(name.clone()));
@@ -114,29 +119,56 @@ impl App {
         let modal = Modal::new(Id::new("page")).show(ctx, |ui| {
             ui.set_width(340.);
             match dialog {
-                PageDialog::Name { old, game, name } => {
+                PageDialog::Edit { old, game, page } => {
                     ui.heading(if old.is_some() {
-                        "Rename page"
+                        "Edit page"
                     } else {
                         "New page"
                     });
-                    ui.add(
-                        TextEdit::singleline(name)
+                    let current = old.as_ref().map(|page| page.name.as_str());
+                    let field = ui.add(
+                        TextEdit::singleline(&mut page.name)
                             // Its own caret, not the last page's.
-                            .id_salt(&*old)
+                            .id_salt(current)
                             .hint_text("Page name")
                             .desired_width(f32::INFINITY)
                             .char_limit(store::MAX_PAGE_NAME),
-                    )
-                    .request_focus();
-                    let checked = store::page_name(name, &self.lib.pages, old.as_deref());
-                    // The Enter that opened the dialog must not save the old name.
-                    let ready = ready && checked.as_ref().ok() != old.as_ref();
+                    );
+                    // Elsewhere, Enter presses the focused icon or button.
+                    let enter = (field.has_focus() || field.lost_focus())
+                        && ui.input(|i| i.key_pressed(Key::Enter));
+                    // Typing works at once, and Tab still reaches the icons.
+                    if ui.memory(|m| m.focused().is_none()) {
+                        field.request_focus();
+                    }
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.;
+                        ui.spacing_mut().button_padding = Vec2::splat(7.);
+                        for (id, label) in PAGE_ICONS {
+                            let image = Image::from_texture((
+                                self.page_icons[id].texture.id(),
+                                Vec2::splat(20.),
+                            ));
+                            let chosen = page.icon == id;
+                            let image = image.tint(if chosen { PEARL } else { MUTED });
+                            let button = Button::image(image).selected(chosen);
+                            if ui.add(button).on_hover_text(label).clicked() {
+                                page.icon = id;
+                            }
+                        }
+                    });
+                    let checked =
+                        store::page_name(&page.name, &self.lib.pages, current).map(|name| Page {
+                            name,
+                            icon: page.icon,
+                        });
+                    // The Enter that opened the dialog must not save it unchanged.
+                    let ready = ready && old.as_ref() != checked.as_ref().ok();
                     // Always drawn, so the buttons don't move while typing.
                     ui.colored_label(
                         MUTED,
                         match checked {
-                            Err(problem) if !name.trim().is_empty() => problem,
+                            Err(problem) if !page.name.trim().is_empty() => problem,
                             _ => "Right-click a game to move it to a page.",
                         },
                     );
@@ -146,14 +178,14 @@ impl App {
                         let clicked = ui
                             .add_enabled(ready && checked.is_ok(), Button::new(save))
                             .clicked();
-                        if let Ok(name) = checked
+                        if let Ok(page) = checked
                             && ready
-                            && (clicked || ui.input(|i| i.key_pressed(Key::Enter)))
+                            && (clicked || enter)
                         {
                             change = Some(match old.take() {
-                                Some(old) => PageChange::Rename(old, name),
+                                Some(old) => PageChange::Edit(old.name, page),
                                 None => PageChange::Add(
-                                    name,
+                                    page,
                                     game.map(|i| (i, self.lib.games[i].path.clone())),
                                 ),
                             });
@@ -189,19 +221,21 @@ impl App {
     pub(super) fn page_changed(&mut self, change: PageChange) {
         let lib = &mut self.lib;
         match change {
-            PageChange::Add(name, game) => {
+            PageChange::Add(page, game) => {
+                let name = &page.name;
                 if let Some((index, _)) = game {
                     lib.games[index].edits.page = Some(name.clone());
                 } else {
                     self.filter = name.clone();
                     self.query.clear();
                 }
-                lib.pages.push(name);
+                lib.pages.push(page);
             }
-            PageChange::Rename(old, new) => {
-                for page in &mut lib.pages {
-                    if *page == old {
-                        *page = new.clone();
+            PageChange::Edit(old, page) => {
+                let new = page.name.clone();
+                for saved in &mut lib.pages {
+                    if saved.name == old {
+                        *saved = page.clone();
                     }
                 }
                 for game in &mut lib.games {
@@ -217,14 +251,14 @@ impl App {
                 }
             }
             PageChange::Remove(name) => {
-                lib.pages.retain(|page| *page != name);
+                lib.pages.retain(|page| page.name != name);
                 for game in &mut lib.games {
                     game.edits.page.take_if(|page| *page == name);
                 }
                 lib.view_layouts.remove(&name);
             }
         }
-        lib.pages.sort_by_key(|page| page.to_lowercase());
+        lib.pages.sort_by_key(|page| page.name.to_lowercase());
     }
 }
 

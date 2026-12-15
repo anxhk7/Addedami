@@ -115,6 +115,8 @@ pub struct App {
     logo: TextureHandle,
     /// Console and store logos, by the name of their tab.
     logos: HashMap<&'static str, logos::Logo>,
+    /// The icons a page can have, by ID.
+    page_icons: HashMap<&'static str, logos::Logo>,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
     saving: Option<store::PendingSave>,
@@ -219,6 +221,7 @@ impl App {
             location,
             logo: ctx.load_texture("Addedami", image, TextureOptions::LINEAR),
             logos: logos::load(ctx),
+            page_icons: logos::page_icons(ctx),
             lib: Box::default(),
             scan: None,
             saving: None,
@@ -442,7 +445,7 @@ impl App {
                     }
                     if !VIEWS.contains(&self.filter.as_str())
                         && !self.counts.contains_key(self.filter.as_str())
-                        && !self.lib.pages.contains(&self.filter)
+                        && !self.lib.pages.iter().any(|page| page.name == self.filter)
                     {
                         self.filter = "All games".into();
                     }
@@ -491,7 +494,7 @@ impl App {
                 "Hidden" => true,
                 "Favorites" => game.favorite,
                 tab => match self.lib.page(game) {
-                    Some(page) => self.lib.pages[page] == tab,
+                    Some(page) => self.lib.pages[page].name == tab,
                     None => catalog::system_name(game.system) == tab,
                 },
             };
@@ -691,7 +694,7 @@ impl App {
                             "Right-click a game or press F to add it here.",
                         ),
                         "Hidden" => ("No hidden games", "Games you hide will appear here."),
-                        page if self.lib.pages.iter().any(|p| p == page) => (
+                        page if self.lib.pages.iter().any(|p| p.name == page) => (
                             "Nothing to show on this page",
                             "Right-click a game and choose Move to page.",
                         ),
@@ -1846,8 +1849,8 @@ fn nav(
         }
         bounds.min.x = rect.right() + 8.;
     }
-    header::title(p, bounds, name, color, 15.);
-    res
+    let (_, cut) = header::title(p, bounds, name, color, 15.);
+    if cut { res.on_hover_text(name) } else { res }
 }
 
 #[derive(Default)]

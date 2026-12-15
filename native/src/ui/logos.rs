@@ -1,17 +1,25 @@
-//! Console and store logos, which stand in for names in the sidebar.
+//! Console and store logos, which stand in for names in the sidebar, and the
+//! icons of pages.
 use super::*;
 
-macro_rules! logos {
-    ($($id:literal)*) => {
-        [$(($id, include_bytes!(concat!("../../assets/logos/", $id, ".png")).as_slice())),*]
+macro_rules! images {
+    ($folder:literal: $($id:literal)*) => {
+        [$((
+            $id,
+            include_bytes!(concat!("../../assets/", $folder, "/", $id, ".png")).as_slice(),
+        )),*]
     };
 }
 
 /// By system ID. Tabs without one show their name.
-const LOGOS: [(&str, &[u8]); 26] = logos![
+const LOGOS: [(&str, &[u8]); 26] = images!["logos":
     "gamecube" "wii" "wiiu" "ps1" "ps2" "psp" "ps3" "saturn" "dreamcast" "xbox" "xbox360" "nes"
     "snes" "n64" "gb" "gbc" "gba" "nds" "n3ds" "genesis" "atari2600" "atari5200" "atari7800"
     "jaguar" "steam" "epic"
+];
+/// By the ID in `store::PAGE_ICONS`.
+const PAGE_ICONS: [(&str, &[u8]); 8] = images!["page-icons":
+    "library" "games" "apps" "work" "star" "music" "film" "code"
 ];
 /// Keep their own colors. The rest are white, to take the tab's text color.
 pub(super) const BADGES: [&str; 4] = ["gba", "genesis", "steam", "epic"];
@@ -29,19 +37,38 @@ pub(super) struct Logo {
 
 /// Every logo, by the name of its tab.
 pub(super) fn load(ctx: &Context) -> HashMap<&'static str, Logo> {
-    // The files are three times the size shown, so they are shrunk smoothly.
-    let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
     LOGOS
         .iter()
         .map(|&(id, png)| {
             let logo = Logo {
-                texture: ctx.load_texture(id, decode(png), options),
+                texture: texture(ctx, id, png),
                 badge: BADGES.contains(&id),
                 symbol: SYMBOLS.contains(&id),
             };
             (catalog::system_name(id), logo)
         })
         .collect()
+}
+
+/// Every page icon, by ID.
+pub(super) fn page_icons(ctx: &Context) -> HashMap<&'static str, Logo> {
+    PAGE_ICONS
+        .iter()
+        .map(|&(id, png)| {
+            let logo = Logo {
+                texture: texture(ctx, id, png),
+                badge: false,
+                symbol: true,
+            };
+            (id, logo)
+        })
+        .collect()
+}
+
+/// The files are three times the size shown, so they are shrunk smoothly.
+fn texture(ctx: &Context, id: &str, png: &[u8]) -> TextureHandle {
+    let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
+    ctx.load_texture(id, decode(png), options)
 }
 
 pub(super) fn decode(png: &[u8]) -> ColorImage {

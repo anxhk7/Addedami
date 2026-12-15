@@ -72,7 +72,7 @@ fn check(db: &Connection) -> Result<()> {
         (6, "view_layouts", "view,layout"),
         (7, "programs", "id,path,target,arguments,start_in,game"),
         (8, "kinds_off", "id"),
-        (9, "pages", "name"),
+        (9, "pages", if version < 10 { "name" } else { "name,icon" }),
     ] {
         if since > version {
             continue;

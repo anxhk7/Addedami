@@ -16,7 +16,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 9;
+const VERSION: i64 = 10;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewLayout {
@@ -44,6 +44,25 @@ impl ViewLayout {
 
 pub const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
 pub const MAX_PAGE_NAME: usize = 40;
+/// The icons a page can have, as saved and as shown.
+pub const PAGE_ICONS: [(&str, &str); 8] = [
+    ("library", "Library"),
+    ("games", "Games"),
+    ("apps", "Apps"),
+    ("work", "Work"),
+    ("star", "Star"),
+    ("music", "Music"),
+    ("film", "Film"),
+    ("code", "Code"),
+];
+
+/// A sidebar tab the user made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    pub name: String,
+    /// One of `PAGE_ICONS`.
+    pub icon: &'static str,
+}
 
 /// The sidebar tabs Addedami makes itself.
 fn built_in_views() -> impl Iterator<Item = &'static str> {
@@ -54,7 +73,7 @@ fn built_in_views() -> impl Iterator<Item = &'static str> {
 /// two may share one. `current` is the name of a page being renamed.
 pub fn page_name(
     name: &str,
-    pages: &[String],
+    pages: &[Page],
     current: Option<&str>,
 ) -> std::result::Result<String, &'static str> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -67,7 +86,7 @@ pub fn page_name(
         Err("Addedami has its own tab with that name.")
     } else if pages
         .iter()
-        .any(|page| Some(page.as_str()) != current && page.to_lowercase() == lower)
+        .any(|page| Some(page.name.as_str()) != current && page.name.to_lowercase() == lower)
     {
         Err("You already have a page with that name.")
     } else {
@@ -87,8 +106,9 @@ pub struct Edits {
 #[derive(Clone)]
 pub enum PageChange {
     /// A new page, and the game that moves there with it.
-    Add(String, Option<(usize, PathBuf)>),
-    Rename(String, String),
+    Add(Page, Option<(usize, PathBuf)>),
+    /// The name of a page, and what it becomes.
+    Edit(String, Page),
     Remove(String),
 }
 
@@ -501,10 +521,13 @@ impl Store {
             if version < 8 {
                 tx.execute_batch("CREATE TABLE kinds_off (id TEXT PRIMARY KEY);")?;
             }
-            tx.execute_batch(
-                "CREATE TABLE pages (name TEXT PRIMARY KEY);
-                 ALTER TABLE edits ADD COLUMN page TEXT;",
-            )?;
+            if version < 9 {
+                tx.execute_batch(
+                    "CREATE TABLE pages (name TEXT PRIMARY KEY);
+                     ALTER TABLE edits ADD COLUMN page TEXT;",
+                )?;
+            }
+            tx.execute_batch("ALTER TABLE pages ADD COLUMN icon TEXT NOT NULL DEFAULT 'library';")?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
         }
@@ -670,12 +693,19 @@ impl Store {
         Ok(())
     }
 
-    pub fn pages(&self) -> Result<Vec<String>> {
-        let mut stmt = self.0.prepare("SELECT name FROM pages")?;
+    pub fn pages(&self) -> Result<Vec<Page>> {
+        let mut stmt = self.0.prepare("SELECT name,icon FROM pages")?;
         let mut pages = stmt
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
-        pages.sort_by_key(|page| page.to_lowercase());
+            .query_map([], |r| {
+                let saved: String = r.get(1)?;
+                let mut icons = PAGE_ICONS.iter().map(|&(id, _)| id);
+                Ok(Page {
+                    name: r.get(0)?,
+                    icon: icons.find(|id| *id == saved).unwrap_or(PAGE_ICONS[0].0),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        pages.sort_by_key(|page| page.name.to_lowercase());
         Ok(pages)
     }
 
@@ -683,9 +713,9 @@ impl Store {
         let pages = self.pages()?;
         let tx = self.0.transaction()?;
         match change {
-            PageChange::Add(name, game) => {
-                let name = &page_name(name, &pages, None)?;
-                tx.execute("INSERT INTO pages VALUES (?)", [name])?;
+            PageChange::Add(page, game) => {
+                let name = &page_name(&page.name, &pages, None)?;
+                tx.execute("INSERT INTO pages VALUES (?,?)", params![name, page.icon])?;
                 if let Some((_, path)) = game {
                     tx.execute(
                         "INSERT INTO edits (id,page) VALUES (?,?)
@@ -694,9 +724,13 @@ impl Store {
                     )?;
                 }
             }
-            PageChange::Rename(old, new) => {
-                let new = &page_name(new, &pages, Some(old))?;
-                if tx.execute("UPDATE pages SET name=? WHERE name=?", [new, old])? != 1 {
+            PageChange::Edit(old, page) => {
+                let new = &page_name(&page.name, &pages, Some(old))?;
+                let saved = tx.execute(
+                    "UPDATE pages SET name=?, icon=? WHERE name=?",
+                    params![new, page.icon, old],
+                )?;
+                if saved != 1 {
                     return Err("The page is no longer saved. Scan again.".into());
                 }
                 tx.execute("UPDATE edits SET page=? WHERE page=?", [new, old])?;
