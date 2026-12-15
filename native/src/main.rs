@@ -5,6 +5,7 @@ mod catalog;
 mod config;
 mod disc;
 mod epic;
+mod gog;
 mod icons;
 mod identify;
 mod library;

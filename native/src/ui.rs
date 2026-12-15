@@ -674,8 +674,9 @@ impl App {
             system if self.filter != catalog::system_name(system) => (172., 1.33),
             "snes" | "n64" => (265., 0.72),
             "ps1" | "dreamcast" | "nds" | "n3ds" | "gb" | "gbc" | "gba" => (215., 1.0),
-            // Steam's portrait art is 600x900.
+            // Steam's portrait art is 600x900, GOG Galaxy's 342x482.
             "steam" => (172., 1.5),
+            "gog" => (172., 1.41),
             _ => (172., 1.33),
         };
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
@@ -1609,6 +1610,17 @@ impl App {
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
                 ui.set_max_width(460.);
                 match &game.runner {
+                    library::Runner::Store { client, .. } if game.system == "gog" => {
+                        ui.heading("Use this GOG game?");
+                        ui.label(
+                            "Addedami found this game in GOG's list of installs. \
+                            Only play if you recognize the file and its arguments.",
+                        );
+                        ui.colored_label(MINT, client.target.display().to_string());
+                        if !client.arguments.is_empty() {
+                            ui.colored_label(MINT, &client.arguments);
+                        }
+                    }
                     library::Runner::Store { client, .. } => {
                         let store = store_name(game.system);
                         ui.heading(format!("Use this copy of {store}?"));

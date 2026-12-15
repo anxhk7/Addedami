@@ -337,6 +337,23 @@ art the launcher's catalog (`Data\Catalog\catcache.bin`) names, downloaded
 from `cdn1.epicgames.com` and kept until the catalog names new art, such as
 a new season's.
 
+### Play GOG games
+
+Addedami finds the games GOG Galaxy or a GOG offline installer installed on
+each scan, from the registry key each install writes under
+`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games`. They appear under **GOG** and
+**All games**. DLC, which gets its own key, is left out.
+
+GOG games have no copy protection, so Play starts the game's own `.exe` with
+the arguments and start folder its key names, without Galaxy. Galaxy's
+playtime, cloud saves and overlay don't run. The first time each session,
+Play shows the game's `.exe` and arguments and asks you to trust them, as
+for a detected emulator: game folders outside Program Files often let any
+program replace the `.exe`. The cover and icon are the
+newest ones Galaxy keeps in `%ProgramData%\GOG.com\Galaxy\webcache`, so
+they follow Galaxy when GOG changes them. A game from an offline installer
+has no cover there and shows its `.exe` icon. Nothing is downloaded.
+
 ## Build the Windows installer
 
 Install NSIS 3 alongside the Windows build tools listed above. In

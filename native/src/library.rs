@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
-    config, epic, retroarch, steam,
+    config, epic, gog, retroarch, steam,
     store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
@@ -195,8 +195,9 @@ pub enum Runner {
     /// Index into `Library::installs`.
     Emulator(usize),
     Program(Arc<Program>),
-    /// Found by Steam or the Epic Games Launcher (the game's system says
-    /// which) and started by the store's own .exe with a link to the game.
+    /// Found by a store (the game's system says which). Steam and Epic
+    /// games start through the store's .exe with a link to the game; GOG
+    /// games start their own .exe.
     Store {
         client: Arc<Program>,
         /// A cached image, or the game's .exe.
@@ -482,6 +483,8 @@ pub fn scan(store: Option<&mut Store>) -> Library {
             Stores {
                 steam: config::steam_roots().collect(),
                 epic: config::epic(),
+                gog: gog::installed(),
+                gog_art: gog::accounts(),
             },
         )
     });
@@ -506,6 +509,9 @@ pub(crate) struct Stores {
     pub steam: Vec<PathBuf>,
     /// The Epic Games Launcher's .exe and its data folder.
     pub epic: Option<(PathBuf, PathBuf)>,
+    pub gog: Vec<gog::Game>,
+    /// GOG Galaxy's image cache, one folder per account.
+    pub gog_art: Vec<PathBuf>,
 }
 
 pub(crate) fn collect_with_stores(
@@ -735,6 +741,7 @@ pub(crate) fn collect_with_stores(
     if let Some((launcher, data)) = stores.epic {
         add_epic(&mut lib, launcher, &data, &mut cache.edits);
     }
+    add_gog(&mut lib, stores.gog, &stores.gog_art, &mut cache.edits);
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -811,6 +818,28 @@ fn add_epic(lib: &mut Library, launcher: PathBuf, data: &Path, edits: &mut HashM
             }),
         };
         let mut game = Game::listed(app.folder, app.name, runner, "epic");
+        if let Some(saved) = edits.remove(&key(&game.path)) {
+            game.apply(saved);
+        }
+        lib.games.push(game);
+    }
+}
+
+fn add_gog(
+    lib: &mut Library,
+    games: Vec<gog::Game>,
+    art: &[PathBuf],
+    edits: &mut HashMap<String, Edits>,
+) {
+    for found in games {
+        let (covers, icon) = gog::art(art, found.id);
+        let runner = Runner::Store {
+            icon: icon.or_else(|| Some(found.program.target.clone())),
+            client: Arc::new(found.program),
+            cover: None,
+        };
+        let mut game = Game::listed(found.folder, found.name, runner, "gog");
+        game.custom = covers;
         if let Some(saved) = edits.remove(&key(&game.path)) {
             game.apply(saved);
         }
