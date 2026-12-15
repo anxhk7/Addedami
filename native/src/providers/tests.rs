@@ -318,6 +318,47 @@ fn store_art_is_fetched_only_from_its_catalog_url() {
 }
 
 #[test]
+fn microsoft_posters_follow_the_stores_catalog() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().join("native"), dir.path().join("legacy"));
+    let poster = format!("{}apps.1.a-b", microsoft::IMAGES);
+    let product = serde_json::json!({"Product": {"LocalizedProperties": [
+        {"Images": [{"ImagePurpose": "Poster", "Uri": poster}]}]}});
+    let lookup = Lookup {
+        system: "microsoft",
+        key: Some("microsoft-9PGW18NPBZV5".into()),
+        name: String::new(),
+        url: None,
+    };
+    let png = dl.download(&lookup, false, &|url, _| {
+        Ok(Some(if url == microsoft::product("9PGW18NPBZV5") {
+            product.to_string().into_bytes()
+        } else {
+            assert_eq!(url, format!("{poster}?w=320"));
+            SAMPLE.to_vec()
+        }))
+    });
+    assert!(png.unwrap().is_some());
+    let file = r"native\covers\microsoft-9PGW18NPBZV5.png";
+    assert!(dir.path().join(file).is_file());
+}
+
+#[test]
+#[ignore = "contacts the Microsoft Store's public catalog using fixed product IDs"]
+fn live_microsoft_posters() {
+    let dir = tempdir().unwrap();
+    let agent = client();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    for id in ["9PGW18NPBZV5", "9NKX70BBCDRN"] {
+        let lookup = game("microsoft", &format!("microsoft-{id}"));
+        let png = dl.download(&lookup, false, &|url, limit| fetch(&agent, url, limit));
+        let size = art::decode(&png.unwrap().unwrap()).unwrap().size;
+        // A 2:3 poster, not the square box art.
+        assert!(size[1] > size[0], "{size:?}");
+    }
+}
+
+#[test]
 fn riot_cards_follow_the_config_and_manifest_and_refresh_after_30_days() {
     let dir = tempdir().unwrap();
     let mut dl = Downloader::new(dir.path().join("native"), dir.path().join("legacy"));

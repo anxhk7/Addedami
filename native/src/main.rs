@@ -9,6 +9,7 @@ mod gog;
 mod icons;
 mod identify;
 mod library;
+mod microsoft;
 mod navigation;
 mod providers;
 mod retroarch;

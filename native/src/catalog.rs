@@ -126,6 +126,7 @@ const SYSTEMS: &[(&str, &str, &str)] = &[
     ("epic", "Epic Games", ""),
     ("gog", "GOG", ""),
     ("riot", "Riot Games", ""),
+    ("microsoft", "Microsoft Store", ""),
 ];
 
 /// Names the runner of added programs and store games in launch plans. Not in
@@ -134,7 +135,15 @@ pub static WINDOWS: Emulator = emulator(
     "windows",
     "Windows",
     "",
-    &["pc", "programs", "steam", "epic", "gog", "riot"],
+    &[
+        "pc",
+        "programs",
+        "steam",
+        "epic",
+        "gog",
+        "riot",
+        "microsoft",
+    ],
     &[],
 );
 

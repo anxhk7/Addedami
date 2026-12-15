@@ -93,7 +93,7 @@ fn argument_trust(lib: &Library, game: &library::Game) -> Option<ArgumentTrust> 
                 arguments: game.launch.arguments.clone(),
             })
         }
-        // Addedami writes Steam's and Epic's arguments itself, from the
+        // Addedami writes the other stores' arguments itself, from the
         // store's IDs. GOG's show in the store trust prompt with its .exe.
         library::Runner::Store { .. } => None,
     }
@@ -323,8 +323,11 @@ impl App {
         let game = &self.lib.games[index];
         // A store's .exe comes from the registry, like a detected emulator's.
         // GOG's key is admin-only, but the game folders it names usually
-        // let any program replace the .exe.
-        let automatic = matches!(game.runner, library::Runner::Store { .. })
+        // let any program replace the .exe. Microsoft Store games come from
+        // Windows' own list and Windows starts them, so there is no file to
+        // recognize.
+        let automatic = (matches!(game.runner, library::Runner::Store { .. })
+            && game.system != "microsoft")
             || game
                 .install()
                 .is_some_and(|install| self.lib.installs[install].automatic);
@@ -419,6 +422,10 @@ impl App {
                     field("Start folder", program.start_in().display().to_string());
                     if !program.arguments.is_empty() {
                         field("Arguments", program.arguments.clone());
+                    }
+                    // A Microsoft Store game's path is its app ID, shown above.
+                    if game.system == "microsoft" {
+                        return;
                     }
                     if game.program().is_none() {
                         field("Game folder", game.path.display().to_string());

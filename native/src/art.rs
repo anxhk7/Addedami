@@ -251,6 +251,10 @@ pub fn local(
 ) -> (Option<ColorImage>, Option<Lookup>) {
     let selected = game.custom.iter().find_map(|file| load(file)).or_else(|| {
         let beside = |path: &Path| {
+            // A Microsoft Store game's path is its app ID, not a file.
+            if !path.is_absolute() {
+                return None;
+            }
             ["png", "jpg", "jpeg"]
                 .iter()
                 .find_map(|ext| load(&path.with_extension(ext)))
