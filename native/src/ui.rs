@@ -46,6 +46,7 @@ const TRUST_EMULATOR: &str = "Addedami found this executable by name. \
 fn store_name(system: &str) -> &'static str {
     match system {
         "epic" => "the Epic Games Launcher",
+        "riot" => "the Riot Client",
         system => catalog::system_name(system),
     }
 }
@@ -677,6 +678,8 @@ impl App {
             // Steam's portrait art is 600x900, GOG Galaxy's 342x482.
             "steam" => (172., 1.5),
             "gog" => (172., 1.41),
+            // Riot's library cards are 3:2, logo included.
+            "riot" => (265., 0.67),
             _ => (172., 1.33),
         };
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
@@ -1033,7 +1036,7 @@ impl App {
             if ui
                 .checkbox(&mut downloads, "Download missing covers automatically")
                 .on_hover_text(
-                    "Check GameTDB, GitHub and Epic's store art for games in view. \
+                    "Check GameTDB, GitHub, and Epic's and Riot's store art for games in view. \
                      Local artwork works offline.",
                 )
                 .changed()

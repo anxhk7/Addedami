@@ -1,6 +1,6 @@
 use crate::{
     catalog::{self, EMULATORS, Emulator},
-    config, epic, gog, retroarch, steam,
+    config, epic, gog, retroarch, riot, steam,
     store::{Disc, Edits, GameMatch, Store},
 };
 use serde::{Deserialize, Serialize};
@@ -195,15 +195,15 @@ pub enum Runner {
     /// Index into `Library::installs`.
     Emulator(usize),
     Program(Arc<Program>),
-    /// Found by a store (the game's system says which). Steam and Epic
-    /// games start through the store's .exe with a link to the game; GOG
-    /// games start their own .exe.
+    /// Found by a store (the game's system says which). Steam, Epic and
+    /// Riot games start through the store's .exe with arguments naming the
+    /// game; GOG games start their own .exe.
     Store {
         client: Arc<Program>,
         /// A cached image, or the game's .exe.
         icon: Option<PathBuf>,
-        /// The cover's cache key and its URL on the store's CDN.
-        cover: Option<(String, String)>,
+        /// The cover's cache key and, if the catalog names it, its URL.
+        cover: Option<(String, Option<String>)>,
     },
 }
 
@@ -485,6 +485,8 @@ pub fn scan(store: Option<&mut Store>) -> Library {
                 epic: config::epic(),
                 gog: gog::installed(),
                 gog_art: gog::accounts(),
+                riot: std::env::var_os("ProgramData")
+                    .and_then(|data| riot::installed(&PathBuf::from(data).join("Riot Games"))),
             },
         )
     });
@@ -512,6 +514,8 @@ pub(crate) struct Stores {
     pub gog: Vec<gog::Game>,
     /// GOG Galaxy's image cache, one folder per account.
     pub gog_art: Vec<PathBuf>,
+    /// RiotClientServices.exe and the games it installed.
+    pub riot: Option<(PathBuf, Vec<riot::Game>)>,
 }
 
 pub(crate) fn collect_with_stores(
@@ -742,6 +746,9 @@ pub(crate) fn collect_with_stores(
         add_epic(&mut lib, launcher, &data, &mut cache.edits);
     }
     add_gog(&mut lib, stores.gog, &stores.gog_art, &mut cache.edits);
+    if let Some((client, games)) = stores.riot {
+        add_riot(&mut lib, client, games, &mut cache.edits);
+    }
     if !lib.pending.is_empty() {
         lib.pending.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         lib.issues.push(format!(
@@ -814,10 +821,34 @@ fn add_epic(lib: &mut Library, launcher: PathBuf, data: &Path, edits: &mut HashM
             // season's, is a new URL and so a new download.
             cover: covers.remove(&app.item).map(|url| {
                 let crc = crc32fast::hash(url.as_bytes());
-                (format!("epic-{}-{crc:08x}", app.item.1), url)
+                (format!("epic-{}-{crc:08x}", app.item.1), Some(url))
             }),
         };
         let mut game = Game::listed(app.folder, app.name, runner, "epic");
+        if let Some(saved) = edits.remove(&key(&game.path)) {
+            game.apply(saved);
+        }
+        lib.games.push(game);
+    }
+}
+
+fn add_riot(
+    lib: &mut Library,
+    client: PathBuf,
+    games: Vec<riot::Game>,
+    edits: &mut HashMap<String, Edits>,
+) {
+    for found in games {
+        let runner = Runner::Store {
+            client: Arc::new(Program {
+                target: client.clone(),
+                arguments: found.arguments(),
+                start_in: client.parent().map(Path::to_owned),
+            }),
+            icon: found.icon.clone(),
+            cover: Some((found.key(), None)),
+        };
+        let mut game = Game::listed(found.folder, found.name, runner, "riot");
         if let Some(saved) = edits.remove(&key(&game.path)) {
             game.apply(saved);
         }

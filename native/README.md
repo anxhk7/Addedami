@@ -354,6 +354,24 @@ newest ones Galaxy keeps in `%ProgramData%\GOG.com\Galaxy\webcache`, so
 they follow Galaxy when GOG changes them. A game from an offline installer
 has no cover there and shows its `.exe` icon. Nothing is downloaded.
 
+### Play Riot games
+
+Addedami finds the games the Riot Client installed on each scan, from
+`%ProgramData%\Riot Games`: `RiotClientInstalls.json` names the client, and
+each `Metadata\<product>.<patchline>` folder names where a game is
+installed. They appear under **Riot Games** and **All games**; a PBE install
+shows as its own game.
+
+Play runs `RiotClientServices.exe --launch-product=<product>
+--launch-patchline=<patchline>`, as Riot's own shortcuts do. Any program
+can change the client's list, so the first time each session Play shows
+where Addedami found the Riot Client and asks you to trust it. The icon is
+the `.ico` the client keeps beside the game's metadata. The cover is the
+game's 3:2 library card: Riot's public client config names a theme
+manifest, which names the card, all on Riot's CDN. Riot changes the card
+with each season, so it's downloaded again after 30 days; the old one stays
+while Riot can't be reached.
+
 ## Build the Windows installer
 
 Install NSIS 3 alongside the Windows build tools listed above. In
@@ -476,11 +494,12 @@ host pause and leave other covers alone. A confirmed miss waits for a
 manual retry or **Scan again**.
 
 The downloader uses GameTDB, xlenore's PlayStation collections and Libretro
-thumbnails, plus Epic's store art for Epic games. HTTPS requests go to
-`art.gametdb.com`, `raw.githubusercontent.com` and `cdn1.epicgames.com`
-with redirects disabled. Requests may identify
-a game by its public ID, serial or catalog title. File paths, raw filenames,
-custom titles and game contents stay local. Libretro checksums and title
+thumbnails, plus Epic's and Riot's store art for their games. HTTPS
+requests go to `art.gametdb.com`, `raw.githubusercontent.com`,
+`cdn1.epicgames.com`, `clientconfig.rpg.riotgames.com` (its public product
+config only) and `<game>.secure.dyn.riotcdn.net`, with redirects disabled.
+Requests may identify a game by its public ID, serial or catalog title. File
+paths, raw filenames, custom titles and game contents stay local. Libretro checksums and title
 matches are resolved locally using console catalogs. Cached thumbnails and
 catalogs live under `%LOCALAPPDATA%\Addedami Native\covers` and `dats`.
 

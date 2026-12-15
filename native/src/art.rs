@@ -176,7 +176,11 @@ fn thumbnail(bytes: &[u8], full: bool) -> Option<image::DynamicImage> {
     reader.limits(limits);
     if !matches!(
         reader.format()?,
-        image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
+        image::ImageFormat::Png
+            | image::ImageFormat::Jpeg
+            | image::ImageFormat::WebP
+            // The Riot Client keeps each game's icon as .ico.
+            | image::ImageFormat::Ico
     ) {
         return None;
     }
@@ -285,14 +289,17 @@ pub fn local(
             system: game.system,
             key: Some(key.clone()),
             name: String::new(),
-            url: Some(url.clone()),
+            url: url.clone(),
         },
         // No cover source knows PC programs.
         _ => return (None, None),
     };
     let cached = native.and_then(|root| lookup.file(root));
-    if let Some(image) = cached.as_deref().and_then(load) {
-        return (Some(image), None);
+    if let Some(path) = &cached
+        && let Some(image) = load(path)
+    {
+        let refresh = lookup.stale(path).then_some(lookup);
+        return (Some(image), refresh);
     }
     // Only migrate downloaded art. A custom or adjacent file can be removed
     // intentionally and must never reappear as an automatic download.
@@ -356,5 +363,15 @@ mod tests {
             decoded.pixels[0],
             eframe::egui::Color32::from_rgb(16, 36, 64)
         );
+    }
+
+    // The Riot Client keeps each game's icon as .ico.
+    #[test]
+    fn ico_icons_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("valorant.live.ico");
+        let image = image::RgbaImage::from_pixel(16, 16, image::Rgba([246, 245, 240, 255]));
+        image.save(&path).unwrap();
+        assert_eq!(super::store_icon(&path).unwrap().size, [16, 16]);
     }
 }

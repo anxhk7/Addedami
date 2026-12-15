@@ -12,6 +12,7 @@ mod library;
 mod navigation;
 mod providers;
 mod retroarch;
+mod riot;
 mod saves;
 mod shortcut;
 mod steam;
