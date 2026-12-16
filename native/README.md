@@ -68,6 +68,8 @@ The Rust app saves its own changes in
   leave the library. Games that scans find, and ROMs in archives, move to
   **Hidden**, where **Select** can unhide several at once. Nothing is deleted
   from disk.
+- Pick an accent color in **Emulators & folders**, or make your own with
+  **Custom**. The whole app takes on its hue.
 - Right-click a card to rename, favorite or hide a game. **Hidden** lists
   games you can unhide. **Reset game edits** restores the title, visibility
   and favorite status from the source and takes the game off its page.
@@ -629,8 +631,8 @@ Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
 and per-view layouts. Addedami saves a backup before upgrading an existing library.
 Older builds that support only earlier versions cannot open version 6.
 Version 7 added programs, version 8 what Addedami shows, version 9 pages,
-version 10 their icons, version 11 how each view is sorted and version 12 the
-order you arrange it in.
+version 10 their icons, version 11 how each view is sorted, version 12 the
+order you arrange it in and version 13 the accent color.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 

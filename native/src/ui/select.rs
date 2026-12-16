@@ -55,7 +55,7 @@ impl App {
         TopBottomPanel::bottom("selection")
             .frame(
                 Frame::new()
-                    .fill(NAVY)
+                    .fill(colors().panel)
                     .inner_margin(Margin::symmetric(26, 10)),
             )
             .show(ctx, |ui| {
@@ -148,7 +148,7 @@ impl App {
                     hide.len()
                 ));
             }
-            ui.colored_label(MUTED, "All files stay on disk.");
+            ui.colored_label(colors().muted, "All files stay on disk.");
             ui.horizontal(|ui| {
                 cancel = ui.button("Cancel").clicked();
                 remove = ui.add_enabled(ready, Button::new("Remove")).clicked();
@@ -179,12 +179,12 @@ pub(super) fn paint_tick(p: &Painter, center: Pos2, ticked: bool) {
         p.circle(
             center,
             15.,
-            NAVY.gamma_multiply(0.8),
+            colors().panel.gamma_multiply(0.8),
             Stroke::new(2_f32, PEARL),
         );
         return;
     }
-    p.circle_filled(center, 17., MINT);
+    p.circle_filled(center, 17., colors().glow);
     let check = [vec2(-7., 0.), vec2(-2., 5.), vec2(7., -5.)].map(|v| center + v);
-    p.line(check.to_vec(), Stroke::new(2.5_f32, CANVAS));
+    p.line(check.to_vec(), Stroke::new(2.5_f32, colors().canvas));
 }

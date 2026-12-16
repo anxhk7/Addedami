@@ -5,7 +5,7 @@ impl App {
         if let Some(text) = &self.notice {
             let dismiss = ui
                 .horizontal_wrapped(|ui| {
-                    ui.colored_label(MINT, text);
+                    ui.colored_label(colors().glow, text);
                     ui.small_button("Dismiss").clicked()
                 })
                 .inner;
@@ -35,7 +35,10 @@ impl App {
         }
         if self.lib.database.is_some() && !self.lib.import_ready {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(MUTED, "Import paused. Could not read all 0.3.0 files.");
+                ui.colored_label(
+                    colors().muted,
+                    "Import paused. Could not read all 0.3.0 files.",
+                );
                 if ui.button("Scan notes").clicked() {
                     self.scan_notes = true;
                     self.settings = true;
@@ -48,7 +51,7 @@ impl App {
         }
         let mut change = None;
         Frame::new()
-            .fill(NAVY)
+            .fill(colors().panel)
             .corner_radius(10)
             .inner_margin(14)
             .show(ui, |ui| {
@@ -56,12 +59,12 @@ impl App {
                 ui.label(
                     RichText::new("Welcome to Addedami Native Preview")
                         .strong()
-                        .color(MINT),
+                        .color(colors().glow),
                 );
                 change = ui
                     .add_enabled_ui(self.scan.is_none(), |ui| kind_chips(ui, &self.lib.off))
                     .inner;
-                ui.colored_label(MUTED, "Change this later in Emulators & folders.");
+                ui.colored_label(colors().muted, "Change this later in Emulators & folders.");
                 let profile = &self.lib.legacy;
                 let live = profile.count() > 0;
                 if live {
@@ -117,7 +120,7 @@ impl App {
             }
             if let Some(file) = self.restore.and_then(|i| files.get(i)) {
                 ui.label("Restore this backup?");
-                ui.colored_label(MINT, backup_label(&file.name));
+                ui.colored_label(colors().glow, backup_label(&file.name));
                 ui.label(
                     "This replaces native settings, imported data, edits, matches and chosen covers. \
                      Games and your 0.3.0 profile stay in place.",
@@ -144,7 +147,7 @@ impl App {
             );
             if let Some(root) = self.location.root() {
                 let folder = root.join("backups");
-                ui.colored_label(MUTED, folder.display().to_string());
+                ui.colored_label(colors().muted, folder.display().to_string());
             }
             ui.separator();
             if files.is_empty() {

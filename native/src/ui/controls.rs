@@ -263,13 +263,18 @@ impl App {
             ui.spacing_mut().item_spacing.x = 6.;
             let mut hint = |button: &str, description: &str| {
                 Frame::new()
-                    .fill(SURFACE)
+                    .fill(colors().surface)
                     .corner_radius(5)
                     .inner_margin(Margin::symmetric(7, 3))
                     .show(ui, |ui| {
-                        ui.label(RichText::new(button).size(12.).color(MINT).strong());
+                        ui.label(
+                            RichText::new(button)
+                                .size(12.)
+                                .color(colors().glow)
+                                .strong(),
+                        );
                     });
-                ui.label(RichText::new(description).size(13.).color(MUTED));
+                ui.label(RichText::new(description).size(13.).color(colors().muted));
                 ui.add_space(6.);
             };
             if sidebar {

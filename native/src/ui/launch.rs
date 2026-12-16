@@ -40,7 +40,7 @@ pub(super) fn start_menu(
                 }
             }
         });
-        ui.colored_label(MUTED, "Resets on the next scan.");
+        ui.colored_label(colors().muted, "Resets on the next scan.");
     });
 }
 
@@ -140,7 +140,7 @@ impl App {
         let modal = Modal::new(Id::new("launch settings")).show(ctx, |ui| {
             ui.set_width(470.);
             ui.heading("Launch settings");
-            ui.add(Label::new(RichText::new(&game.name).color(MINT).strong()).truncate())
+            ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
                 .on_hover_text(&game.name);
             ui.label(format!(
                 "Saved for this game with {}",
@@ -167,11 +167,11 @@ impl App {
             }
             ui.label("Custom arguments");
             ui.colored_label(
-                MUTED,
+                colors().muted,
                 "One argument per line, without quotes. Put each switch’s value on the next line.",
             );
             ui.colored_label(
-                MUTED,
+                colors().muted,
                 "Addedami supplies the game path and any RetroArch core.",
             );
             ScrollArea::vertical().max_height(104.).show(ui, |ui| {
@@ -237,21 +237,21 @@ impl App {
         let modal = Modal::new(Id::new("desktop shortcut")).show(ctx, |ui| {
             ui.set_width(480.);
             ui.heading("Create desktop shortcut?");
-            ui.add(Label::new(RichText::new(&game.name).color(MINT).strong()).truncate())
+            ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
                 .on_hover_text(&game.name);
             ui.label(
                 "This shortcut opens the game directly in the emulator, even when Addedami \
                  is closed. Only create it if you trust the emulator and any listed core.",
             );
             ScrollArea::vertical().max_height(205.).show(ui, |ui| {
-                ui.colored_label(MUTED, "Emulator");
+                ui.colored_label(colors().muted, "Emulator");
                 ui.add(
                     Label::new(plan.executable.display().to_string())
                         .wrap()
                         .selectable(true),
                 );
                 if let Some(core) = &plan.core {
-                    ui.colored_label(MUTED, "RetroArch core");
+                    ui.colored_label(colors().muted, "RetroArch core");
                     ui.add(
                         Label::new(core.path.display().to_string())
                             .wrap()
@@ -259,10 +259,10 @@ impl App {
                     );
                 }
                 if !plan.flags.is_empty() {
-                    ui.colored_label(MUTED, "Options before game file");
+                    ui.colored_label(colors().muted, "Options before game file");
                     ui.monospace(plan.flags.join("\n"));
                 }
-                ui.colored_label(MUTED, "Game");
+                ui.colored_label(colors().muted, "Game");
                 ui.add(
                     Label::new(plan.game.display().to_string())
                         .wrap()
@@ -405,7 +405,7 @@ impl App {
         let modal = Modal::new(Id::new("launch details")).show(ctx, |ui| {
             ui.set_width(500.);
             ui.heading("Launch details");
-            ui.add(Label::new(RichText::new(&game.name).color(MINT).strong()).truncate())
+            ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
                 .on_hover_text(&game.name);
             ui.label(format!(
                 "{}   /   {runner}",
@@ -414,7 +414,7 @@ impl App {
             ui.separator();
             ScrollArea::vertical().max_height(230.).show(ui, |ui| {
                 let mut field = |name: &str, value: String| {
-                    ui.colored_label(MUTED, name);
+                    ui.colored_label(colors().muted, name);
                     ui.add(Label::new(value).wrap().selectable(true));
                 };
                 if let Some(program) = &plan.program {
@@ -477,7 +477,7 @@ impl App {
                     });
                 }
                 Some(Ok(())) => {
-                    ui.colored_label(MINT, "Files found. Close this panel to play.");
+                    ui.colored_label(colors().glow, "Files found. Close this panel to play.");
                 }
                 Some(Err(error)) => {
                     ui.colored_label(Color32::LIGHT_RED, error);

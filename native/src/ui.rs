@@ -21,19 +21,16 @@ mod recovery;
 mod select;
 #[cfg(test)]
 mod tests;
+mod theme;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
 };
+use theme::colors;
 
-const NAVY: Color32 = Color32::from_rgb(16, 36, 64);
 const PEARL: Color32 = Color32::from_rgb(246, 245, 240);
-const MUTED: Color32 = Color32::from_rgb(154, 178, 205);
-const MINT: Color32 = Color32::from_rgb(125, 231, 206);
-const SURFACE: Color32 = Color32::from_rgb(26, 48, 76);
-const CANVAS: Color32 = Color32::from_rgb(10, 23, 42);
 const SEARCH: &str = "library search";
 /// Height under each grid cover for the icon and a two-line name.
 const CARD_TEXT: f32 = 52.;
@@ -155,6 +152,9 @@ pub struct App {
     /// The last saved order of each view with a move that isn't saved yet.
     saved_orders: HashMap<String, Option<Vec<String>>>,
     view_saver: Option<store::ViewSaver>,
+    accent: [u8; 3],
+    /// Trails `accent` while a custom color is dragged.
+    saved_accent: [u8; 3],
     input: Input,
     cursor: Cursor,
     trust_selected: bool,
@@ -207,18 +207,6 @@ impl App {
             "../../src/assets/branding/Addedami-Pearl.png"
         ));
         let mut style = (*ctx.style()).clone();
-        style.visuals = Visuals::dark();
-        style.visuals.override_text_color = Some(PEARL);
-        style.visuals.widgets.inactive.bg_fill = SURFACE;
-        style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(34, 58, 89);
-        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(45, 80, 111);
-        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(43, 75, 105);
-        style.visuals.extreme_bg_color = SURFACE;
-        style.visuals.selection.bg_fill = Color32::from_rgb(31, 104, 120);
-        style.visuals.window_fill = NAVY;
-        style.visuals.widgets.open.bg_fill = SURFACE;
-        style.visuals.widgets.open.weak_bg_fill = SURFACE;
-        style.visuals.window_stroke = Stroke::new(1_f32, Color32::from_rgb(48, 74, 100));
         style.spacing.button_padding = vec2(12., 8.);
         style.spacing.item_spacing = vec2(10., 8.);
         style
@@ -228,6 +216,8 @@ impl App {
             .text_styles
             .insert(TextStyle::Button, FontId::proportional(15.));
         ctx.set_style(style);
+        let accent = store::saved_accent(&location);
+        theme::apply(ctx, accent);
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         Self {
             location,
@@ -262,6 +252,8 @@ impl App {
             swipe: None,
             saved_orders: HashMap::new(),
             view_saver: None,
+            accent,
+            saved_accent: accent,
             input,
             cursor: Cursor::default(),
             trust_selected: false,
@@ -422,6 +414,9 @@ impl App {
                                 self.filter = "All games".into();
                                 self.settings = false;
                                 self.notice = Some("Library restored.".into());
+                                self.accent = store::saved_accent(&self.location);
+                                self.saved_accent = self.accent;
+                                theme::apply(ctx, self.accent);
                             } else if self.lib.imported != lib.imported
                                 && self.lib.database.is_some()
                                 && !lib.recovery_needed
@@ -544,7 +539,7 @@ impl App {
             }
         }
         if let Some(err) = self.view_saver.as_ref().and_then(|saver| saver.failure()) {
-            self.message = Some(format!("Could not save the layout or order. {err}"));
+            self.message = Some(format!("Could not save the layout, order or color. {err}"));
         }
         if let Some(art) = &mut self.art {
             art.refresh(ctx);
@@ -661,7 +656,7 @@ impl App {
                     self.lib.elapsed.as_millis()
                 )
             };
-            ui.label(RichText::new(status).size(12.).color(MUTED));
+            ui.label(RichText::new(status).size(12.).color(colors().muted));
             let w = ui.available_width();
             if ui
                 .add_enabled_ui(self.scan.is_none(), |ui| {
@@ -686,7 +681,7 @@ impl App {
                         Button::new(
                             RichText::new(format!("Scan notes ({})", self.lib.issues.len()))
                                 .size(13.)
-                                .color(MINT),
+                                .color(colors().glow),
                         )
                         .frame(false),
                     )
@@ -726,7 +721,7 @@ impl App {
             ui.horizontal(|ui| {
                 let count = self.lib.pending.len();
                 ui.colored_label(
-                    MINT,
+                    colors().glow,
                     if count == 1 {
                         "1 file needs a match".into()
                     } else {
@@ -753,14 +748,17 @@ impl App {
                     ui.label("Looking for emulators and games…");
                 } else if !self.query.trim().is_empty() {
                     ui.heading("No matching games");
-                    ui.colored_label(MUTED, format!("Try another title in {}.", self.filter));
+                    ui.colored_label(
+                        colors().muted,
+                        format!("Try another title in {}.", self.filter),
+                    );
                     if ui.button("Clear search").clicked() {
                         self.clear_search(ui.ctx());
                     }
                 } else if self.lib.games.is_empty() {
                     ui.heading("Set up your game library");
                     ui.colored_label(
-                        MUTED,
+                        colors().muted,
                         "Choose an emulator, then drop game files or folders here.",
                     );
                     if ui.button("Emulators & folders").clicked() {
@@ -792,7 +790,7 @@ impl App {
                         _ => ("No visible games", "Check Hidden or add a games folder."),
                     };
                     ui.heading(title);
-                    ui.colored_label(MUTED, tip);
+                    ui.colored_label(colors().muted, tip);
                     if turned_off {
                         if ui.button("Emulators & folders").clicked() {
                             self.scan_notes = false;
@@ -884,7 +882,7 @@ impl App {
                     if self.carry.as_ref().is_some_and(|c| c.index == index) {
                         let poster = card.with_max_y(card.bottom() - CARD_TEXT);
                         ui.painter()
-                            .rect_filled(poster, 8, SURFACE.gamma_multiply(0.4));
+                            .rect_filled(poster, 8, colors().surface.gamma_multiply(0.4));
                         continue;
                     }
                     let (chosen, has_problem, response) = {
@@ -1176,7 +1174,10 @@ impl App {
                             lib.reused_archives
                         ));
                         if lib.issues.is_empty() {
-                            ui.colored_label(MINT, "No problems found during the last scan.");
+                            ui.colored_label(
+                                colors().glow,
+                                "No problems found during the last scan.",
+                            );
                         }
                         for issue in &lib.issues {
                             ui.separator();
@@ -1196,9 +1197,10 @@ impl App {
     fn setup_library(&mut self, ui: &mut Ui) -> Option<Change> {
         let lib = &self.lib;
         let mut action = None;
+        let mut accent = self.accent;
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(
-                MUTED,
+                colors().muted,
                 if lib.imported {
                     "Using imported 0.3.0 data"
                 } else {
@@ -1234,6 +1236,9 @@ impl App {
                 && let Some(change) = kind_chips(ui, &lib.off)
             {
                 action = Some(change);
+            }
+            if !lib.recovery_needed {
+                accent_chips(ui, &mut accent);
             }
             let mut downloads = lib.downloads;
             if ui
@@ -1311,7 +1316,10 @@ impl App {
                 || !lib.sources.programs.is_empty()
             {
                 ui.heading("Saved choices");
-                ui.colored_label(MUTED, "Removing a choice leaves all files on disk.");
+                ui.colored_label(
+                    colors().muted,
+                    "Removing a choice leaves all files on disk.",
+                );
             }
             for (id, path) in &lib.sources.executables {
                 ui.horizontal(|ui| {
@@ -1372,7 +1380,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(install.emu.name).strong());
                     if install.automatic {
-                        ui.colored_label(MINT, "Detected");
+                        ui.colored_label(colors().glow, "Detected");
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("Add games folder…").clicked()
@@ -1385,17 +1393,17 @@ impl App {
                 ui.label(
                     RichText::new(install.path.display().to_string())
                         .size(13.)
-                        .color(MUTED),
+                        .color(colors().muted),
                 );
                 if let Some(folder) = &install.core_dir {
                     if install.cores.is_empty() {
                         ui.label(NO_CORES);
-                        ui.colored_label(MUTED, folder.display().to_string());
+                        ui.colored_label(colors().muted, folder.display().to_string());
                     } else {
                         ui.collapsing(
                             format!("Compatible cores ({})", install.cores.len()),
                             |ui| {
-                                ui.colored_label(MUTED, folder.display().to_string());
+                                ui.colored_label(colors().muted, folder.display().to_string());
                                 for core in &install.cores {
                                     let mut systems: Vec<_> = core
                                         .formats
@@ -1413,6 +1421,16 @@ impl App {
                 }
             }
         });
+        if accent != self.accent {
+            self.accent = accent;
+            theme::apply(ui.ctx(), accent);
+            ui.ctx().request_repaint();
+        }
+        // A custom color changes all the while it is dragged.
+        if self.saved_accent != accent && !ui.input(|i| i.pointer.any_down()) {
+            self.saved_accent = accent;
+            self.save_choice(store::ViewChoice::Accent(accent));
+        }
         action
     }
 
@@ -1446,7 +1464,7 @@ impl App {
                             }
                         });
                     }
-                    ui.colored_label(MINT, &item.reason);
+                    ui.colored_label(colors().glow, &item.reason);
                     (&item.path, item.manual, None)
                 }
             };
@@ -1455,7 +1473,7 @@ impl App {
                 RichText::new(path.file_name().unwrap_or_default().to_string_lossy()).strong(),
             );
             if let Some(parent) = path.parent() {
-                ui.colored_label(MUTED, parent.display().to_string());
+                ui.colored_label(colors().muted, parent.display().to_string());
             }
             ui.separator();
             if lib.choices(path).next().is_some() {
@@ -1532,7 +1550,7 @@ impl App {
             ui.set_width(510.);
             ui.heading("Addedami 0.3.0 library");
             ui.colored_label(
-                MINT,
+                colors().glow,
                 format!(
                     "{} emulators   /   {} folders   /   {} games",
                     executables.len(),
@@ -1553,7 +1571,7 @@ impl App {
             }
             if profile.skipped > 0 {
                 ui.colored_label(
-                    MUTED,
+                    colors().muted,
                     format!(
                         "Skipped {} unsupported entries or invalid paths.",
                         profile.skipped
@@ -1577,7 +1595,7 @@ impl App {
                         };
                         ui.horizontal(|ui| {
                             ui.allocate_ui(vec2(70., 19.), |ui| {
-                                ui.colored_label(MUTED, kind);
+                                ui.colored_label(colors().muted, kind);
                             });
                             let label = format!("{}  /  {}", id, path.display());
                             ui.add(Label::new(&label).truncate()).on_hover_text(label);
@@ -1594,7 +1612,8 @@ impl App {
                 } else {
                     "Import snapshot"
                 };
-                let button = Button::new(RichText::new(action).color(CANVAS)).fill(MINT);
+                let button =
+                    Button::new(RichText::new(action).color(colors().canvas)).fill(colors().glow);
                 ui.add_enabled(imported || total > 0, button).clicked()
             })
             .inner
@@ -1659,7 +1678,7 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
     ui.horizontal_wrapped(|ui| {
         for (id, label) in library::KINDS {
             let shown = !off.contains(id);
-            let text = RichText::new(label).color(if shown { PEARL } else { MUTED });
+            let text = RichText::new(label).color(if shown { PEARL } else { colors().muted });
             if ui.add(Button::new(text).selected(shown)).clicked() {
                 let mut off = off.clone();
                 if shown {
@@ -1672,6 +1691,35 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
         }
     });
     change
+}
+
+/// The accent presets, and a button that opens a color picker.
+fn accent_chips(ui: &mut Ui, accent: &mut [u8; 3]) {
+    ui.label(RichText::new("What color should Addedami be?").strong());
+    ui.horizontal_wrapped(|ui| {
+        for (name, color) in theme::PRESETS {
+            let dot = Id::new("accent dot");
+            let chip = Button::new((Atom::custom(dot, Vec2::splat(14.)), name))
+                .selected(*accent == color)
+                .atom_ui(ui);
+            if let Some(rect) = chip.rect(dot) {
+                let [r, g, b] = color;
+                // The ring keeps dark accents visible on a dark chip.
+                ui.painter().circle(
+                    rect.center(),
+                    7.,
+                    Color32::from_rgb(r, g, b),
+                    Stroke::new(1_f32, colors().muted),
+                );
+            }
+            if chip.response.clicked() {
+                *accent = color;
+            }
+        }
+        ui.label("Custom");
+        ui.visuals_mut().widgets.inactive.bg_fill = colors().muted;
+        ui.color_edit_button_srgb(accent);
+    });
 }
 
 fn pick_games() -> Option<Vec<PathBuf>> {
@@ -1724,8 +1772,13 @@ impl App {
         if hover {
             let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("drop games")));
             let rect = ctx.content_rect().shrink(12.);
-            painter.rect_filled(rect, 10., CANVAS.gamma_multiply(0.94));
-            painter.rect_stroke(rect, 10., Stroke::new(2_f32, MINT), StrokeKind::Inside);
+            painter.rect_filled(rect, 10., colors().canvas.gamma_multiply(0.94));
+            painter.rect_stroke(
+                rect,
+                10.,
+                Stroke::new(2_f32, colors().glow),
+                StrokeKind::Inside,
+            );
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -1778,7 +1831,7 @@ impl App {
                 ui.selectable_value(kind, Some(false), "Program");
             });
             ui.colored_label(
-                MUTED,
+                colors().muted,
                 "Games show under PC and All games. Programs show only under Programs.",
             );
             ui.separator();
@@ -1810,20 +1863,20 @@ impl App {
         SidePanel::left("navigation")
             .exact_width(215.)
             .resizable(false)
-            .frame(Frame::new().fill(NAVY).inner_margin(18))
+            .frame(Frame::new().fill(colors().panel).inner_margin(18))
             .show(ctx, |ui| self.sidebar(ui));
         if self.cursor.area != Area::Mouse {
             TopBottomPanel::bottom("controls")
                 .frame(
                     Frame::new()
-                        .fill(CANVAS)
+                        .fill(colors().canvas)
                         .inner_margin(Margin::symmetric(26, 10)),
                 )
                 .show(ctx, |ui| self.hints(ui));
         }
         self.selection_bar(ctx);
         CentralPanel::default()
-            .frame(Frame::new().fill(CANVAS).inner_margin(26))
+            .frame(Frame::new().fill(colors().canvas).inner_margin(26))
             .show(ctx, |ui| self.library(ui));
         if self.settings {
             self.setup(ctx);
@@ -1851,9 +1904,9 @@ impl App {
                             "Addedami found this game in GOG's list of installs. \
                             Only play if you recognize the file and its arguments.",
                         );
-                        ui.colored_label(MINT, client.target.display().to_string());
+                        ui.colored_label(colors().glow, client.target.display().to_string());
                         if !client.arguments.is_empty() {
-                            ui.colored_label(MINT, &client.arguments);
+                            ui.colored_label(colors().glow, &client.arguments);
                         }
                     }
                     library::Runner::Store { client, .. } => {
@@ -1863,13 +1916,13 @@ impl App {
                             "Addedami found {store} in this folder. \
                             Only play if you recognize the file."
                         ));
-                        ui.colored_label(MINT, client.target.display().to_string());
+                        ui.colored_label(colors().glow, client.target.display().to_string());
                     }
                     library::Runner::Program(program) => {
                         ui.heading("Use this shortcut?");
                         ScrollArea::vertical().max_height(260.).show(ui, |ui| {
                             ui.label("Only play if you trust these shortcut arguments.");
-                            ui.colored_label(MINT, program.target.display().to_string());
+                            ui.colored_label(colors().glow, program.target.display().to_string());
                             ui.monospace(&program.arguments);
                         });
                     }
@@ -1883,9 +1936,9 @@ impl App {
                             } else if install.automatic {
                                 ui.label(TRUST_EMULATOR);
                             }
-                            ui.colored_label(MINT, install.path.display().to_string());
+                            ui.colored_label(colors().glow, install.path.display().to_string());
                             if let Some(core) = core {
-                                ui.colored_label(MINT, core.path.display().to_string());
+                                ui.colored_label(colors().glow, core.path.display().to_string());
                             }
                             if game.launch.extra().next().is_some() {
                                 ui.label(
@@ -1939,9 +1992,17 @@ fn nav(
 ) -> Response {
     let (r, res) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
     let p = ui.painter();
-    let color = if active { CANVAS } else { PEARL };
+    let color = if active { colors().canvas } else { PEARL };
     if active || res.hovered() || res.has_focus() {
-        p.rect_filled(r, 7, if active { MINT } else { SURFACE });
+        p.rect_filled(
+            r,
+            7,
+            if active {
+                colors().glow
+            } else {
+                colors().surface
+            },
+        );
     }
     if active && reveal {
         res.scroll_to_me(None);
@@ -1959,7 +2020,11 @@ fn nav(
         Align2::RIGHT_CENTER,
         count,
         FontId::proportional(13.),
-        if active { CANVAS } else { MUTED },
+        if active {
+            colors().canvas
+        } else {
+            colors().muted
+        },
     );
     let mut bounds = r.shrink2(vec2(10., 0.)).with_max_x(badge.left() - 8.);
     let res = res.on_hover_cursor(CursorIcon::PointingHand);
@@ -2005,24 +2070,24 @@ pub(super) fn paint_placeholder(
             PEARL,
         );
     } else {
-        let colors = [
-            MINT,
+        let tints = [
+            colors().glow,
             Color32::from_rgb(255, 184, 115),
             Color32::from_rgb(139, 184, 255),
             Color32::from_rgb(211, 170, 255),
         ];
-        let tint = colors[crc32fast::hash(game.name.as_bytes()) as usize % colors.len()];
+        let tint = tints[crc32fast::hash(game.name.as_bytes()) as usize % tints.len()];
         let cartridge = Rect::from_center_size(c, vec2(104., 112.) * scale);
         p.rect_filled(
             cartridge.translate(vec2(0., 5. * scale)),
             7. * scale,
-            CANVAS,
+            colors().canvas,
         );
         p.rect_filled(cartridge, 7. * scale, tint);
         p.rect_filled(
             Rect::from_center_size(c - vec2(0., 11. * scale), vec2(84., 70.) * scale),
             4. * scale,
-            NAVY,
+            colors().panel,
         );
         p.text(
             c - vec2(0., 12. * scale),
@@ -2035,7 +2100,7 @@ pub(super) fn paint_placeholder(
             p.hline(
                 c.x - 24.0 * scale..=c.x + 24.0 * scale,
                 c.y + y * scale,
-                Stroke::new((2_f32 * scale).max(1.), NAVY.gamma_multiply(0.6)),
+                Stroke::new((2_f32 * scale).max(1.), colors().panel.gamma_multiply(0.6)),
             );
         }
     }
@@ -2053,23 +2118,23 @@ pub(super) fn paint_badges(p: &Painter, poster: Rect, game: &library::Game) {
             format!("{} discs", game.discs.len())
         };
         let badge = Rect::from_min_size(poster.right_top() + vec2(-77., 7.), vec2(70., 23.));
-        p.rect_filled(badge, 6, NAVY);
+        p.rect_filled(badge, 6, colors().panel);
         p.text(
             badge.center(),
             Align2::CENTER_CENTER,
             text,
             FontId::proportional(13.),
-            MINT,
+            colors().glow,
         );
     }
     if game.favorite {
-        p.circle_filled(poster.left_top() + vec2(18., 18.), 12., NAVY);
+        p.circle_filled(poster.left_top() + vec2(18., 18.), 12., colors().panel);
         p.text(
             poster.left_top() + vec2(18., 18.),
             Align2::CENTER_CENTER,
             "★",
             FontId::proportional(16.),
-            MINT,
+            colors().glow,
         );
     }
 }
@@ -2093,7 +2158,7 @@ fn paint_card(
     let p = ui.painter();
     let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., CARD_TEXT));
     let hover = selected || pointed;
-    p.rect_filled(poster, 8, SURFACE);
+    p.rect_filled(poster, 8, colors().surface);
     let icon = images.and_then(|a| a.icon.as_ref());
     if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
         let size = texture.size_vec2();
@@ -2110,7 +2175,7 @@ fn paint_card(
         p.rect_stroke(
             poster,
             8,
-            Stroke::new(if selected { 3_f32 } else { 2_f32 }, MINT),
+            Stroke::new(if selected { 3_f32 } else { 2_f32 }, colors().glow),
             StrokeKind::Inside,
         );
     }
@@ -2118,10 +2183,10 @@ fn paint_card(
     if let Some(ticked) = ticked {
         select::paint_tick(p, c, ticked);
     } else if hover {
-        p.circle_filled(c, 17., MINT);
+        p.circle_filled(c, 17., colors().glow);
         p.add(Shape::convex_polygon(
             vec![c + vec2(-4., -7.), c + vec2(8., 0.), c + vec2(-4., 7.)],
-            CANVAS,
+            colors().canvas,
             Stroke::NONE,
         ));
     }
@@ -2137,7 +2202,7 @@ fn paint_card(
     let mut job = egui::text::LayoutJob::simple_singleline(
         game.name.clone(),
         FontId::proportional(15.),
-        if hover { MINT } else { PEARL },
+        if hover { colors().glow } else { PEARL },
     );
     job.wrap.max_width = rect.width() - 22.;
     job.wrap.max_rows = 2;
