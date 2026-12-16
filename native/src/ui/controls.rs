@@ -239,7 +239,7 @@ impl App {
                 let mut edits = game.edits.clone();
                 edits.favorite = Some(!game.favorite);
                 // Saving a favorite uses the same worker and filter refresh as the card menu.
-                self.run(ctx, Change::Edit(index, game.path.clone(), edits));
+                self.run(ctx, Change::Edit(index, game.saved_as(), edits));
             }
             return;
         }

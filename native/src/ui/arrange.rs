@@ -206,7 +206,7 @@ impl App {
 
     fn save_order(&mut self, ctx: &Context) {
         let games = self.visible.iter().map(|&i| &self.lib.games[i]);
-        let shown = games.map(library::Game::order_key).collect();
+        let shown = games.map(|game| library::key(&game.saved_as())).collect();
         let old = self.lib.view_orders.get(&self.filter);
         let order = library::rearranged(old.map_or(&[], Vec::as_slice), shown);
         self.set_order(ctx, self.filter.clone(), order);

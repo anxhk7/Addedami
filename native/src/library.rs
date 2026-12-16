@@ -258,17 +258,18 @@ impl Game {
         }
     }
 
-    /// What a saved order knows the game by: its path, and for Steam its app ID
-    /// too, since games such as Half-Life and Counter-Strike share a folder.
-    pub fn order_key(&self) -> String {
-        let path = key(&self.path);
-        match &self.runner {
-            Runner::Store { client, .. } if self.system == "steam" => {
-                let id = client.arguments.rsplit('/').next().unwrap_or_default();
-                format!("{path}|{id}")
-            }
-            _ => path,
+    /// What edits, covers and orders are saved under: the game's path, and for
+    /// Steam its app ID too, since games such as Half-Life and Counter-Strike
+    /// share a folder. A file name can't hold the "|".
+    pub fn saved_as(&self) -> PathBuf {
+        let mut path = self.path.clone();
+        if let Runner::Store { client, .. } = &self.runner
+            && self.system == "steam"
+        {
+            let id = client.arguments.rsplit('/').next().unwrap_or_default();
+            path.as_mut_os_string().push(format!("|{id}"));
         }
+        path
     }
 
     /// A program or store game: one file or folder, no emulator.
@@ -384,7 +385,7 @@ impl Library {
                 let places: HashMap<_, _> = saved.zip(0..).collect();
                 // Games added since then go last, A to Z.
                 games.sort_by_cached_key(|&i| {
-                    let place = places.get(&self.games[i].order_key());
+                    let place = places.get(&key(&self.games[i].saved_as()));
                     place.copied().unwrap_or(usize::MAX)
                 });
             }
@@ -897,7 +898,7 @@ fn add_steam(lib: &mut Library, roots: Vec<PathBuf>, edits: &mut HashMap<String,
         };
         let mut game = Game::listed(app.folder, app.name, runner, "steam");
         game.custom = art.covers;
-        if let Some(saved) = edits.remove(&key(&game.path)) {
+        if let Some(saved) = edits.remove(&key(&game.saved_as())) {
             game.apply(saved);
         }
         lib.games.push(game);

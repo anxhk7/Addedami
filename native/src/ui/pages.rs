@@ -186,7 +186,7 @@ impl App {
                                 Some(old) => PageChange::Edit(old.name, page),
                                 None => PageChange::Add(
                                     page,
-                                    game.map(|i| (i, self.lib.games[i].path.clone())),
+                                    game.map(|i| (i, self.lib.games[i].saved_as())),
                                 ),
                             });
                         }

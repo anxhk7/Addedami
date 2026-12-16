@@ -196,7 +196,7 @@ impl Thumbnails {
                 for (ticket, game) in queue {
                     let selected = db
                         .as_ref()
-                        .and_then(|db| db.cover(&game.path))
+                        .and_then(|db| db.cover(&game.saved_as()))
                         .and_then(|png| art::decode(&png));
                     let chosen = selected.is_some();
                     let (cover, lookup) = if chosen {

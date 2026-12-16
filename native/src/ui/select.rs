@@ -98,7 +98,7 @@ impl App {
             hidden: Some(hidden),
             ..game.edits.clone()
         };
-        (index, game.path.clone(), edits)
+        (index, game.saved_as(), edits)
     }
 
     pub(super) fn confirm_remove(&mut self, ctx: &Context) {
