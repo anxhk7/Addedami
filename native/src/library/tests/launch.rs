@@ -291,6 +291,60 @@ fn steam_games_start_through_steam_with_their_app_id() {
 }
 
 #[test]
+fn steam_games_that_share_a_folder_keep_their_own_choices() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    file(&steam, "steam.exe", []);
+    let folder = steam.join(r"steamapps\common\Half-Life");
+    fs::create_dir_all(&folder).unwrap();
+    for (id, name) in [(10, "Counter-Strike"), (70, "Half-Life")] {
+        file(
+            &steam,
+            &format!("steamapps/appmanifest_{id}.acf"),
+            format!(
+                "\"AppState\"\n{{\n\"appid\" \"{id}\"\n\"name\" \"{name}\"\n\"installdir\" \"Half-Life\"\n}}"
+            ),
+        );
+    }
+    let path = dir.path().join("library.sqlite3");
+    let image = file(
+        dir.path(),
+        "cover.png",
+        include_bytes!("../../../../src/assets/branding/Addedami-Pearl.png"),
+    );
+    let titled = |title: &str| Edits {
+        title: Some(title.into()),
+        ..Default::default()
+    };
+    // Each scan opens the library again, like a restart. Games by app ID.
+    let scan = || {
+        let stores = Stores {
+            steam: vec![steam.clone()],
+            ..Default::default()
+        };
+        let mut db = Store::open(&path).unwrap();
+        let mut lib = collect_with_stores(dir.path(), Some(&mut db), vec![], vec![], stores);
+        assert_eq!(lib.games.len(), 2);
+        lib.games.sort_by_key(|game| game.saved_as());
+        lib.games
+    };
+    let names = |games: &[Game]| [games[0].name.clone(), games[1].name.clone()];
+
+    let games = scan();
+    let db = Store::open(&path).unwrap();
+    db.save_edit(&games[0].saved_as(), &titled("CS")).unwrap();
+    db.save_edit(&games[1].saved_as(), &titled("HL")).unwrap();
+    db.set_cover(&games[1].saved_as(), Some(&image)).unwrap();
+    assert_eq!(names(&scan()), ["CS", "HL"]);
+    assert!(db.cover(&games[0].saved_as()).is_none());
+    assert!(db.cover(&games[1].saved_as()).is_some());
+    // Reset edits stay reset.
+    db.save_edit(&games[0].saved_as(), &Edits::default())
+        .unwrap();
+    assert_eq!(names(&scan()), ["Counter-Strike", "HL"]);
+}
+
+#[test]
 fn epic_games_start_through_the_launcher_with_their_ids() {
     let dir = tempfile::tempdir().unwrap();
     let launcher = file(dir.path(), "Launcher/EpicGamesLauncher.exe", []);

@@ -64,12 +64,12 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
         .games
         .iter()
         .filter(|g| !g.hidden)
-        .map(|g| library::key(&g.path))
+        .map(|g| library::key(&g.saved_as()))
         .collect();
     let added: Vec<_> = current
         .games
         .iter()
-        .filter(|g| !g.hidden && !before.contains(&library::key(&g.path)))
+        .filter(|g| !g.hidden && !before.contains(&library::key(&g.saved_as())))
         .collect();
     let pending: HashSet<_> = previous
         .pending
@@ -385,7 +385,7 @@ impl App {
                     let selected = self
                         .visible
                         .get(self.cursor.pos)
-                        .map(|&index| self.lib.games[index].path.clone());
+                        .map(|&index| self.lib.games[index].saved_as());
                     let previous = self.cursor.pos;
                     let mut edited = matches!(update, Update::Edited(..) | Update::EditedAll(_));
                     match update {
@@ -517,7 +517,7 @@ impl App {
                         self.cursor.pos = self
                             .visible
                             .iter()
-                            .position(|&i| self.lib.games[i].path == path)
+                            .position(|&i| self.lib.games[i].saved_as() == path)
                             .unwrap_or_else(|| previous.min(self.visible.len().saturating_sub(1)));
                     }
                     if edited {
@@ -1037,19 +1037,19 @@ impl App {
                 .add_filter("Cover image", &["png", "jpg", "jpeg"])
                 .pick_file()
             {
-                actions.change = Some(Change::Cover(index, game.path.clone(), Some(path)));
+                actions.change = Some(Change::Cover(index, game.saved_as(), Some(path)));
             }
             ui.close();
             return;
         }
         if chosen && ui.button("Reset cover").clicked() {
-            actions.change = Some(Change::Cover(index, game.path.clone(), None));
+            actions.change = Some(Change::Cover(index, game.saved_as(), None));
             ui.close();
             return;
         }
         ui.separator();
         if let Some(edits) = self.page_menu(ui, index) {
-            let path = self.lib.games[index].path.clone();
+            let path = self.lib.games[index].saved_as();
             actions.change = Some(Change::Edit(index, path, edits));
             ui.close();
             return;
@@ -1083,7 +1083,7 @@ impl App {
         } else {
             return;
         }
-        actions.change = Some(Change::Edit(index, game.path.clone(), edits));
+        actions.change = Some(Change::Edit(index, game.saved_as(), edits));
         ui.close();
     }
 
@@ -1664,7 +1664,7 @@ impl App {
             let game = &self.lib.games[index];
             let mut edits = game.edits.clone();
             edits.title = Some(title.trim().into());
-            self.run(ctx, Change::Edit(index, game.path.clone(), edits));
+            self.run(ctx, Change::Edit(index, game.saved_as(), edits));
         } else if modal.inner.is_none() && !modal.should_close() {
             self.rename = Some((index, title));
         }

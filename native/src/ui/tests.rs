@@ -1595,7 +1595,7 @@ fn quick_moves_are_all_kept_and_saved_even_when_closing() {
     }
     assert!(ui.app.saved_orders.is_empty());
     let order = ui.app.lib.view_orders["All games"].clone();
-    assert_eq!(order[3], ui.app.lib.games[game].order_key());
+    assert_eq!(order[3], library::key(&ui.app.lib.games[game].saved_as()));
     assert_eq!(saved(&ui), Some(order));
 
     // Down from above a short last row goes to its end, and no further.

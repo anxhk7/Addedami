@@ -53,7 +53,7 @@ pub fn create(
         .or_else(|| art::imported_icon(game))
         .or_else(|| {
             let db = store::Store::reader(&root.join("library.sqlite3")).ok()?;
-            art::decode(&db.cover(&game.path)?)
+            art::decode(&db.cover(&game.saved_as())?)
         })
         .or_else(|| art::local(game, legacy, Some(&root)).0)
         .map(|image| save_icon(image, &root.join("shortcut-icons")))

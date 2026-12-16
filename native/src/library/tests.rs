@@ -326,7 +326,9 @@ fn steam_games_that_share_a_folder_keep_their_own_places() {
         ..Default::default()
     };
     let view = "All games".to_owned();
-    let order = [1, 2, 0].map(|i: usize| lib.games[i].order_key()).to_vec();
+    let order = [1, 2, 0]
+        .map(|i: usize| key(&lib.games[i].saved_as()))
+        .to_vec();
     lib.view_sorts
         .insert(view.clone(), crate::store::ViewSort::Own);
     lib.view_orders.insert(view.clone(), order);
