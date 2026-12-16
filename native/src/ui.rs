@@ -18,6 +18,7 @@ pub use preview::check_migration;
 #[cfg(test)]
 mod profile;
 mod recovery;
+mod select;
 #[cfg(test)]
 mod tests;
 use std::{
@@ -145,6 +146,8 @@ pub struct App {
     carousel: carousel::State,
     /// The card being dragged to a new place.
     carry: Option<arrange::Carry>,
+    /// The ticked games, while selecting several.
+    selection: Option<select::Selection>,
     /// How fast the grid glides after a flick in Your order, in px a second.
     fling: f32,
     /// The last saved order of each view with a move that isn't saved yet.
@@ -252,6 +255,7 @@ impl App {
             reset_scroll: false,
             carousel: carousel::State::default(),
             carry: None,
+            selection: None,
             fling: 0.,
             saved_orders: HashMap::new(),
             view_saver: None,
@@ -295,6 +299,7 @@ impl App {
                     .insert(self.filter.clone(), store::ViewLayout::Carousel);
             }
         }
+        self.selection = None;
         self.carousel.snap();
         self.fling = 0.;
         self.cursor.reveal = true;
@@ -386,7 +391,7 @@ impl App {
                         .get(self.cursor.pos)
                         .map(|&index| self.lib.games[index].path.clone());
                     let previous = self.cursor.pos;
-                    let edited = matches!(update, Update::Edited(..));
+                    let mut edited = matches!(update, Update::Edited(..) | Update::EditedAll(_));
                     match update {
                         Update::Backups(files) => {
                             if self.backups.is_some() {
@@ -397,6 +402,8 @@ impl App {
                         Update::Scanned(mut lib) => {
                             self.details = None;
                             self.launch_editor = None;
+                            // It goes by place in the library that this replaces.
+                            let selecting = self.selection.take().is_some();
                             if let Some(report) = lib.add_report.take() {
                                 self.notice = Some(import_notice(&self.lib, &lib, report));
                                 self.settings = false;
@@ -421,6 +428,8 @@ impl App {
                                 } else {
                                     "Reading 0.3.0 live again. Your previous snapshot is backed up."
                                 }.into());
+                            } else {
+                                edited = selecting;
                             }
                             self.matching = None;
                             // A scan can read the table before the newest choice is saved, so
@@ -450,6 +459,12 @@ impl App {
                         Update::Shown(off) => self.lib.off = off,
                         Update::Page(change) => self.page_changed(change),
                         Update::Arranged(..) => unreachable!(),
+                        Update::EditedAll(edits) => {
+                            for (index, _, edits) in edits {
+                                self.lib.games[index].apply(edits);
+                            }
+                            self.selection = None;
+                        }
                         Update::Edited(index, edits) => {
                             let game = &mut self.lib.games[index];
                             let renamed = game.edits.title != edits.title;
@@ -564,6 +579,7 @@ impl App {
             }
         }
         self.lib.arrange(&self.filter, &mut self.visible);
+        self.keep_ticks_in_view();
         self.reset_scroll = true;
         self.cursor.pos = 0;
         self.cursor.reveal = true;
@@ -874,6 +890,7 @@ impl App {
                             .interact(card, ui.id().with(index), sense)
                             .on_hover_cursor(CursorIcon::PointingHand);
                         let mouse = self.cursor.area == Area::Mouse && self.carry.is_none();
+                        let ticks = self.selection.as_ref();
                         let selected = self.cursor.area == Area::Grid
                             && row * columns + col == self.cursor.pos;
                         paint_card(
@@ -883,6 +900,7 @@ impl App {
                             art,
                             selected,
                             mouse && (response.hovered() || response.has_focus()),
+                            ticks.map(|s| s.ticked.contains(&index)),
                         );
                         let has_problem = self
                             .art
@@ -897,7 +915,16 @@ impl App {
                         self.cursor.pos = row * columns + col;
                     }
                     if response.clicked() {
-                        actions.clicked = Some(index);
+                        let keys = ui.input(|i| i.modifiers);
+                        // Ctrl and Shift start selecting, as in File Explorer.
+                        if self.selection.is_some() || keys.ctrl || keys.shift {
+                            self.tick(index, keys.shift);
+                        } else {
+                            actions.clicked = Some(index);
+                        }
+                    }
+                    if self.selection.is_some() {
+                        continue;
                     }
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
@@ -1789,6 +1816,7 @@ impl App {
                 )
                 .show(ctx, |ui| self.hints(ui));
         }
+        self.selection_bar(ctx);
         CentralPanel::default()
             .frame(Frame::new().fill(CANVAS).inner_margin(26))
             .show(ctx, |ui| self.library(ui));
@@ -1806,6 +1834,7 @@ impl App {
         self.launch_details(ctx);
         self.desktop_shortcut(ctx);
         self.add_programs(ctx);
+        self.confirm_remove(ctx);
         if let Some(index) = self.confirm {
             let game = &self.lib.games[index];
             let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
@@ -2054,6 +2083,7 @@ fn paint_card(
     images: Option<&Images<TextureHandle>>,
     selected: bool,
     pointed: bool,
+    ticked: Option<bool>,
 ) {
     let p = ui.painter();
     let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., CARD_TEXT));
@@ -2078,7 +2108,11 @@ fn paint_card(
             Stroke::new(if selected { 3_f32 } else { 2_f32 }, MINT),
             StrokeKind::Inside,
         );
-        let c = poster.right_bottom() - vec2(26., 26.);
+    }
+    let c = poster.right_bottom() - vec2(26., 26.);
+    if let Some(ticked) = ticked {
+        select::paint_tick(p, c, ticked);
+    } else if hover {
         p.circle_filled(c, 17., MINT);
         p.add(Shape::convex_polygon(
             vec![c + vec2(-4., -7.), c + vec2(8., 0.), c + vec2(-4., 7.)],

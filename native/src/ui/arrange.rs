@@ -22,9 +22,12 @@ pub(super) struct Carry {
 
 impl App {
     /// Only the whole view in Your order: a place among search results or in a
-    /// sorted view would mean nothing.
+    /// sorted view would mean nothing. Nor while selecting several.
     pub(super) fn own_order(&self) -> bool {
-        self.sort() == ViewSort::Own && self.query.trim().is_empty() && !self.lib.recovery_needed
+        self.sort() == ViewSort::Own
+            && self.query.trim().is_empty()
+            && !self.lib.recovery_needed
+            && self.selection.is_none()
     }
 
     /// Saving the last move doesn't hold up the next one.
@@ -128,7 +131,7 @@ impl App {
                 let layer = LayerId::new(Order::Foreground, Id::new("carried card"));
                 ui.scope_builder(UiBuilder::new().layer_id(layer).max_rect(rect), |ui| {
                     ui.set_clip_rect(ui.ctx().content_rect());
-                    paint_card(ui, rect, game, art, false, false);
+                    paint_card(ui, rect, game, art, false, false, None);
                     ui.painter().rect_stroke(
                         rect.with_max_y(rect.bottom() - CARD_TEXT),
                         8,

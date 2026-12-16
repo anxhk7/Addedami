@@ -15,6 +15,7 @@ impl App {
             || self.page_dialog.is_some()
             || self.matching.is_some()
             || self.adding.is_some()
+            || self.selection.as_ref().is_some_and(|s| s.confirm)
             || Popup::is_any_open(ctx)
     }
 
@@ -68,6 +69,8 @@ impl App {
                     self.adding = None;
                 } else if self.review {
                     self.review = false;
+                } else if let Some(selection) = self.selection.as_mut().filter(|s| s.confirm) {
+                    selection.confirm = false;
                 } else {
                     self.settings = false;
                 }
@@ -186,6 +189,9 @@ impl App {
             return;
         }
         if action == Back {
+            if self.cursor.area != Area::Sidebar && self.selection.take().is_some() {
+                return;
+            }
             if !self.query.is_empty() {
                 self.query.clear();
                 self.filter_games();
@@ -213,6 +219,13 @@ impl App {
                 self.cursor.sidebar();
                 return;
             };
+            if self.selection.is_some() {
+                if action == Accept {
+                    self.tick(index, false);
+                    self.cursor.grid();
+                }
+                return;
+            }
             if self.scan.is_some() {
                 return;
             }
@@ -274,17 +287,23 @@ impl App {
                     },
                 );
             } else {
-                if !self.visible.is_empty() {
-                    hint(key("Enter", "A"), "Play");
-                    hint(key("I", "Y"), "Details");
-                    let favorite = self
-                        .visible
-                        .get(self.cursor.pos)
-                        .is_some_and(|&i| self.lib.games[i].favorite);
+                if let Some(&index) = self.visible.get(self.cursor.pos) {
                     hint(
-                        key("F", "X"),
-                        if favorite { "Unfavorite" } else { "Favorite" },
+                        key("Enter", "A"),
+                        match &self.selection {
+                            None => "Play",
+                            Some(s) if s.ticked.contains(&index) => "Deselect",
+                            Some(_) => "Select",
+                        },
                     );
+                    if self.selection.is_none() {
+                        hint(key("I", "Y"), "Details");
+                        let favorite = self.lib.games[index].favorite;
+                        hint(
+                            key("F", "X"),
+                            if favorite { "Unfavorite" } else { "Favorite" },
+                        );
+                    }
                 }
                 if !self.lib.recovery_needed {
                     hint(key("V", "View"), other_layout);
@@ -295,7 +314,9 @@ impl App {
                 hint(key("PgUp / PgDn", "LB / RB"), "Tabs");
                 hint(
                     key("Esc", "B"),
-                    if self.query.is_empty() {
+                    if self.selection.is_some() {
+                        "Stop selecting"
+                    } else if self.query.is_empty() {
                         "Sidebar"
                     } else {
                         "Clear search"
