@@ -147,6 +147,8 @@ pub struct App {
     carry: Option<arrange::Carry>,
     /// How fast the grid glides after a flick in Your order, in px a second.
     fling: f32,
+    /// Where the finger scrolling the grid in Your order was last.
+    swipe: Option<f32>,
     /// The last saved order of each view with a move that isn't saved yet.
     saved_orders: HashMap<String, Option<Vec<String>>>,
     view_saver: Option<store::ViewSaver>,
@@ -253,6 +255,7 @@ impl App {
             carousel: carousel::State::default(),
             carry: None,
             fling: 0.,
+            swipe: None,
             saved_orders: HashMap::new(),
             view_saver: None,
             input,
@@ -297,6 +300,7 @@ impl App {
         }
         self.carousel.snap();
         self.fling = 0.;
+        self.swipe = None;
         self.cursor.reveal = true;
         self.save_choice(store::ViewChoice::Layout(layout));
     }
@@ -543,6 +547,7 @@ impl App {
     fn filter_games(&mut self) {
         self.carry = None;
         self.fling = 0.;
+        self.swipe = None;
         let query = self.query.trim().to_lowercase();
         self.visible.clear();
         for &i in &self.order {
@@ -727,7 +732,7 @@ impl App {
             }
             ui.add_space((ui.available_height() * 0.24).min(80.));
             ui.vertical_centered(|ui| {
-                if self.scan.is_some() {
+                if self.scan.is_some() && self.saved_orders.is_empty() {
                     ui.spinner();
                     ui.label("Looking for emulators and games…");
                 } else if !self.query.trim().is_empty() {

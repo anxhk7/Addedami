@@ -289,7 +289,7 @@ impl App {
                 if !self.lib.recovery_needed {
                     hint(key("V", "View"), other_layout);
                 }
-                if !gamepad && self.own_order() {
+                if !gamepad && self.own_order() && self.visible.len() > 1 {
                     hint("Alt + arrows", "Move");
                 }
                 hint(key("PgUp / PgDn", "LB / RB"), "Tabs");

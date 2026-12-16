@@ -29,24 +29,23 @@ impl App {
 
     /// Saving the last move doesn't hold up the next one.
     pub(super) fn can_arrange(&self) -> bool {
-        self.own_order() && (self.scan.is_none() || !self.saved_orders.is_empty())
+        self.own_order()
+            && self.visible.len() > 1
+            && (self.scan.is_none() || !self.saved_orders.is_empty())
     }
 
     /// Starts a drag. A finger scrolls instead, as in any other view.
     pub(super) fn lift(&mut self, ui: &Ui, card: &Response, slot: usize, index: usize) {
-        if card.drag_stopped() {
-            let touch = |e: &Event| matches!(e, Event::Touch { .. });
-            if ui.input(|i| i.events.iter().any(touch)) {
-                self.fling = ui.input(|i| i.pointer.velocity().y);
-                ui.ctx().request_repaint();
-            }
-        }
         if !card.dragged_by(PointerButton::Primary) {
             return;
         }
         if ui.input(|i| i.any_touches()) {
-            let delta = vec2(0., card.drag_delta().y);
-            ui.scroll_with_delta_animation(delta, egui::style::ScrollAnimation::none());
+            // `glide` follows it from here, since this card can scroll away.
+            if self.swipe.is_none() {
+                let last = |i: &InputState| Some(i.pointer.latest_pos()?.y - i.pointer.delta().y);
+                self.swipe = ui.input(last);
+                ui.ctx().request_repaint();
+            }
         } else if card.drag_started()
             && let Some(origin) = ui.input(|i| i.pointer.press_origin())
         {
@@ -71,15 +70,28 @@ impl App {
         if up == down {
             return None;
         }
-        ui.ctx().request_repaint();
         let step = (down - up) / EDGE * SPEED * ui.input(|i| i.stable_dt.min(0.1));
-        Some(self.offset_after(ui, columns, row, step))
+        let offset = self.offset_after(ui, columns, row, step);
+        if offset != self.cursor.offset() {
+            ui.ctx().request_repaint();
+        }
+        Some(offset)
     }
 
-    /// The grid's offset while it glides on after a flick. In other views egui
-    /// does this, with the same numbers, but here the card has the drag.
+    /// The grid's offset while a finger drags it, and while it glides on after a
+    /// flick. In other views egui does this, with the same numbers, but here the
+    /// card has the drag.
     pub(super) fn glide(&mut self, ui: &Ui, columns: usize, row: f32) -> Option<f32> {
         let (dt, held) = ui.input(|i| (i.stable_dt.min(0.1), i.pointer.any_down()));
+        if let Some(last) = self.swipe {
+            let y = ui.input(|i| i.pointer.latest_pos()).map_or(last, |p| p.y);
+            self.swipe = held.then_some(y);
+            if !held {
+                self.fling = ui.input(|i| i.pointer.velocity().y);
+                ui.ctx().request_repaint();
+            }
+            return Some(self.offset_after(ui, columns, row, last - y));
+        }
         let friction = 1000. * dt;
         if held || self.fling.abs() < friction.max(20.) {
             self.fling = 0.;

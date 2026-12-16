@@ -1385,6 +1385,10 @@ fn games_are_dragged_into_your_order_and_stay_there() {
         ui.frame_at(size, vec![]);
     }
     assert!(ui.app.cursor.offset() > 500.);
+    // There it rests instead of drawing on and on.
+    let frame = ui.frame_at(size, vec![]);
+    let rest = frame.viewport_output[&ViewportId::ROOT].repaint_delay;
+    assert!(rest > std::time::Duration::ZERO, "{rest:?}");
     ui.frame_at(size, vec![button(pos2(start.x, size.y - 30.), false)]);
     wait(&mut ui);
     let slot = ui.app.visible.iter().position(|&i| i == game).unwrap();
@@ -1465,6 +1469,92 @@ fn games_are_dragged_into_your_order_and_stay_there() {
     }
     assert_eq!(ui.app.fling, 0.);
     assert_eq!(ui.app.visible, saved);
+
+    // It also does once the card it started on has left the window.
+    ui.app.filter_games();
+    let start = at(&mut ui, 5);
+    ui.frame_at(
+        size,
+        vec![
+            touch(TouchPhase::Start, start),
+            Event::PointerMoved(start),
+            button(start, true),
+        ],
+    );
+    let mut pos = start;
+    let mut offsets = vec![];
+    for step in 0..40 {
+        // Up the window and partly back down, again and again.
+        pos.y += if step % 8 < 4 { -60. } else { 20. };
+        ui.frame_at(
+            size,
+            vec![touch(TouchPhase::Move, pos), Event::PointerMoved(pos)],
+        );
+        offsets.push(ui.app.cursor.offset());
+    }
+    assert!(offsets[39] > 700., "{offsets:?}");
+    assert!((offsets[39] - offsets[31] - 160.).abs() < 1., "{offsets:?}");
+    ui.frame_at(
+        size,
+        vec![touch(TouchPhase::Move, pos), Event::PointerMoved(pos)],
+    );
+    let up = pos - vec2(0., 60.);
+    ui.frame_at(
+        size,
+        vec![touch(TouchPhase::Move, up), Event::PointerMoved(up)],
+    );
+    ui.frame_at(
+        size,
+        vec![
+            touch(TouchPhase::End, up),
+            button(up, false),
+            Event::PointerGone,
+        ],
+    );
+    let lifted = ui.app.cursor.offset();
+    for _ in 0..3 {
+        ui.frame_at(size, vec![]);
+    }
+    assert!(ui.app.cursor.offset() > lifted + 5.);
+    assert!(ui.app.carry.is_none() && ui.app.confirm.is_none());
+    assert_eq!(ui.app.visible, saved);
+}
+
+#[test]
+fn saving_an_order_shows_no_scan_and_one_game_has_nothing_to_arrange() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let shows = |ui: &mut Preview, text: &str| {
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        !text_positions(&frame, text).is_empty()
+    };
+    let (_tx, rx) = mpsc::channel();
+    ui.app.scan = Some(rx);
+    ui.app.filter = "Hidden".into();
+    ui.app.filter_games();
+    assert!(shows(&mut ui, "Looking for emulators and games…"));
+    ui.app.saved_orders.insert("All games".into(), None);
+    assert!(shows(&mut ui, "No hidden games"));
+    ui.app.saved_orders.clear();
+    ui.app.scan = None;
+
+    // An empty view keeps the pointer in charge.
+    ui.app.set_sort(store::ViewSort::Own);
+    ui.app.cursor.area = Area::Mouse;
+    ui.frame_at(size, vec![key(Key::ArrowRight, true, Modifiers::ALT)]);
+    ui.frame_at(size, vec![key(Key::ArrowRight, false, Modifiers::ALT)]);
+    assert_eq!(ui.app.cursor.area, Area::Mouse);
+
+    for (system, several) in [("snes", false), ("gba", true)] {
+        ui.app.filter = catalog::system_name(system).into();
+        ui.app.filter_games();
+        ui.app.set_sort(store::ViewSort::Own);
+        ui.app.cursor.grid();
+        assert_eq!(ui.app.visible.len() > 1, several);
+        assert_eq!(shows(&mut ui, "Alt + arrows"), several);
+        assert_eq!(ui.app.can_arrange(), several);
+    }
 }
 
 #[test]
