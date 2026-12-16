@@ -258,7 +258,6 @@ impl Game {
         }
     }
 
-    /// A program or store game: one file or folder, no emulator.
     /// What a saved order knows the game by: its path, and for Steam its app ID
     /// too, since games such as Half-Life and Counter-Strike share a folder.
     pub fn order_key(&self) -> String {
@@ -272,6 +271,7 @@ impl Game {
         }
     }
 
+    /// A program or store game: one file or folder, no emulator.
     fn listed(path: PathBuf, name: String, runner: Runner, system: &'static str) -> Self {
         Self {
             launch: Default::default(),
