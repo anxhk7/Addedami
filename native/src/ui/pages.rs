@@ -249,6 +249,9 @@ impl App {
                 if let Some(sort) = lib.view_sorts.remove(&old) {
                     lib.view_sorts.insert(new.clone(), sort);
                 }
+                if let Some(order) = lib.view_orders.remove(&old) {
+                    lib.view_orders.insert(new.clone(), order);
+                }
                 if self.filter == old {
                     self.filter = new;
                 }
@@ -260,6 +263,7 @@ impl App {
                 }
                 lib.view_layouts.remove(&name);
                 lib.view_sorts.remove(&name);
+                lib.view_orders.remove(&name);
             }
         }
         lib.pages.sort_by_key(|page| page.name.to_lowercase());

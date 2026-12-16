@@ -1,6 +1,6 @@
 mod pad;
 
-use eframe::egui::{Context, Event, Key, RawInput};
+use eframe::egui::{Context, Event, Key, Modifiers, RawInput};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,12 +153,22 @@ impl Cursor {
     pub fn scrolled(&mut self, offset: f32) {
         self.offset = offset;
     }
+
+    pub fn offset(&self) -> f32 {
+        self.offset
+    }
+
+    pub fn columns(&self) -> usize {
+        self.columns.max(1)
+    }
 }
 
 pub struct Input {
     pad: Option<pad::Controller>,
     held: HashSet<Key>,
     pub pending: Option<Action>,
+    /// Alt was held, so the pending arrow moves the game, not the selection.
+    pub arrange: bool,
 }
 
 impl Input {
@@ -167,6 +177,7 @@ impl Input {
             pad: ctx.map(pad::Controller::new),
             held: HashSet::new(),
             pending: None,
+            arrange: false,
         }
     }
 
@@ -174,6 +185,7 @@ impl Input {
     // currently visible widget. Leave text edits, popups and Tab focus alone.
     pub fn read(&mut self, raw: &mut RawInput, cursor: &mut Cursor, keyboard: bool) {
         self.pending = None;
+        self.arrange = false;
         let pad = self.pad.as_mut().and_then(|pad| pad.take(raw.focused));
         if !raw.focused {
             self.held.clear();
@@ -226,14 +238,18 @@ impl Input {
                 else {
                     return true;
                 };
-                if !modifiers.is_none() {
-                    return true;
-                }
                 let Some(action) = Action::key(*key) else {
                     return true;
                 };
+                let arrange = modifiers.matches_exact(Modifiers::ALT) && action.repeats();
+                if !modifiers.is_none() && !arrange {
+                    return true;
+                }
                 if !repeat || action.repeats() {
-                    self.pending.get_or_insert(action);
+                    if self.pending.is_none() {
+                        self.pending = Some(action);
+                        self.arrange = arrange;
+                    }
                     cursor.gamepad = false;
                 }
                 false

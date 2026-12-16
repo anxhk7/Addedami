@@ -16,7 +16,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 11;
+const VERSION: i64 = 12;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewLayout {
@@ -48,6 +48,8 @@ pub enum ViewSort {
     #[default]
     Name,
     Source,
+    /// As the user arranged them.
+    Own,
 }
 
 impl ViewSort {
@@ -55,6 +57,7 @@ impl ViewSort {
         match self {
             Self::Name => "name",
             Self::Source => "source",
+            Self::Own => "own",
         }
     }
 
@@ -62,6 +65,7 @@ impl ViewSort {
         match value {
             "name" => Some(Self::Name),
             "source" => Some(Self::Source),
+            "own" => Some(Self::Own),
             _ => None,
         }
     }
@@ -165,6 +169,8 @@ pub enum Change {
     /// The `library::KINDS` to turn off; the rest are shown.
     Show(HashSet<&'static str>),
     Page(PageChange),
+    /// A view and the keys of its games, in the order the user gave them.
+    Arrange(String, Vec<String>),
     Import(Arc<Legacy>),
     UseLive,
 }
@@ -177,6 +183,7 @@ pub enum Update {
     Cover(usize),
     Shown(HashSet<&'static str>),
     Page(PageChange),
+    Arranged(String, Vec<String>),
 }
 
 // While import paths are being checked, closing the window can cancel the
@@ -331,6 +338,10 @@ fn run_at(
     if let Change::Page(change) = change {
         db.save_page(&change)?;
         return Ok(Update::Page(change));
+    }
+    if let Change::Arrange(view, games) = change {
+        db.save_view_order(&view, &games)?;
+        return Ok(Update::Arranged(view, games));
     }
     if let Change::Cover(index, game, source) = change {
         db.set_cover(&game, source.as_deref())?;
@@ -566,8 +577,14 @@ impl Store {
                     "ALTER TABLE pages ADD COLUMN icon TEXT NOT NULL DEFAULT 'library';",
                 )?;
             }
+            if version < 11 {
+                tx.execute_batch(
+                    "CREATE TABLE view_sorts (view TEXT PRIMARY KEY, sort TEXT NOT NULL);",
+                )?;
+            }
             tx.execute_batch(
-                "CREATE TABLE view_sorts (view TEXT PRIMARY KEY, sort TEXT NOT NULL);",
+                "CREATE TABLE view_orders (view TEXT NOT NULL, id TEXT NOT NULL,
+                 position INTEGER NOT NULL, PRIMARY KEY(view,id));",
             )?;
             tx.pragma_update(None, "user_version", VERSION)?;
             tx.commit()?;
@@ -777,6 +794,7 @@ impl Store {
                 tx.execute("UPDATE edits SET page=? WHERE page=?", [new, old])?;
                 tx.execute("UPDATE view_layouts SET view=? WHERE view=?", [new, old])?;
                 tx.execute("UPDATE view_sorts SET view=? WHERE view=?", [new, old])?;
+                tx.execute("UPDATE view_orders SET view=? WHERE view=?", [new, old])?;
             }
             PageChange::Remove(name) => {
                 tx.execute("DELETE FROM pages WHERE name=?", [name])?;
@@ -788,6 +806,7 @@ impl Store {
                 )?;
                 tx.execute("DELETE FROM view_layouts WHERE view=?", [name])?;
                 tx.execute("DELETE FROM view_sorts WHERE view=?", [name])?;
+                tx.execute("DELETE FROM view_orders WHERE view=?", [name])?;
             }
         }
         tx.commit()?;
@@ -809,6 +828,36 @@ impl Store {
 
     pub fn view_sorts(&self) -> Result<HashMap<String, ViewSort>> {
         self.view_choices("SELECT view,sort FROM view_sorts", ViewSort::parse)
+    }
+
+    /// The keys of the games in each view the user arranged, in order.
+    pub fn view_orders(&self) -> Result<HashMap<String, Vec<String>>> {
+        let mut orders = HashMap::<String, Vec<String>>::new();
+        let mut stmt = self
+            .0
+            .prepare("SELECT view,id FROM view_orders ORDER BY view,position")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        for row in rows {
+            let (view, id) = row?;
+            orders.entry(view).or_default().push(id);
+        }
+        Ok(orders)
+    }
+
+    fn save_view_order(&mut self, view: &str, games: &[String]) -> Result<()> {
+        if !self.valid_view(view)? {
+            return Err("Unknown view".into());
+        }
+        let tx = self.0.transaction()?;
+        tx.execute("DELETE FROM view_orders WHERE view=?", [view])?;
+        {
+            let mut insert = tx.prepare("INSERT OR IGNORE INTO view_orders VALUES (?,?,?)")?;
+            for (position, id) in games.iter().enumerate() {
+                insert.execute(params![view, id, position as i64])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// The views that don't use the default.
@@ -1125,6 +1174,12 @@ impl Store {
                      WHERE substr(id,1,length(?2))=?2",
                     params![replacement, prefix],
                 )?;
+                // Only a position is at stake, so here a conflict doesn't abort.
+                tx.execute(
+                    "UPDATE OR REPLACE view_orders SET id=?1 || substr(id,length(?2)+1)
+                     WHERE substr(id,1,length(?2))=?2",
+                    params![replacement, prefix],
+                )?;
                 // Unicode lowercasing can expand a character. Slice the display
                 // path using the original prefix, independently of the lookup key.
                 let original = folder
@@ -1174,6 +1229,7 @@ impl Store {
             | Change::Refresh
             | Change::Show(_)
             | Change::Page(_)
+            | Change::Arrange(..)
             | Change::Edit(..)
             | Change::Launch(..)
             | Change::Cover(..) => unreachable!(),
