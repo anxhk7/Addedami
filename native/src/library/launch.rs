@@ -249,7 +249,7 @@ impl Plan {
         let mut child = self
             .command_for(target)?
             .spawn()
-            .map_err(|e| format!("Windows could not start {}. {e}", self.emulator.name))?;
+            .map_err(|e| start_error(self.emulator.name, e))?;
         // Match the 0.3.0 startup window. A successful early exit can mean
         // another instance accepted the game. Leave running emulators alone.
         // SAFETY: child owns the process handle for the entire bounded wait.
@@ -321,6 +321,18 @@ pub fn check_program(program: &Program) -> Result<(), String> {
 
 /// Windows refuses to start a program whose manifest asks for administrator rights.
 const ERROR_ELEVATION_REQUIRED: i32 = 740;
+/// Windows refuses to start a program in a folder path over 258 characters.
+const ERROR_DIRECTORY: i32 = 267;
+
+fn start_error(name: &str, e: io::Error) -> String {
+    match e.raw_os_error() {
+        // The folder was just checked, so its length is what Windows refused.
+        Some(ERROR_DIRECTORY) => format!(
+            "Windows could not start {name}. Its folder path is too long. Move it to a shorter one."
+        ),
+        _ => format!("Windows could not start {name}. {e}"),
+    }
+}
 
 impl Plan {
     fn start_program(&self) -> Result<(), String> {
@@ -332,7 +344,7 @@ impl Plan {
                     Some(ERROR_ELEVATION_REQUIRED) => {
                         "It needs administrator rights, which Addedami can't give it yet.".into()
                     }
-                    _ => format!("Windows could not start it. {e}"),
+                    _ => start_error("it", e),
                 })?;
         // A launcher that hands off and exits cleanly is fine. Only an error
         // exit inside the first second is reported.

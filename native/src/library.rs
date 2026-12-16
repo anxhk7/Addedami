@@ -421,7 +421,17 @@ pub fn rearranged(old: &[String], shown: Vec<String>) -> Vec<String> {
 }
 
 pub fn key(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "\\").to_lowercase()
+    use std::os::windows::ffi::OsStrExt;
+    let mut text = String::new();
+    for c in char::decode_utf16(path.as_os_str().encode_wide()) {
+        match c {
+            Ok(c) => text.push(c),
+            // Windows allows half of a surrogate pair in a name but never `<`,
+            // so two broken names can't share a key.
+            Err(e) => text.push_str(&format!("<{:x}>", e.unpaired_surrogate())),
+        }
+    }
+    text.replace('/', "\\").to_lowercase()
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(file: PathBuf, issues: &mut Vec<String>) -> T {
