@@ -1265,6 +1265,7 @@ fn by_source_groups_games_and_keeps_the_selected_one() {
                 "layout carousel",
                 "sort name",
                 "sort own",
+                "select",
             ]
             .map(|id| ui.ctx.read_response(Id::new(id)).unwrap().rect)
         };
@@ -2282,4 +2283,201 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     open(&mut ui, "Game Boy Advance");
     assert_eq!(names(&ui), ["Puzzle", "Racer"]);
     assert!(ui.app.lib.games[racer].edits.page.is_none());
+}
+
+#[test]
+fn several_games_are_selected_removed_and_unhidden_together() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let mut ui = Preview::isolated(root.clone());
+    fs::create_dir(root.path().join("roms")).unwrap();
+    let file = |name: &str| {
+        let path = root.path().join(name);
+        fs::write(&path, []).unwrap();
+        path
+    };
+    let location = ui.app.location.clone();
+    let save = |change| location.run(change, None).unwrap();
+    save(Change::Emulator("mgba".into(), Some(file("mGBA.exe"))));
+    // Apex is added by itself and is also in a scanned folder.
+    let both = file("roms/Apex.gba");
+    for name in ["Bolt", "Comet", "Drift"] {
+        file(&format!("roms/{name}.gba"));
+    }
+    let solo = file("Echo.gba");
+    save(Change::AddPaths(vec![both, solo.clone()]));
+    save(Change::AddFolder("mgba".into(), root.path().join("roms")));
+    save(Change::AddPrograms(vec![file("Flint.exe")], true));
+
+    let size = vec2(1180., 760.);
+    let settle = |ui: &mut Preview| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.app.scan.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+            ui.frame_at(size, vec![]);
+        }
+    };
+    let names = |ui: &Preview, ticked: bool| -> Vec<_> {
+        let games = ui.app.visible.iter();
+        let picked = ui.app.selection.as_ref().map(|s| &s.ticked);
+        games
+            .filter(|i| !ticked || picked.unwrap().contains(i))
+            .map(|&i| ui.app.lib.games[i].name.clone())
+            .collect()
+    };
+    let label = |ui: &mut Preview, text: &str| {
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        text_positions(&frame, text).last().copied()
+    };
+    let choose = |ui: &mut Preview, text: &str| {
+        let at = label(ui, text).expect(text).center();
+        ui.click(size, at);
+    };
+    // Clicks a card's cover with keys held.
+    let card = |ui: &mut Preview, name: &str, modifiers: Modifiers| {
+        let at = label(ui, name).expect(name).left_top() + vec2(20., -60.);
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        for event in [Event::PointerMoved(at), button(true), button(false)] {
+            let mut raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events: vec![event],
+                modifiers,
+                ..Default::default()
+            };
+            ui.app.read_controls(&ui.ctx, &mut raw);
+            let _ = ui.ctx.run(raw, |ctx| ui.app.draw(ctx));
+        }
+    };
+    let ctx = ui.ctx.clone();
+    ui.app.run(&ctx, Change::Refresh);
+    settle(&mut ui);
+    let all = ["Apex", "Bolt", "Comet", "Drift", "Echo", "Flint"];
+    assert_eq!(names(&ui, false), all);
+
+    // Select ticks games instead of playing them, and nothing else moves.
+    let before = label(&mut ui, "Comet");
+    choose(&mut ui, "Select");
+    assert_eq!(label(&mut ui, "Comet"), before);
+    card(&mut ui, "Bolt", Modifiers::NONE);
+    assert_eq!(names(&ui, true), ["Bolt"]);
+    card(&mut ui, "Bolt", Modifiers::NONE);
+    assert!(names(&ui, true).is_empty());
+    assert!(ui.app.confirm.is_none() && ui.app.starting.is_none());
+    // Nothing is ticked, so there is nothing to remove.
+    choose(&mut ui, "Remove…");
+    assert!(!ui.app.selection.as_ref().unwrap().confirm);
+    choose(&mut ui, "Cancel");
+    assert!(ui.app.selection.is_none());
+
+    // Ctrl starts selecting by itself. Shift goes from the last one, either way.
+    card(&mut ui, "Drift", Modifiers::CTRL);
+    card(&mut ui, "Bolt", Modifiers::SHIFT);
+    assert_eq!(names(&ui, true), ["Bolt", "Comet", "Drift"]);
+    // A game that a search leaves out is no longer ticked.
+    ui.app.query = "t".into();
+    ui.app.filter_games();
+    ui.app.query.clear();
+    ui.app.filter_games();
+    assert_eq!(names(&ui, true), ["Bolt", "Comet", "Drift"]);
+    ui.app.query = "o".into();
+    ui.app.filter_games();
+    ui.app.query.clear();
+    ui.app.filter_games();
+    assert_eq!(names(&ui, true), ["Bolt", "Comet"]);
+
+    // Enter ticks, Escape stops, and games can't be arranged meanwhile.
+    ui.app.set_sort(store::ViewSort::Own);
+    assert!(!ui.app.can_arrange());
+    ui.press(Key::Home);
+    ui.press(Key::Enter);
+    assert_eq!(names(&ui, true), ["Apex", "Bolt", "Comet"]);
+    // Details and Favorite wait, as the hints say.
+    ui.press(Key::I);
+    ui.press(Key::F);
+    assert!(ui.app.details.is_none() && ui.app.scan.is_none());
+    assert_eq!(names(&ui, true), ["Apex", "Bolt", "Comet"]);
+    ui.press(Key::Escape);
+    assert!(ui.app.selection.is_none() && ui.app.can_arrange());
+    ui.app.set_sort(store::ViewSort::Name);
+
+    // Carousel has no Select, and switching to it stops selecting.
+    card(&mut ui, "Echo", Modifiers::CTRL);
+    ui.press(Key::V);
+    assert!(ui.app.selection.is_none() && label(&mut ui, "Select").is_none());
+    ui.press(Key::V);
+    ui.app.cursor.area = Area::Mouse;
+
+    // Only games that scans find are hidden, without a scan.
+    card(&mut ui, "Bolt", Modifiers::CTRL);
+    choose(&mut ui, "Remove…");
+    assert!(label(&mut ui, "Remove 1 game?").is_some());
+    ui.press(Key::Escape);
+    assert!(!ui.app.selection.as_ref().unwrap().confirm);
+    assert_eq!(names(&ui, true), ["Bolt"]);
+    // A failed save keeps the ticks, to try again.
+    let (tx, rx) = mpsc::channel();
+    tx.send(Err("disk full".into())).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame_at(size, vec![]);
+    assert!(ui.app.message.take().is_some());
+    assert_eq!(names(&ui, true), ["Bolt"]);
+    choose(&mut ui, "Remove…");
+    choose(&mut ui, "Remove");
+    settle(&mut ui);
+    assert!(ui.app.selection.is_none());
+    assert_eq!(
+        names(&ui, false),
+        ["Apex", "Comet", "Drift", "Echo", "Flint"]
+    );
+
+    // Added files leave the library. One that a folder also has is hidden.
+    choose(&mut ui, "Select");
+    choose(&mut ui, "Select all");
+    assert_eq!(names(&ui, true).len(), 5);
+    choose(&mut ui, "Remove…");
+    assert!(label(&mut ui, "Remove 5 games?").is_some());
+    assert!(label(&mut ui, "3 you added will leave the library.").is_some());
+    choose(&mut ui, "Remove");
+    settle(&mut ui);
+    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert!(ui.app.visible.is_empty() && ui.app.selection.is_none());
+    assert!(ui.app.lib.sources.files.is_empty() && ui.app.lib.sources.programs.is_empty());
+    assert!(solo.is_file());
+
+    // Hidden brings them back together, also after a restart.
+    let mut ui = Preview::isolated(root.clone());
+    ui.app.run(&ctx, Change::Refresh);
+    settle(&mut ui);
+    ui.app.filter = "Hidden".into();
+    ui.app.filter_games();
+    assert_eq!(names(&ui, false), ["Apex", "Bolt", "Comet", "Drift"]);
+    card(&mut ui, "Apex", Modifiers::CTRL);
+    card(&mut ui, "Comet", Modifiers::SHIFT);
+    assert!(label(&mut ui, "Remove…").is_none());
+    choose(&mut ui, "Unhide");
+    settle(&mut ui);
+    assert_eq!(names(&ui, false), ["Drift"]);
+    ui.app.filter = "All games".into();
+    ui.app.filter_games();
+    assert_eq!(names(&ui, false), ["Apex", "Bolt", "Comet"]);
+}
+
+#[test]
+fn tab_names_fit_beside_the_select_chip() {
+    let mut ui = Preview::new();
+    for name in VIEWS.into_iter().chain(catalog::system_names()) {
+        ui.app.filter = name.into();
+        let frame = ui.frame_at(vec2(1180., 760.), vec![]);
+        let title = frame.shapes.iter().find_map(|item| match &item.shape {
+            Shape::Text(text) if text.galley.text() == name && text.pos.x > 215. => Some(text),
+            _ => None,
+        });
+        assert!(!title.unwrap().galley.elided, "{name}");
+    }
 }

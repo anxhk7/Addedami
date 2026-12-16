@@ -159,10 +159,13 @@ pub enum Change {
     AddPrograms(Vec<PathBuf>, bool),
     ProgramKind(PathBuf, bool),
     RemoveFile(PathBuf),
+    /// Added files to forget, and games to hide because scans find them.
+    Remove(Vec<PathBuf>, Vec<(usize, PathBuf, Edits)>),
     RemoveFolder(Folder),
     Locate(Folder, PathBuf),
     Match(PathBuf, Option<GameMatch>),
     Edit(usize, PathBuf, Edits),
+    EditAll(Vec<(usize, PathBuf, Edits)>),
     Launch(usize, PathBuf, String, LaunchSettings),
     Cover(usize, PathBuf, Option<PathBuf>),
     Downloads(bool),
@@ -179,6 +182,7 @@ pub enum Update {
     Backups(Vec<BackupFile>),
     Scanned(Box<Library>),
     Edited(usize, Edits),
+    EditedAll(Vec<(usize, PathBuf, Edits)>),
     Launch(usize, LaunchSettings),
     Cover(usize),
     Shown(HashSet<&'static str>),
@@ -331,6 +335,12 @@ fn run_at(
         db.save_edit(&path, &edits)?;
         return Ok(Update::Edited(index, edits));
     }
+    if let Change::EditAll(edits) = change {
+        let tx = db.0.transaction()?;
+        save_edits(&tx, &edits)?;
+        tx.commit()?;
+        return Ok(Update::EditedAll(edits));
+    }
     if let Change::Show(off) = change {
         db.save_kinds_off(&off)?;
         return Ok(Update::Shown(off));
@@ -347,6 +357,10 @@ fn run_at(
         db.set_cover(&game, source.as_deref())?;
         return Ok(Update::Cover(index));
     }
+    let forgotten: HashSet<_> = match &change {
+        Change::Remove(files, _) => files.iter().map(|path| key(path)).collect(),
+        _ => HashSet::new(),
+    };
     let mut report = None;
     if let Some(((programs, skipped), game)) = programs {
         report = Some(db.add_programs(&programs, skipped, game)?);
@@ -355,9 +369,21 @@ fn run_at(
     } else if !restoring {
         db.change(change)?;
     }
-    // The write is complete. Shutdown never waits for the subsequent scan.
-    drop(saving);
+    // The write is complete, so shutdown doesn't wait for the scan, except after
+    // forgetting files: one that is found again still has to be hidden.
+    let _saving = saving.filter(|_| !forgotten.is_empty());
     let mut lib = scan(Some(&mut db));
+    // A forgotten file can also sit in a scanned folder, which finds it again.
+    for game in &mut lib.games {
+        if forgotten.contains(&key(&game.path)) && !game.hidden {
+            let edits = Edits {
+                hidden: Some(true),
+                ..game.edits.clone()
+            };
+            db.save_edit(&game.path, &edits)?;
+            game.apply(edits);
+        }
+    }
     lib.add_report = report;
     lib.first_run = first_run;
     lib.restored = restoring;
@@ -436,6 +462,37 @@ fn validate_launch(target: &str, settings: &LaunchSettings) -> Result<()> {
         .find(|e| e.id == id)
         .ok_or("Unknown emulator")?;
     settings.flags(emulator)?;
+    Ok(())
+}
+
+fn save_edit(db: &Connection, path: &Path, edit: &Edits) -> Result<()> {
+    if edit.title.is_none()
+        && edit.favorite.is_none()
+        && edit.hidden.is_none()
+        && edit.page.is_none()
+    {
+        db.execute("DELETE FROM edits WHERE id=?", [key(path)])?;
+    } else {
+        db.execute(
+            "INSERT INTO edits VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+            title=excluded.title, favorite=excluded.favorite, hidden=excluded.hidden,
+            page=excluded.page",
+            params![key(path), edit.title, edit.favorite, edit.hidden, edit.page],
+        )?;
+    }
+    Ok(())
+}
+
+fn save_edits(db: &Connection, edits: &[(usize, PathBuf, Edits)]) -> Result<()> {
+    for (_, path, edit) in edits {
+        save_edit(db, path, edit)?;
+    }
+    Ok(())
+}
+
+fn forget(db: &Connection, path: &Path) -> Result<()> {
+    db.execute("DELETE FROM game_files WHERE id=?", [key(path)])?;
+    db.execute("DELETE FROM programs WHERE id=?", [key(path)])?;
     Ok(())
 }
 
@@ -978,22 +1035,7 @@ impl Store {
     }
 
     pub fn save_edit(&self, path: &Path, edit: &Edits) -> Result<()> {
-        if edit.title.is_none()
-            && edit.favorite.is_none()
-            && edit.hidden.is_none()
-            && edit.page.is_none()
-        {
-            self.0
-                .execute("DELETE FROM edits WHERE id=?", [key(path)])?;
-        } else {
-            self.0.execute(
-                "INSERT INTO edits VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                title=excluded.title, favorite=excluded.favorite, hidden=excluded.hidden,
-                page=excluded.page",
-                params![key(path), edit.title, edit.favorite, edit.hidden, edit.page],
-            )?;
-        }
-        Ok(())
+        save_edit(&self.0, path, edit)
     }
 
     fn add_paths(&mut self, batch: CheckedPaths<'_>) -> Result<String> {
@@ -1132,9 +1174,12 @@ impl Store {
                     params![folder.emulator, key(&folder.path)],
                 )?;
             }
-            Change::RemoveFile(path) => {
-                tx.execute("DELETE FROM game_files WHERE id=?", [key(&path)])?;
-                tx.execute("DELETE FROM programs WHERE id=?", [key(&path)])?;
+            Change::RemoveFile(path) => forget(&tx, &path)?,
+            Change::Remove(files, hide) => {
+                for path in &files {
+                    forget(&tx, path)?;
+                }
+                save_edits(&tx, &hide)?;
             }
             Change::ProgramKind(path, game) => {
                 if tx.execute(
@@ -1231,6 +1276,7 @@ impl Store {
             | Change::Page(_)
             | Change::Arrange(..)
             | Change::Edit(..)
+            | Change::EditAll(_)
             | Change::Launch(..)
             | Change::Cover(..) => unreachable!(),
         }
@@ -1321,6 +1367,36 @@ mod shutdown_tests {
         pending.finish();
         release.send(()).unwrap();
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn closing_waits_until_a_removed_file_found_again_is_hidden() {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        let location = Location::Temporary(dir.clone());
+        let exe = dir.path().join("mGBA.exe");
+        let roms = dir.path().join("roms");
+        let game = roms.join("Game.gba");
+        fs::create_dir(&roms).unwrap();
+        fs::write(&exe, []).unwrap();
+        fs::write(&game, []).unwrap();
+        for change in [
+            Change::Emulator("mgba".into(), Some(exe)),
+            Change::AddPaths(vec![game.clone()]),
+            Change::AddFolder("mgba".into(), roms),
+        ] {
+            location.run(change, None).unwrap();
+        }
+        let change = Change::Remove(vec![game.clone()], vec![]);
+        let (pending, guard) = PendingSave::new(&change);
+        let worker = {
+            let location = location.clone();
+            thread::spawn(move || location.run(change, Some(guard)).map(|_| ()))
+        };
+        pending.finish();
+        let path = location.root().unwrap().join("library.sqlite3");
+        let edits = Store::reader(&path).unwrap().edits().unwrap();
+        assert_eq!(edits[&key(&game)].hidden, Some(true));
+        worker.join().unwrap().unwrap();
     }
 
     #[test]

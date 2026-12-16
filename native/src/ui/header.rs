@@ -44,15 +44,16 @@ impl App {
         let compact = ui.available_width() < 680.;
         let toggle_width = 118.;
         let search_width = if compact { 156. } else { 236. };
-        // Three sort chips and a long name need this much to share a row.
-        let stacked = ui.available_width() < 850.;
+        // The chips and a long name need this much to share a row.
+        let stacked = ui.available_width() < 900.;
         // By source is last and keeps its room, so no chip moves between tabs.
         let sort_width = 216.;
+        let select_width = 62.;
         ui.horizontal(|ui| {
             let gap = ui.spacing().item_spacing.x;
             let mut width = ui.available_width() - search_width - toggle_width - 2. * gap;
             if !stacked {
-                width -= sort_width + gap;
+                width -= sort_width + select_width + 2. * gap;
             }
             let (bounds, heading) = ui.allocate_exact_size(vec2(width, 38.), Sense::hover());
             let p = ui.painter();
@@ -79,6 +80,7 @@ impl App {
             // Left of the search box, so nothing else moves between tabs.
             if !stacked {
                 self.sort_chips(ui, sort_width);
+                self.select_chip(ui, select_width);
             }
 
             let focused = ui.memory(|m| m.has_focus(Id::new(SEARCH)));
@@ -161,7 +163,25 @@ impl App {
             }
         });
         if stacked {
-            self.sort_chips(ui, sort_width);
+            ui.horizontal(|ui| {
+                self.sort_chips(ui, sort_width);
+                self.select_chip(ui, select_width);
+            });
+        }
+    }
+
+    /// Carousel shows one game at a time, so there it only keeps its room.
+    fn select_chip(&mut self, ui: &mut Ui, width: f32) {
+        if self.layout() == ViewLayout::Carousel {
+            ui.allocate_exact_size(vec2(width, 36.), Sense::hover());
+            return;
+        }
+        let tip = "Select several games, or Ctrl+click and Shift+click them";
+        let choices = [(true, "select", "Select", width - 6., tip)];
+        let selecting = self.selection.is_some();
+        let clicked = chips(ui, width, selecting, self.lib.recovery_needed, &choices);
+        if clicked.is_some() && self.confirm.is_none() && !self.obstructed(ui.ctx()) {
+            self.selection = (!selecting).then(select::Selection::default);
         }
     }
 

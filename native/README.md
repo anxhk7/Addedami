@@ -63,6 +63,11 @@ The Rust app saves its own changes in
   press **Alt** and an arrow key, which works in **Carousel** too. **Esc**
   cancels a drag. Each view has its own order, and new games go last. Clear the
   search first: results can't be arranged. A finger scrolls instead of dragging.
+- Press **Select** in **Grid**, or **Ctrl**+click and **Shift**+click, to pick
+  several games, then **Remove…** them together. Files and programs you added
+  leave the library. Games that scans find, and ROMs in archives, move to
+  **Hidden**, where **Select** can unhide several at once. Nothing is deleted
+  from disk.
 - Right-click a card to rename, favorite or hide a game. **Hidden** lists
   games you can unhide. **Reset game edits** restores the title, visibility
   and favorite status from the source and takes the game off its page.
