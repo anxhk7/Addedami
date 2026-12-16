@@ -16,7 +16,9 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
-const VERSION: i64 = 12;
+const VERSION: i64 = 13;
+/// The brand color, used until the user picks another accent.
+pub const NAVY: [u8; 3] = [0x10, 0x24, 0x40];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewLayout {
@@ -71,10 +73,11 @@ impl ViewSort {
     }
 }
 
-/// What can be chosen for each view.
+/// What can be chosen for each view, or for the whole app.
 pub enum ViewChoice {
     Layout(ViewLayout),
     Sort(ViewSort),
+    Accent([u8; 3]),
 }
 
 pub const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
@@ -415,6 +418,7 @@ impl ViewSaver {
                     .and_then(|db| match choice {
                         ViewChoice::Layout(layout) => db.save_view_layout(&view, layout),
                         ViewChoice::Sort(sort) => db.save_view_sort(&view, sort),
+                        ViewChoice::Accent(accent) => db.save_accent(accent),
                     });
                 if let Err(err) = saved {
                     let _ = report.send(err.to_string());
@@ -450,6 +454,13 @@ impl Drop for ViewSaver {
 }
 
 pub struct Store(Connection);
+
+/// Read on its own, so the window opens in the right color before the scan.
+pub fn saved_accent(location: &Location) -> [u8; 3] {
+    let path = location.root().map(|root| root.join("library.sqlite3"));
+    path.and_then(|path| Store::reader(&path).ok()?.accent().ok()?)
+        .unwrap_or(NAVY)
+}
 
 fn validate_launch(target: &str, settings: &LaunchSettings) -> Result<()> {
     let id = if target.starts_with("retroarch:") {
@@ -650,10 +661,13 @@ impl Store {
                     "CREATE TABLE view_sorts (view TEXT PRIMARY KEY, sort TEXT NOT NULL);",
                 )?;
             }
-            tx.execute_batch(
-                "CREATE TABLE view_orders (view TEXT NOT NULL, id TEXT NOT NULL,
-                 position INTEGER NOT NULL, PRIMARY KEY(view,id));",
-            )?;
+            if version < 12 {
+                tx.execute_batch(
+                    "CREATE TABLE view_orders (view TEXT NOT NULL, id TEXT NOT NULL,
+                     position INTEGER NOT NULL, PRIMARY KEY(view,id));",
+                )?;
+            }
+            tx.execute_batch("CREATE TABLE settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
             tx.pragma_update(None, "user_version", VERSION)?;
         }
         tx.commit()?;
@@ -925,6 +939,38 @@ impl Store {
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// None unless the user picked one.
+    pub fn accent(&self) -> Result<Option<[u8; 3]>> {
+        let saved: Option<String> = self
+            .0
+            .query_row("SELECT value FROM settings WHERE id='accent'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let hex = saved.as_deref().and_then(|saved| saved.strip_prefix('#'));
+        let hex = hex.filter(|hex| hex.len() == 6);
+        Ok(hex
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .map(|value| {
+                let [_, r, g, b] = value.to_be_bytes();
+                [r, g, b]
+            }))
+    }
+
+    pub fn save_accent(&self, accent: [u8; 3]) -> Result<()> {
+        if accent == NAVY {
+            self.0
+                .execute("DELETE FROM settings WHERE id='accent'", [])?;
+        } else {
+            let [r, g, b] = accent;
+            self.0.execute(
+                "INSERT OR REPLACE INTO settings VALUES ('accent',?)",
+                [format!("#{r:02x}{g:02x}{b:02x}")],
+            )?;
+        }
         Ok(())
     }
 

@@ -467,8 +467,8 @@ impl App {
                     [tint, tint],
                 );
             } else {
-                let fill = shaded(SURFACE, geom.brightness, 255);
-                let refl_top = shaded(SURFACE, geom.brightness, refl_top_alpha);
+                let fill = shaded(colors().surface, geom.brightness, 255);
+                let refl_top = shaded(colors().surface, geom.brightness, refl_top_alpha);
                 geom.paint_quad(
                     &stage_painter,
                     None,
@@ -496,9 +496,9 @@ impl App {
             let active_border = (is_center && self.cursor.area == Area::Grid)
                 || (self.cursor.area == Area::Mouse && response.hovered());
             let stroke = if active_border {
-                Stroke::new(if is_center { 2.5 } else { 2.0_f32 }, MINT)
+                Stroke::new(if is_center { 2.5 } else { 2.0_f32 }, colors().glow)
             } else {
-                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(154, 178, 205, 64))
+                Stroke::new(1.0_f32, colors().muted.gamma_multiply(0.25))
             };
             stage_painter.add(Shape::closed_line(geom.corners().to_vec(), stroke));
 
@@ -554,9 +554,11 @@ impl App {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     let count_text = format!("{} of {}", target + 1, len);
-                    let count_galley =
-                        ui.painter()
-                            .layout_no_wrap(count_text, FontId::proportional(13.5), MUTED);
+                    let count_galley = ui.painter().layout_no_wrap(
+                        count_text,
+                        FontId::proportional(13.5),
+                        colors().muted,
+                    );
                     let play_width = 116.0;
                     let gap = 8.0;
                     let row_width = play_width + gap + count_galley.size().x;
@@ -570,10 +572,12 @@ impl App {
                     let play = ui
                         .add_sized(
                             [play_width, 32.0],
-                            Button::new(RichText::new(format!("▶  {play_label}")).color(MINT))
-                                .fill(SURFACE)
-                                .stroke(Stroke::new(1.0_f32, MINT.gamma_multiply(0.5)))
-                                .corner_radius(8),
+                            Button::new(
+                                RichText::new(format!("▶  {play_label}")).color(colors().glow),
+                            )
+                            .fill(colors().surface)
+                            .stroke(Stroke::new(1.0_f32, colors().glow.gamma_multiply(0.5)))
+                            .corner_radius(8),
                         )
                         .on_hover_cursor(CursorIcon::PointingHand);
                     if play.clicked() {
@@ -582,7 +586,8 @@ impl App {
                     ui.add_space(gap);
                     let (count_rect, _) =
                         ui.allocate_exact_size(count_galley.size(), Sense::hover());
-                    ui.painter().galley(count_rect.min, count_galley, MUTED);
+                    ui.painter()
+                        .galley(count_rect.min, count_galley, colors().muted);
                 },
             );
         });

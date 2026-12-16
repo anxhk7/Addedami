@@ -60,7 +60,7 @@ impl App {
             let count = p.layout_no_wrap(
                 self.visible.len().to_string(),
                 FontId::proportional(14.),
-                MINT,
+                colors().glow,
             );
             let badge = count.size() + vec2(16., 7.);
             let (name, cut) = title(
@@ -71,8 +71,8 @@ impl App {
                 if compact { 24. } else { 29. },
             );
             let rect = Align2::LEFT_CENTER.anchor_size(name.right_center() + vec2(10., 0.), badge);
-            p.rect_filled(rect, 12., NAVY);
-            p.galley(rect.min + vec2(8., 3.5), count, MINT);
+            p.rect_filled(rect, 12., colors().panel);
+            p.galley(rect.min + vec2(8., 3.5), count, colors().glow);
             if cut {
                 heading.on_hover_text(&self.filter);
             }
@@ -84,11 +84,22 @@ impl App {
             }
 
             let focused = ui.memory(|m| m.has_focus(Id::new(SEARCH)));
-            let tint = if focused { MINT } else { MUTED };
+            let tint = if focused {
+                colors().glow
+            } else {
+                colors().muted
+            };
             Frame::new()
-                .fill(SURFACE)
+                .fill(colors().surface)
                 .corner_radius(8)
-                .stroke(Stroke::new(1_f32, if focused { MINT } else { SURFACE }))
+                .stroke(Stroke::new(
+                    1_f32,
+                    if focused {
+                        colors().glow
+                    } else {
+                        colors().surface
+                    },
+                ))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
                     ui.set_width(search_width - 22.);
@@ -229,7 +240,7 @@ fn chips<T: Copy + PartialEq>(
     let (bounds, _) = ui.allocate_exact_size(vec2(width, 36.), Sense::hover());
     let filled = choices.iter().map(|choice| choice.3 + 2.).sum::<f32>() + 4.;
     ui.painter()
-        .rect_filled(bounds.with_max_x(bounds.left() + filled), 8, NAVY);
+        .rect_filled(bounds.with_max_x(bounds.left() + filled), 8, colors().panel);
     let mut left = bounds.left() + 3.;
     for &(value, id, label, chip_width, tip) in choices {
         let rect = Rect::from_min_size(pos2(left, bounds.top() + 3.), vec2(chip_width, 30.));
@@ -246,9 +257,9 @@ fn chips<T: Copy + PartialEq>(
         let lit = response.hovered() || response.has_focus();
         let p = ui.painter();
         if active {
-            p.rect_filled(rect, 6, SURFACE);
+            p.rect_filled(rect, 6, colors().surface);
         } else if lit {
-            p.rect_filled(rect, 6, SURFACE.gamma_multiply(0.6));
+            p.rect_filled(rect, 6, colors().surface.gamma_multiply(0.6));
         }
         p.text(
             rect.center(),
@@ -256,13 +267,13 @@ fn chips<T: Copy + PartialEq>(
             label,
             FontId::proportional(13.5),
             if active {
-                MINT
+                colors().glow
             } else if locked {
-                MUTED.gamma_multiply(0.5)
+                colors().muted.gamma_multiply(0.5)
             } else if lit {
                 PEARL
             } else {
-                MUTED
+                colors().muted
             },
         );
         if response.clicked() {

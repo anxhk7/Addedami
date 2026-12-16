@@ -2481,3 +2481,50 @@ fn tab_names_fit_beside_the_select_chip() {
         assert!(!title.unwrap().galley.elided, "{name}");
     }
 }
+
+#[test]
+fn an_accent_colors_the_app_and_is_there_from_the_first_frame() {
+    let mut ui = Preview::new();
+    let brand = colors();
+    ui.app.settings = true;
+    // All chips fit the smallest window.
+    let size = vec2(800., 540.);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    for (name, _) in theme::PRESETS {
+        let chip = text_positions(&frame, name)[0];
+        assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(chip));
+    }
+    ui.click(size, text_positions(&frame, "Ember")[0].center());
+    let ember = colors();
+    assert_ne!(ember, brand);
+    assert_eq!(ui.ctx.style().visuals.window_fill, ember.panel);
+
+    // Dragging a custom color shows it, but saves it once, on release.
+    let custom = [200, 30, 90];
+    let held = |pressed| Event::PointerButton {
+        pos: pos2(1., 1.),
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    ui.frame_at(size, vec![held(true)]);
+    ui.app.accent = custom;
+    ui.frame_at(size, vec![]);
+    assert_ne!(ui.app.saved_accent, custom);
+    ui.frame_at(size, vec![held(false)]);
+    assert_eq!(ui.app.saved_accent, custom);
+
+    // Dropping the saver waits for it, as closing the window does.
+    ui.app.view_saver = None;
+    let Preview { app, .. } = ui;
+    let location = app.location.clone();
+    let store::Location::Temporary(root) = &location else {
+        unreachable!()
+    };
+    assert_eq!(store::saved_accent(&location), custom);
+    theme::apply(&Context::default(), store::NAVY);
+    let restarted = Preview::isolated(root.clone());
+    assert_eq!(restarted.app.accent, custom);
+    assert_ne!(colors(), brand);
+}

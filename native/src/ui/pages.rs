@@ -150,7 +150,7 @@ impl App {
                                 Vec2::splat(20.),
                             ));
                             let chosen = page.icon == id;
-                            let image = image.tint(if chosen { PEARL } else { MUTED });
+                            let image = image.tint(if chosen { PEARL } else { colors().muted });
                             let button = Button::image(image).selected(chosen);
                             if ui.add(button).on_hover_text(label).clicked() {
                                 page.icon = id;
@@ -166,7 +166,7 @@ impl App {
                     let ready = ready && old.as_ref() != checked.as_ref().ok();
                     // Always drawn, so the buttons don't move while typing.
                     ui.colored_label(
-                        MUTED,
+                        colors().muted,
                         match checked {
                             Err(problem) if !page.name.trim().is_empty() => problem,
                             _ => "Right-click a game to move it to a page.",
@@ -274,7 +274,7 @@ pub(super) fn heading(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(format!("  {text}"))
             .size(11.)
-            .color(MUTED)
+            .color(colors().muted)
             .extra_letter_spacing(1.5),
     );
 }

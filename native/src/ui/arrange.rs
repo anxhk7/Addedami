@@ -147,7 +147,7 @@ impl App {
                     ui.painter().rect_stroke(
                         rect.with_max_y(rect.bottom() - CARD_TEXT),
                         8,
-                        Stroke::new(2_f32, MINT),
+                        Stroke::new(2_f32, colors().glow),
                         StrokeKind::Inside,
                     );
                 });
