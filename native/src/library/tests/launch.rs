@@ -823,3 +823,25 @@ fn ports_reuse_covers_the_old_app_downloaded() {
     assert!(cover.is_some() && lookup.is_none());
     assert!(native.join("covers/n64-~super mario 64.png").is_file());
 }
+
+#[test]
+fn a_folder_path_too_long_to_start_from_is_explained() {
+    let dir = tempdir().unwrap();
+    let deep = dir.path().join("d".repeat(130)).join("e".repeat(130));
+    let exe = file(&deep, "mGBA.exe", []);
+    file(&deep, r"roms\Game.gba", []);
+    let mut lib = collect(&deep, None, vec![exe.clone()], vec![]);
+    assert_eq!(lib.games.len(), 1);
+    let program = Program {
+        target: exe.clone(),
+        arguments: String::new(),
+        start_in: None,
+    };
+    let runner = Runner::Program(program.into());
+    lib.games
+        .push(Game::listed(exe, "Tool".into(), runner, "programs"));
+    for game in 0..2 {
+        let error = lib.plan(game).unwrap().start().unwrap_err();
+        assert!(error.contains("too long"), "{error}");
+    }
+}

@@ -336,3 +336,21 @@ fn steam_games_that_share_a_folder_keep_their_own_places() {
     lib.arrange(&view, &mut games);
     assert_eq!(games, [1, 2, 0]);
 }
+
+#[test]
+fn broken_unicode_names_stay_separate_games() {
+    use std::os::windows::ffi::OsStringExt;
+    let dir = tempdir().unwrap();
+    let exe = file(dir.path(), "mGBA.exe", []);
+    file(dir.path(), "roms\\É \u{fffd}.gba", []);
+    for half in [0xd800, 0xd801] {
+        let name = std::ffi::OsString::from_wide(&[half]);
+        let path = dir.path().join("roms").join(name).with_extension("gba");
+        fs::write(path, []).unwrap();
+    }
+    let lib = collect(dir.path(), None, vec![exe], vec![]);
+    assert_eq!(lib.games.len(), 3);
+    // Saved choices are stored under these keys, so valid names must keep theirs.
+    let path = Path::new("C:/Roms/É 星 \u{fffd} 🎮.GBA");
+    assert_eq!(key(path), "c:\\roms\\é 星 \u{fffd} 🎮.gba");
+}
