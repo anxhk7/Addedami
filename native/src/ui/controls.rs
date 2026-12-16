@@ -260,22 +260,30 @@ impl App {
             "Carousel"
         };
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.;
+            // Keep a shortcut with its description when the hint bar wraps.
+            ui.spacing_mut().item_spacing = vec2(12., 5.);
             let mut hint = |button: &str, description: &str| {
-                Frame::new()
-                    .fill(colors().surface)
-                    .corner_radius(5)
-                    .inner_margin(Margin::symmetric(7, 3))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(button)
-                                .size(12.)
-                                .color(colors().glow)
-                                .strong(),
-                        );
-                    });
-                ui.label(RichText::new(description).size(13.).color(colors().muted));
-                ui.add_space(6.);
+                let c = colors();
+                let key =
+                    ui.painter()
+                        .layout_no_wrap(button.into(), FontId::proportional(12.), c.glow);
+                let label = ui.painter().layout_no_wrap(
+                    description.into(),
+                    FontId::proportional(13.),
+                    c.muted,
+                );
+                let key_width = key.size().x + 12.;
+                let size = vec2(key_width + 5. + label.size().x, 22.);
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let badge = rect.with_max_x(rect.left() + key_width);
+                let p = ui.painter();
+                p.rect_filled(badge, 5, c.surface);
+                p.galley(badge.center() - key.size() / 2., key, c.glow);
+                p.galley(
+                    badge.right_center() + vec2(5., -label.size().y / 2.),
+                    label,
+                    c.muted,
+                );
             };
             if sidebar {
                 hint(key("↑ ↓", "D-pad"), "Browse");
@@ -316,7 +324,7 @@ impl App {
                 if !gamepad && self.own_order() && self.visible.len() > 1 {
                     hint("Alt + arrows", "Move");
                 }
-                hint(key("PgUp / PgDn", "LB / RB"), "Tabs");
+                hint(key("PgUp/PgDn", "LB / RB"), "Tabs");
                 hint(
                     key("Esc", "B"),
                     if self.selection.is_some() {

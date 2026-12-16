@@ -34,7 +34,10 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().button_padding = Vec2::ZERO;
                 if ui
-                    .add_enabled(ready, Button::new("+").min_size(Vec2::splat(22.)))
+                    .add_enabled(
+                        ready,
+                        Button::new(RichText::new("+").size(19.)).min_size(Vec2::splat(28.)),
+                    )
                     .on_hover_text("New page")
                     .clicked()
                 {
@@ -58,6 +61,7 @@ impl App {
             }
             if ready {
                 tab.context_menu(|ui| {
+                    theme::menu(ui);
                     if ui.button("Edit page…").clicked() {
                         self.page_dialog = Some(PageDialog::Edit {
                             old: Some(page.clone()),
@@ -82,6 +86,7 @@ impl App {
         let mut target = None;
         ui.add_enabled_ui(!self.lib.recovery_needed, |ui| {
             ui.menu_button("Move to page", |ui| {
+                theme::menu(ui);
                 ScrollArea::vertical().max_height(250.).show(ui, |ui| {
                     for (i, Page { name, .. }) in self.lib.pages.iter().enumerate() {
                         let here = current == Some(i);
@@ -116,7 +121,7 @@ impl App {
         let ready = self.scan.is_none();
         let mut change = None;
         let mut cancel = false;
-        let modal = Modal::new(Id::new("page")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "page", |ui| {
             ui.set_width(340.);
             match dialog {
                 PageDialog::Edit { old, game, page } => {
@@ -131,6 +136,7 @@ impl App {
                             // Its own caret, not the last page's.
                             .id_salt(current)
                             .hint_text("Page name")
+                            .margin(Margin::symmetric(10, 8))
                             .desired_width(f32::INFINITY)
                             .char_limit(store::MAX_PAGE_NAME),
                     );
@@ -166,7 +172,11 @@ impl App {
                     let ready = ready && old.as_ref() != checked.as_ref().ok();
                     // Always drawn, so the buttons don't move while typing.
                     ui.colored_label(
-                        colors().muted,
+                        if checked.is_err() && !page.name.trim().is_empty() {
+                            theme::WARNING
+                        } else {
+                            colors().muted
+                        },
                         match checked {
                             Err(problem) if !page.name.trim().is_empty() => problem,
                             _ => "Right-click a game to move it to a page.",
@@ -176,7 +186,7 @@ impl App {
                         cancel = ui.button("Cancel").clicked();
                         let save = if old.is_some() { "Save" } else { "Create" };
                         let clicked = ui
-                            .add_enabled(ready && checked.is_ok(), Button::new(save))
+                            .add_enabled(ready && checked.is_ok(), theme::primary(save))
                             .clicked();
                         if let Ok(page) = checked
                             && ready
@@ -200,7 +210,10 @@ impl App {
                     );
                     ui.horizontal(|ui| {
                         cancel = ui.button("Cancel").clicked();
-                        if ui.add_enabled(ready, Button::new("Remove page")).clicked() {
+                        if ui
+                            .add_enabled(ready, theme::destructive("Remove page"))
+                            .clicked()
+                        {
                             change = Some(PageChange::Remove(name.clone()));
                         }
                     });
@@ -273,7 +286,7 @@ impl App {
 pub(super) fn heading(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(format!("  {text}"))
-            .size(11.)
+            .size(12.)
             .color(colors().muted)
             .extra_letter_spacing(1.5),
     );

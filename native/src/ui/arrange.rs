@@ -89,7 +89,7 @@ impl App {
         if let Some(last) = self.swipe {
             let y = ui.input(|i| i.pointer.latest_pos()).map_or(last, |p| p.y);
             self.swipe = held.then_some(y);
-            if !held {
+            if !held && carousel::animations_enabled() {
                 self.fling = ui.input(|i| i.pointer.velocity().y);
                 ui.ctx().request_repaint();
             }

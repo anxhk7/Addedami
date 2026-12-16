@@ -67,8 +67,11 @@ impl App {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         cancel = ui.button("Cancel").clicked();
                         if self.filter == "Hidden" {
-                            unhide = ui.add_enabled(ready, Button::new("Unhide")).clicked();
-                        } else if ui.add_enabled(ready, Button::new("Remove…")).clicked() {
+                            unhide = ui.add_enabled(ready, theme::primary("Unhide")).clicked();
+                        } else if ui
+                            .add_enabled(ready, theme::destructive("Remove…"))
+                            .clicked()
+                        {
                             selection.confirm = true;
                         }
                         let label = if all { "Deselect all" } else { "Select all" };
@@ -135,7 +138,7 @@ impl App {
         }
         let ready = self.scan.is_none();
         let (mut cancel, mut remove) = (false, false);
-        let modal = Modal::new(Id::new("remove games")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "remove games", |ui| {
             ui.set_width(380.);
             ui.heading(format!("Remove {count} {unit}?"));
             let added = count - hide.len();
@@ -151,7 +154,9 @@ impl App {
             ui.colored_label(colors().muted, "All files stay on disk.");
             ui.horizontal(|ui| {
                 cancel = ui.button("Cancel").clicked();
-                remove = ui.add_enabled(ready, Button::new("Remove")).clicked();
+                remove = ui
+                    .add_enabled(ready, theme::destructive("Remove"))
+                    .clicked();
             });
         });
         if (remove || cancel || modal.should_close())

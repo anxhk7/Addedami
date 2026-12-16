@@ -635,6 +635,63 @@ fn compact_import_review_keeps_actions_visible_and_can_be_declined() {
 }
 
 #[test]
+fn search_and_shortcuts_stay_aligned_at_compact_and_scaled_sizes() {
+    let mut ui = Preview::new();
+    for size in [vec2(534., 360.), vec2(800., 540.), vec2(1180., 760.)] {
+        // read_response reports the previous frame's interaction rectangle.
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        let search = text_positions(&frame, "Search")[0];
+        let field = ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect;
+        assert!(field.contains_rect(search), "{search:?} in {field:?}");
+        assert!((search.center().y - field.center().y).abs() < 1.);
+        let toggle = ui
+            .ctx
+            .read_response(Id::new("layout carousel"))
+            .unwrap()
+            .rect;
+        assert!(toggle.right() <= size.x);
+        assert!(!toggle.intersects(field));
+    }
+    let size = vec2(800., 540.);
+    ui.app.cursor.grid();
+    let frame = ui.frame_at(size, vec![]);
+    let esc = text_positions(&frame, "Esc")[0];
+    let sidebar = text_positions(&frame, "Sidebar")[0];
+    assert!((esc.center().y - sidebar.center().y).abs() < 1.);
+}
+
+#[test]
+fn rename_allows_tab_to_cancel_without_saving_changes() {
+    let mut ui = Preview::new();
+    ui.app.rename = Some((0, "Changed title".into()));
+    ui.frame(vec![]);
+    ui.frame(vec![]);
+    let field = ui.ctx.memory(|m| m.focused()).unwrap();
+    ui.press(Key::Tab);
+    ui.frame(vec![]);
+    assert_ne!(ui.ctx.memory(|m| m.focused()), Some(field));
+    ui.press(Key::Enter);
+    assert!(ui.app.rename.is_none() && ui.app.scan.is_none());
+}
+
+#[test]
+fn carousel_arrow_buttons_browse_without_launching() {
+    let mut ui = Preview::new();
+    ui.press(Key::V);
+    let size = vec2(800., 540.);
+    ui.frame_at(size, vec![]);
+    for (name, expected) in [("Previous game", 0), ("Next game", 1), ("Previous game", 0)] {
+        ui.frame_at(size, vec![]);
+        let rect = ui.ctx.read_response(Id::new(name)).unwrap().rect;
+        assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(rect));
+        ui.click(size, rect.center());
+        assert_eq!(ui.app.cursor.pos, expected);
+        assert!(ui.app.confirm.is_none() && ui.app.starting.is_none());
+    }
+}
+
+#[test]
 fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
     let mut ui = Preview::new();
     let console = "Game Boy Advance";

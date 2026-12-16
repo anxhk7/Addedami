@@ -88,7 +88,7 @@ pub fn glide_step(current: f32, target: f32, dt: f32, animate: bool) -> f32 {
     }
 }
 
-fn animations_enabled() -> bool {
+pub(super) fn animations_enabled() -> bool {
     let mut enabled: i32 = 1;
     // SAFETY: `enabled` is a writable 32-bit BOOL for SPI_GETCLIENTAREAANIMATION.
     let ok = unsafe {
@@ -202,7 +202,8 @@ impl CaseGeometry {
         let angle = offset.clamp(-1.4, 1.4) * 26.0_f32.to_radians();
         let scale = 1.0 - a.min(3.0) * 0.02;
         let brightness = (1.0 - a.min(3.0) * 0.06).clamp(0.75, 1.0);
-        let case_w = w * case_scale(shape);
+        // Limit the footprint of banners without stretching them to case proportions.
+        let case_w = w * case_scale(shape).min(1.5);
         let case_h = case_w / shape;
         let floor_y = stage.bottom() - w * REFLECTION;
         let origin_y = floor_y - w * 0.75;
@@ -433,7 +434,7 @@ impl App {
                 .map(|tex| {
                     let size = tex.size_vec2();
                     if size.y > 0.0 {
-                        (size.x / size.y).clamp(0.55, 1.5)
+                        size.x / size.y
                     } else {
                         2.0 / 3.0
                     }
@@ -445,6 +446,14 @@ impl App {
             let response = ui
                 .interact(bounds, Id::new(("carousel", index)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
+            response.widget_info(|| {
+                WidgetInfo::selected(
+                    WidgetType::Button,
+                    true,
+                    slot == target,
+                    &self.lib.games[index].name,
+                )
+            });
 
             let refl_h = (layout.case_width * REFLECTION).min(geom.case_h);
             let refl_top_alpha = (72.0 * geom.brightness).round() as u8;
@@ -494,6 +503,7 @@ impl App {
 
             let is_center = slot == target;
             let active_border = (is_center && self.cursor.area == Area::Grid)
+                || response.has_focus()
                 || (self.cursor.area == Area::Mouse && response.hovered());
             let stroke = if active_border {
                 Stroke::new(if is_center { 2.5 } else { 2.0_f32 }, colors().glow)
@@ -542,54 +552,95 @@ impl App {
                 egui::text::LayoutJob::simple_singleline(title, FontId::proportional(20.0), PEARL);
             job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
             job.wrap.max_rows = 1;
-            ui.label(job);
-            // The slot is kept while the icon loads so Play never moves.
-            let (slot, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+            ui.label(job)
+                .on_hover_text(&self.lib.games[center_index].name);
+            let source = catalog::system_name(self.lib.games[center_index].system);
+            let count = format!("{} of {}", target + 1, len);
+            let p = ui.painter();
+            let label = |text: &str| {
+                p.layout_no_wrap(text.into(), FontId::proportional(14.), colors().muted)
+            };
+            let (source, count) = (label(source), label(&count));
+            let icon_width = if center_icon.is_some() { 26. } else { 0. };
+            let width = icon_width + source.size().x + 24. + count.size().x;
+            let (row, _) = ui.allocate_exact_size(vec2(width, 24.), Sense::hover());
             if let Some(texture) = &center_icon {
+                let slot =
+                    Rect::from_center_size(row.left_center() + vec2(10., 0.), Vec2::splat(20.));
                 paint_icon(ui, texture, slot);
             }
-            ui.add_space(4.0);
-            ui.allocate_ui_with_layout(
-                vec2(avail.x, 34.0),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    let count_text = format!("{} of {}", target + 1, len);
-                    let count_galley = ui.painter().layout_no_wrap(
-                        count_text,
-                        FontId::proportional(13.5),
-                        colors().muted,
-                    );
-                    let play_width = 116.0;
-                    let gap = 8.0;
-                    let row_width = play_width + gap + count_galley.size().x;
-                    let pad = ((ui.available_width() - row_width) * 0.5).max(0.0);
-                    ui.add_space(pad);
-                    let play_label = if gamepad {
-                        "Play  (A)"
-                    } else {
-                        "Play  (Enter)"
-                    };
-                    let play = ui
-                        .add_sized(
-                            [play_width, 32.0],
-                            Button::new(
-                                RichText::new(format!("▶  {play_label}")).color(colors().glow),
-                            )
-                            .fill(colors().surface)
-                            .stroke(Stroke::new(1.0_f32, colors().glow.gamma_multiply(0.5)))
-                            .corner_radius(8),
-                        )
-                        .on_hover_cursor(CursorIcon::PointingHand);
-                    if play.clicked() {
-                        actions.clicked = Some(center_index);
-                    }
-                    ui.add_space(gap);
-                    let (count_rect, _) =
-                        ui.allocate_exact_size(count_galley.size(), Sense::hover());
-                    ui.painter()
-                        .galley(count_rect.min, count_galley, colors().muted);
-                },
+            let start = row.left_center() + vec2(icon_width, 0.);
+            let separator = start + vec2(source.size().x + 12., 0.);
+            let p = ui.painter();
+            p.galley(
+                start - vec2(0., source.size().y / 2.),
+                source,
+                colors().muted,
             );
+            p.circle_filled(separator, 1.5, colors().muted);
+            p.galley(
+                separator + vec2(12., -count.size().y / 2.),
+                count,
+                colors().muted,
+            );
+            ui.add_space(4.);
+            let (controls, _) = ui.allocate_exact_size(vec2(216., 34.), Sense::hover());
+            let label = if gamepad {
+                "▶  Play  (A)"
+            } else {
+                "▶  Play  (Enter)"
+            };
+            let play = Rect::from_center_size(controls.center(), vec2(128., 34.));
+            if ui.place(play, theme::primary(label)).clicked() {
+                actions.clicked = Some(center_index);
+            }
+            for (side, name, next) in [
+                (-1., "Previous game", target.saturating_sub(1)),
+                (1., "Next game", (target + 1).min(len - 1)),
+            ] {
+                let center = controls.center() + vec2(side * 91., 0.);
+                let rect = Rect::from_center_size(center, Vec2::splat(34.));
+                let enabled = target != next;
+                let response = ui.interact(
+                    rect,
+                    Id::new(name),
+                    if enabled {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
+                );
+                let visuals = ui.style().interact(&response);
+                response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
+                let stroke = if enabled {
+                    visuals.bg_stroke
+                } else {
+                    Stroke::NONE
+                };
+                let fill = if enabled {
+                    visuals.weak_bg_fill
+                } else {
+                    colors().panel
+                };
+                ui.painter().rect(rect, 6, fill, stroke, StrokeKind::Inside);
+                let ink = if enabled {
+                    PEARL
+                } else {
+                    colors().muted.gamma_multiply(0.55)
+                };
+                let tip = center + vec2(side * 2.5, 0.);
+                ui.painter().line(
+                    vec![
+                        center - vec2(side * 2.5, 5.),
+                        tip,
+                        center - vec2(side * 2.5, -5.),
+                    ],
+                    Stroke::new(1.8_f32, ink),
+                );
+                if enabled && response.on_hover_text(name).clicked() {
+                    self.cursor.pos = next;
+                }
+            }
         });
 
         self.apply_game_actions(ui.ctx(), actions);
@@ -599,6 +650,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unusually_wide_and_tall_covers_keep_their_proportions() {
+        let stage = Rect::from_min_size(Pos2::ZERO, vec2(533., 360.));
+        let layout = cover_layout(stage.width(), stage.height());
+        for shape in [0.35, 0.75, 1., 1.8, 3.] {
+            let rect = CaseGeometry::new(stage, layout, 0., shape).bounds();
+            assert!((rect.aspect_ratio() - shape).abs() < 0.001);
+            assert!(stage.contains_rect(rect));
+        }
+    }
 
     #[test]
     fn cases_are_sized_by_height_within_limits() {

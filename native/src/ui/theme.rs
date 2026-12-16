@@ -1,5 +1,5 @@
 //! The app's colors, all derived from the accent the user picks.
-use super::PEARL;
+use super::{PEARL, carousel};
 use crate::store::NAVY;
 use eframe::egui::*;
 use std::cell::Cell;
@@ -22,11 +22,11 @@ pub(super) struct Colors {
     pub muted: Color32,
     /// Marks what is selected, focused or ready.
     pub glow: Color32,
-    button: Color32,
-    hovered: Color32,
+    pub button: Color32,
+    pub hovered: Color32,
     hovered_fill: Color32,
-    selected: Color32,
-    outline: Color32,
+    pub selected: Color32,
+    pub outline: Color32,
 }
 
 /// The brand's look. Other accents keep its lightness, so text stays readable.
@@ -52,19 +52,111 @@ pub(super) fn colors() -> Colors {
     COLORS.get()
 }
 
+pub(super) const WARNING: Color32 = Color32::from_rgb(255, 168, 157);
+
+pub(super) fn dialog<T>(
+    ctx: &Context,
+    name: &str,
+    contents: impl FnOnce(&mut Ui) -> T,
+) -> ModalResponse<T> {
+    Modal::new(Id::new(name))
+        .frame(Frame::window(&ctx.style()).inner_margin(18))
+        .backdrop_color(Color32::from_black_alpha(148))
+        .show(ctx, |ui| {
+            // Keep the scrollbar off long file paths and the ends of arguments.
+            ui.spacing_mut().scroll.floating_allocated_width = 14.;
+            contents(ui)
+        })
+}
+
+pub(super) fn primary(label: &str) -> impl Widget {
+    let label = RichText::new(label).color(colors().canvas);
+    move |ui: &mut Ui| {
+        let response = ui.add(Button::new(label).fill(colors().glow));
+        if response.hovered() || response.has_focus() || response.is_pointer_button_down_on() {
+            let stroke = if response.is_pointer_button_down_on() {
+                Stroke::new(3_f32, colors().canvas)
+            } else {
+                Stroke::new(1.5_f32, PEARL)
+            };
+            ui.painter()
+                .rect_stroke(response.rect.expand(2.), 8, stroke, StrokeKind::Inside);
+        }
+        response
+    }
+}
+
+pub(super) fn menu(ui: &mut Ui) {
+    ui.spacing_mut().button_padding = vec2(8., 5.);
+    ui.spacing_mut().item_spacing.y = 3.;
+    ui.spacing_mut().interact_size.y = 28.;
+}
+
+pub(super) fn notice(ui: &mut Ui, text: &str, color: Color32) -> bool {
+    ui.horizontal_wrapped(|ui| {
+        ui.set_row_height(28.);
+        ui.colored_label(color, text);
+        ui.add(Button::new(RichText::new("Dismiss").size(13.)).min_size(vec2(72., 28.)))
+            .clicked()
+    })
+    .inner
+}
+
+pub(super) fn destructive(label: &str) -> Button<'static> {
+    Button::new(RichText::new(label).color(WARNING)).fill(Color32::from_rgb(76, 37, 48))
+}
+
 pub(super) fn apply(ctx: &Context, accent: [u8; 3]) {
     let colors = derive(accent);
     COLORS.set(colors);
     ctx.all_styles_mut(|style| {
+        style.animation_time = if carousel::animations_enabled() {
+            0.09
+        } else {
+            0.
+        };
+        style.spacing.window_margin = Margin::same(14);
+        style.spacing.button_padding = vec2(12., 8.);
+        style.spacing.item_spacing = vec2(10., 8.);
+        for kind in [TextStyle::Body, TextStyle::Button] {
+            style.text_styles.insert(kind, FontId::proportional(15.));
+        }
+        style.spacing.menu_margin = Margin::same(6);
+        style.spacing.scroll.dormant_handle_opacity = 0.55;
+        style.spacing.scroll.floating_width = 4.;
+        style.spacing.scroll.handle_min_length = 26.;
+        style
+            .text_styles
+            .insert(TextStyle::Heading, FontId::proportional(21.));
         let visuals = &mut style.visuals;
         *visuals = Visuals::dark();
         visuals.override_text_color = Some(PEARL);
+        visuals.weak_text_color = Some(colors.muted);
+        visuals.window_corner_radius = 10.into();
+        visuals.menu_corner_radius = 7.into();
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, colors.outline);
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.open,
+        ] {
+            widget.corner_radius = 6.into();
+            widget.expansion = 0.;
+        }
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, colors.glow);
+        visuals.widgets.active.bg_stroke = Stroke::new(2_f32, PEARL);
+        visuals.widgets.active.bg_fill = colors.selected;
+        visuals.widgets.active.weak_bg_fill = colors.selected;
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, colors.muted);
         visuals.widgets.inactive.bg_fill = colors.surface;
         visuals.widgets.inactive.weak_bg_fill = colors.button;
         visuals.widgets.hovered.weak_bg_fill = colors.hovered;
         visuals.widgets.hovered.bg_fill = colors.hovered_fill;
         visuals.extreme_bg_color = colors.surface;
         visuals.selection.bg_fill = colors.selected;
+        visuals.selection.stroke = Stroke::new(1.5_f32, colors.glow);
+        visuals.text_cursor.stroke = Stroke::new(1.5_f32, colors.glow);
         visuals.window_fill = colors.panel;
         visuals.widgets.open.bg_fill = colors.surface;
         visuals.widgets.open.weak_bg_fill = colors.surface;
@@ -148,6 +240,8 @@ mod tests {
                 for b in steps() {
                     let c = derive([r, g, b]);
                     let pairs = [
+                        (WARNING, c.panel),
+                        (WARNING, c.canvas),
                         (PEARL, c.hovered),
                         (PEARL, c.selected),
                         (PEARL, c.surface),

@@ -41,21 +41,27 @@ impl App {
 
     pub(super) fn library_header(&mut self, ui: &mut Ui) {
         let can_search = self.confirm.is_none() && !self.obstructed(ui.ctx());
-        let compact = ui.available_width() < 680.;
+        let available = ui.available_width();
+        let compact = available < 680.;
+        let narrow = available < 470.;
         let toggle_width = 118.;
-        let search_width = if compact { 156. } else { 236. };
+        let search_width = if compact { 172. } else { 224. };
         // The chips and a long name need this much to share a row.
-        let stacked = ui.available_width() < 900.;
+        let stacked = available < 900.;
         // By source is last and keeps its room, so no chip moves between tabs.
         let sort_width = 216.;
         let select_width = 62.;
         ui.horizontal(|ui| {
             let gap = ui.spacing().item_spacing.x;
-            let mut width = ui.available_width() - search_width - toggle_width - 2. * gap;
+            let mut width = available - search_width - gap;
+            if !narrow {
+                width -= toggle_width + gap;
+            }
             if !stacked {
                 width -= sort_width + select_width + 2. * gap;
             }
-            let (bounds, heading) = ui.allocate_exact_size(vec2(width, 38.), Sense::hover());
+            let (bounds, heading) =
+                ui.allocate_exact_size(vec2(width.max(0.), 38.), Sense::hover());
             let p = ui.painter();
             let count = p.layout_no_wrap(
                 self.visible.len().to_string(),
@@ -68,7 +74,7 @@ impl App {
                 bounds.with_max_x(bounds.right() - badge.x - 10.),
                 &self.filter,
                 PEARL,
-                if compact { 24. } else { 29. },
+                if compact { 23. } else { 27. },
             );
             let rect = Align2::LEFT_CENTER.anchor_size(name.right_center() + vec2(10., 0.), badge);
             p.rect_filled(rect, 12., colors().panel);
@@ -83,101 +89,131 @@ impl App {
                 self.select_chip(ui, select_width);
             }
 
-            let focused = ui.memory(|m| m.has_focus(Id::new(SEARCH)));
-            let tint = if focused {
-                colors().glow
-            } else {
-                colors().muted
-            };
-            Frame::new()
-                .fill(colors().surface)
-                .corner_radius(8)
-                .stroke(Stroke::new(
-                    1_f32,
-                    if focused {
-                        colors().glow
-                    } else {
-                        colors().surface
-                    },
-                ))
-                .inner_margin(Margin::symmetric(10, 8))
-                .show(ui, |ui| {
-                    ui.set_width(search_width - 22.);
-                    ui.horizontal(|ui| {
-                        ui.set_height(20.);
-                        ui.spacing_mut().button_padding = Vec2::ZERO;
-                        let (icon, hit) = ui.allocate_exact_size(Vec2::splat(16.), Sense::click());
-                        let center = icon.center() - Vec2::splat(1.5);
-                        let stroke = Stroke::new(1.6_f32, tint);
-                        ui.painter().circle_stroke(center, 5., stroke);
-                        ui.painter().line_segment(
-                            [center + Vec2::splat(3.6), center + Vec2::splat(8.)],
-                            stroke,
-                        );
-                        let input = ui.add(
-                            TextEdit::singleline(&mut self.query)
-                                .id(Id::new(SEARCH))
-                                .frame(false)
-                                .margin(0)
-                                .hint_text(if compact {
-                                    "Search games"
-                                } else {
-                                    "Search games    Ctrl+F"
-                                })
-                                .desired_width(ui.available_width() - 30.),
-                        );
-                        if can_search
-                            && (hit.clicked()
-                                || ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::F)))
-                        {
-                            self.cursor.area = Area::Mouse;
-                            input.request_focus();
-                        }
-                        if input.changed() {
-                            self.filter_games();
-                        }
-                        if !self.query.is_empty()
-                            && ui
-                                .add_sized([20., 20.], Button::new("×").frame(false))
-                                .on_hover_text("Clear search")
-                                .clicked()
-                        {
-                            self.clear_search(ui.ctx());
-                        }
-                    });
-                });
-
-            let layout = chips(
-                ui,
-                toggle_width,
-                self.layout(),
-                self.lib.recovery_needed,
-                &[
-                    (
-                        ViewLayout::Grid,
-                        "layout grid",
-                        "Grid",
-                        44.,
-                        "Grid view (V)",
-                    ),
-                    (
-                        ViewLayout::Carousel,
-                        "layout carousel",
-                        "Carousel",
-                        66.,
-                        "Carousel view (V)",
-                    ),
-                ],
-            );
-            if can_search && let Some(layout) = layout {
-                self.set_layout(layout);
+            self.search_field(ui, search_width, compact, can_search);
+            if !narrow {
+                self.layout_chips(ui, toggle_width, can_search);
             }
         });
         if stacked {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 self.sort_chips(ui, sort_width);
                 self.select_chip(ui, select_width);
+                if narrow {
+                    self.layout_chips(ui, toggle_width, can_search);
+                }
             });
+        }
+    }
+
+    fn search_field(&mut self, ui: &mut Ui, width: f32, compact: bool, can_search: bool) {
+        let id = Id::new(SEARCH);
+        let focused = ui.memory(|m| m.has_focus(id));
+        let c = colors();
+        let tint = if focused { c.glow } else { c.muted };
+        // Allocate the full field once. Showing the shortcut or clearing a query
+        // must not change the height or move the view switch.
+        let (rect, hit) = ui.allocate_exact_size(vec2(width, 38.), Sense::CLICK);
+        let hit = hit.on_hover_cursor(CursorIcon::Text);
+        let border = if focused {
+            c.glow
+        } else if hit.contains_pointer() {
+            c.muted
+        } else {
+            c.outline
+        };
+        ui.painter().rect(
+            rect,
+            7,
+            c.surface,
+            Stroke::new(1_f32, border),
+            StrokeKind::Inside,
+        );
+
+        let center = rect.left_center() + vec2(17., -1.5);
+        let stroke = Stroke::new(1.6_f32, tint);
+        ui.painter().circle_stroke(center, 5., stroke);
+        ui.painter().line_segment(
+            [center + Vec2::splat(3.6), center + Vec2::splat(8.)],
+            stroke,
+        );
+        let shortcut = !compact && !focused && self.query.is_empty();
+        let mut field = rect.shrink2(vec2(0., 4.));
+        field.min.x += 34.;
+        field.max.x -= if shortcut { 58. } else { 36. };
+        let input = ui.place(
+            field,
+            TextEdit::singleline(&mut self.query)
+                .id(id)
+                .vertical_align(Align::Center)
+                .frame(false)
+                .margin(0)
+                .hint_text(RichText::new("Search").color(c.muted))
+                .desired_width(field.width()),
+        );
+        if can_search && (hit.clicked() || ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::F)))
+        {
+            self.cursor.area = Area::Mouse;
+            input.request_focus();
+        }
+        if input.changed() {
+            self.filter_games();
+        }
+        if shortcut && self.query.is_empty() {
+            ui.painter().text(
+                rect.right_center() - vec2(11., 0.),
+                Align2::RIGHT_CENTER,
+                "Ctrl+F",
+                FontId::proportional(13.),
+                c.muted,
+            );
+        } else if !self.query.is_empty() {
+            let clear =
+                Rect::from_center_size(rect.right_center() - vec2(19., 0.), Vec2::splat(28.));
+            let response = ui
+                .interact(clear, id.with("clear"), Sense::click())
+                .on_hover_text("Clear search");
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Clear search"));
+            if response.hovered() || response.has_focus() {
+                ui.painter().rect_filled(clear, 5, c.hovered);
+            }
+            ui.painter().text(
+                clear.center(),
+                Align2::CENTER_CENTER,
+                "×",
+                FontId::proportional(19.),
+                PEARL,
+            );
+            if response.clicked() {
+                self.clear_search(ui.ctx());
+            }
+        }
+    }
+
+    fn layout_chips(&mut self, ui: &mut Ui, toggle_width: f32, can_search: bool) {
+        let layout = chips(
+            ui,
+            toggle_width,
+            self.layout(),
+            self.lib.recovery_needed,
+            &[
+                (
+                    ViewLayout::Grid,
+                    "layout grid",
+                    "Grid",
+                    44.,
+                    "Grid view (V)",
+                ),
+                (
+                    ViewLayout::Carousel,
+                    "layout carousel",
+                    "Carousel",
+                    66.,
+                    "Carousel view (V)",
+                ),
+            ],
+        );
+        if can_search && let Some(layout) = layout {
+            self.set_layout(layout);
         }
     }
 
@@ -254,23 +290,32 @@ fn chips<T: Copy + PartialEq>(
                 .on_hover_text(tip)
         };
         let active = current == value;
-        let lit = response.hovered() || response.has_focus();
+        response.widget_info(|| {
+            WidgetInfo::selected(WidgetType::SelectableLabel, !locked, active, label)
+        });
+        let lit = !locked && (response.hovered() || response.has_focus());
         let p = ui.painter();
-        if active {
-            p.rect_filled(rect, 6, colors().surface);
+        if active && !locked {
+            p.rect_filled(rect, 5, colors().selected);
         } else if lit {
-            p.rect_filled(rect, 6, colors().surface.gamma_multiply(0.6));
+            p.rect_filled(rect, 5, colors().button);
+        }
+        if response.has_focus() || response.is_pointer_button_down_on() {
+            p.rect_stroke(
+                rect,
+                5,
+                Stroke::new(1.5_f32, colors().glow),
+                StrokeKind::Inside,
+            );
         }
         p.text(
             rect.center(),
             Align2::CENTER_CENTER,
             label,
             FontId::proportional(13.5),
-            if active {
-                colors().glow
-            } else if locked {
-                colors().muted.gamma_multiply(0.5)
-            } else if lit {
+            if locked {
+                colors().muted.gamma_multiply(0.65)
+            } else if active || lit {
                 PEARL
             } else {
                 colors().muted

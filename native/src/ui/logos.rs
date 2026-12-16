@@ -65,13 +65,35 @@ pub(super) fn page_icons(ctx: &Context) -> HashMap<&'static str, Logo> {
         .collect()
 }
 
-/// The files are three times the size shown, so they are shrunk smoothly.
+/// Fit the wordmark to exactly twice its logical width. A single linear sample
+/// of the 992 px original skips fine strokes at desktop scale.
+pub(super) fn wordmark(ctx: &Context) -> TextureHandle {
+    let image = image::load_from_memory(include_bytes!(
+        "../../../src/assets/branding/Addedami-Pearl.png"
+    ))
+    .expect("bundled wordmark")
+    .to_rgba8();
+    let mask = image::GrayImage::from_fn(image.width(), image.height(), |x, y| {
+        image::Luma([image.get_pixel(x, y)[3]])
+    });
+    let mask = image::imageops::resize(&mask, 308, 65, image::imageops::FilterType::Lanczos3);
+    let pixels = mask
+        .iter()
+        .map(|&alpha| Color32::from_rgba_unmultiplied(PEARL.r(), PEARL.g(), PEARL.b(), alpha))
+        .collect();
+    ctx.load_texture(
+        "Addedami",
+        ColorImage::new([308, 65], pixels),
+        TextureOptions::LINEAR,
+    )
+}
+
 fn texture(ctx: &Context, id: &str, png: &[u8]) -> TextureHandle {
     let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
     ctx.load_texture(id, decode(png), options)
 }
 
-pub(super) fn decode(png: &[u8]) -> ColorImage {
+fn decode(png: &[u8]) -> ColorImage {
     let image = image::load_from_memory(png)
         .expect("bundled image")
         .to_rgba8();

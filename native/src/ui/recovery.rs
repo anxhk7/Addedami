@@ -2,23 +2,15 @@ use super::*;
 
 impl App {
     pub(super) fn library_status(&mut self, ui: &mut Ui) {
-        if let Some(text) = &self.notice {
-            let dismiss = ui
-                .horizontal_wrapped(|ui| {
-                    ui.colored_label(colors().glow, text);
-                    ui.small_button("Dismiss").clicked()
-                })
-                .inner;
-            if dismiss {
-                self.notice = None;
-            }
+        if let Some(text) = &self.notice
+            && theme::notice(ui, text, colors().glow)
+        {
+            self.notice = None;
         }
         if self.lib.recovery_needed {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(
-                    Color32::LIGHT_RED,
-                    "Some saved library data is unavailable.",
-                );
+                ui.set_row_height(33.);
+                ui.colored_label(theme::WARNING, "Some saved library data is unavailable.");
                 if ui
                     .add_enabled(self.scan.is_none(), Button::new("Review backups…"))
                     .clicked()
@@ -35,6 +27,7 @@ impl App {
         }
         if self.lib.database.is_some() && !self.lib.import_ready {
             ui.horizontal_wrapped(|ui| {
+                ui.set_row_height(33.);
                 ui.colored_label(
                     colors().muted,
                     "Import paused. Could not read all 0.3.0 files.",
@@ -58,7 +51,7 @@ impl App {
                 ui.set_min_width(ui.available_width());
                 ui.label(
                     RichText::new("Welcome to Addedami Native Preview")
-                        .strong()
+                        .size(19.)
                         .color(colors().glow),
                 );
                 change = ui
@@ -79,9 +72,9 @@ impl App {
                     ui.label("Choose a game to play, or add an emulator and a games folder.");
                 }
                 ui.horizontal(|ui| {
-                    if live && ui.button("Review import…").clicked() {
+                    if live && ui.add(theme::primary("Review import…")).clicked() {
                         self.review = true;
-                    } else if !live && ui.button("Emulators & folders").clicked() {
+                    } else if !live && ui.add(theme::primary("Emulators & folders")).clicked() {
                         self.scan_notes = false;
                         self.settings = true;
                         self.lib.first_run = false;
@@ -105,11 +98,11 @@ impl App {
         let mut change = None;
         let mut close = false;
         let busy = self.scan.is_some();
-        let modal = Modal::new(Id::new("library backups")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "library backups", |ui| {
             ui.set_width(500.);
             ui.heading("Library backups");
             if let Some(text) = &self.message {
-                ui.colored_label(Color32::LIGHT_RED, text);
+                ui.colored_label(theme::WARNING, text);
             }
             if busy {
                 ui.horizontal(|ui| {
@@ -134,7 +127,7 @@ impl App {
                     if ui.button("Cancel").clicked() {
                         self.restore = None;
                     }
-                    if ui.button("Restore library").clicked() {
+                    if ui.add(theme::destructive("Restore library")).clicked() {
                         change = Some(Change::Restore(file.name.clone()));
                         self.restore = None;
                     }
@@ -153,21 +146,28 @@ impl App {
             if files.is_empty() {
                 ui.label("No backups found.");
             }
-            ScrollArea::vertical().max_height(210.).show(ui, |ui| {
-                for (index, file) in files.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        if ui.button("Restore…").clicked() {
-                            self.restore = Some(index);
-                        }
-                        ui.label(format!("{} KiB", file.bytes.div_ceil(1024)));
-                        ui.add(Label::new(backup_label(&file.name)).truncate())
-                            .on_hover_text(&file.name);
-                    });
-                }
-            });
+            ScrollArea::vertical()
+                .auto_shrink([false, true])
+                .max_height(210.)
+                .show(ui, |ui| {
+                    for (index, file) in files.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.set_height(33.);
+                            if ui.button("Restore…").clicked() {
+                                self.restore = Some(index);
+                            }
+                            ui.label(format!("{} KiB", file.bytes.div_ceil(1024)));
+                            ui.add(Label::new(backup_label(&file.name)).truncate())
+                                .on_hover_text(&file.name);
+                        });
+                    }
+                });
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.add_enabled(self.lib.database.is_some(), Button::new("Back up now")).clicked() {
+                if ui
+                    .add_enabled(self.lib.database.is_some(), theme::primary("Back up now"))
+                    .clicked()
+                {
                     change = Some(Change::Backup);
                 }
                 if ui.button("Close").clicked() {

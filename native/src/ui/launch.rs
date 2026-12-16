@@ -14,6 +14,7 @@ pub(super) fn start_menu(
         return;
     }
     ui.menu_button("Start with", |ui| {
+        theme::menu(ui);
         let native = game.native_playlist(install);
         if native
             && ui
@@ -137,7 +138,7 @@ impl App {
         let install = &self.lib.installs[install];
         let id = install.emu.id;
         let mut cancel = false;
-        let modal = Modal::new(Id::new("launch settings")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "launch settings", |ui| {
             ui.set_width(470.);
             ui.heading("Launch settings");
             ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
@@ -149,6 +150,7 @@ impl App {
             ui.separator();
             if !display_flags(id, true).is_empty() {
                 ui.horizontal(|ui| {
+                    ui.set_height(33.);
                     ui.label("Display");
                     ui.selectable_value(&mut draft.fullscreen, None, "Default");
                     ui.selectable_value(&mut draft.fullscreen, Some(true), "Fullscreen");
@@ -159,6 +161,7 @@ impl App {
             }
             if boot_choice(id) {
                 ui.horizontal(|ui| {
+                    ui.set_height(33.);
                     ui.label("Boot");
                     ui.selectable_value(&mut draft.fast_boot, None, "Default");
                     ui.selectable_value(&mut draft.fast_boot, Some(true), "Fast");
@@ -168,7 +171,7 @@ impl App {
             ui.label("Custom arguments");
             ui.colored_label(
                 colors().muted,
-                "One argument per line, without quotes. Put each switch’s value on the next line.",
+                "One argument per line. Put values on separate lines, without quotes.",
             );
             ui.colored_label(
                 colors().muted,
@@ -177,6 +180,7 @@ impl App {
             ScrollArea::vertical().max_height(104.).show(ui, |ui| {
                 ui.add(
                     TextEdit::multiline(&mut draft.arguments)
+                        .margin(Margin::symmetric(10, 8))
                         .id_salt(("launch arguments", index))
                         .desired_width(f32::INFINITY)
                         .desired_rows(3)
@@ -185,14 +189,14 @@ impl App {
             });
             let validation = draft.flags(install.emu).map(drop);
             if let Err(problem) = validation {
-                ui.colored_label(Color32::LIGHT_RED, problem);
+                ui.colored_label(theme::WARNING, problem);
             } else {
                 ui.label("Use only options you trust. Recreate existing shortcuts after changes.");
             }
             ui.separator();
             ui.horizontal(|ui| {
                 let save = ui
-                    .add_enabled(validation.is_ok(), Button::new("Save settings"))
+                    .add_enabled(validation.is_ok(), theme::primary("Save settings"))
                     .clicked();
                 cancel = ui.button("Cancel").clicked();
                 if ui.button("Reset to defaults").clicked() {
@@ -234,7 +238,7 @@ impl App {
             return;
         };
         let game = &self.lib.games[index];
-        let modal = Modal::new(Id::new("desktop shortcut")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "desktop shortcut", |ui| {
             ui.set_width(480.);
             ui.heading("Create desktop shortcut?");
             ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
@@ -274,7 +278,7 @@ impl App {
                 if ui.button("Cancel").clicked() {
                     self.shortcut = None;
                 }
-                ui.button("Create shortcut").clicked()
+                ui.add(theme::primary("Create shortcut")).clicked()
             })
             .inner
         });
@@ -402,7 +406,7 @@ impl App {
         };
         let mut close = false;
         let mut retry = false;
-        let modal = Modal::new(Id::new("launch details")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "launch details", |ui| {
             ui.set_width(500.);
             ui.heading("Launch details");
             ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
@@ -480,7 +484,7 @@ impl App {
                     ui.colored_label(colors().glow, "Files found. Close this panel to play.");
                 }
                 Some(Err(error)) => {
-                    ui.colored_label(Color32::LIGHT_RED, error);
+                    ui.colored_label(theme::WARNING, error);
                 }
             }
             ui.horizontal(|ui| {
