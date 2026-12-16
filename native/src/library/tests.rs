@@ -271,3 +271,66 @@ fn large_scan() {
     assert_eq!(count, 111);
     println!("10,000 cartridge files, scan {scan:?}, title lookup {search:?}");
 }
+
+#[test]
+fn your_order_puts_new_games_last_and_keeps_the_place_of_missing_ones() {
+    let ids = |names: &str| names.chars().map(String::from).collect::<Vec<_>>();
+    // x, y and z are hidden or on an unplugged drive.
+    for (old, shown, expected) in [
+        ("", "ba", "ba"),
+        ("abc", "cab", "cab"),
+        ("xaybz", "ba", "xbzay"),
+        ("axyb", "bca", "bcaxy"),
+        ("xy", "a", "xya"),
+    ] {
+        assert_eq!(rearranged(&ids(old), ids(shown)), ids(expected), "{old}");
+    }
+
+    let dir = tempdir().unwrap();
+    file(dir.path(), "mGBA.exe", []);
+    let paths = ["A", "B", "C"].map(|n| file(dir.path(), &format!("roms/{n}.gba"), []));
+    let mut lib = scan_root(&dir);
+    let view = "All games".to_owned();
+    lib.view_sorts
+        .insert(view.clone(), crate::store::ViewSort::Own);
+    let mut games = vec![0, 1, 2];
+    lib.arrange(&view, &mut games);
+    assert_eq!(games, [0, 1, 2]);
+    lib.view_orders.insert(view.clone(), vec![key(&paths[2])]);
+    lib.arrange(&view, &mut games);
+    assert_eq!(games, [2, 0, 1]);
+}
+
+#[test]
+fn steam_games_that_share_a_folder_keep_their_own_places() {
+    let steam = |name: &str, id: u32| {
+        let client = Arc::new(Program {
+            target: r"C:\Steam\steam.exe".into(),
+            arguments: format!("-- steam://rungameid/{id}"),
+            start_in: None,
+        });
+        let runner = Runner::Store {
+            client,
+            icon: None,
+            cover: None,
+        };
+        let folder = r"C:\Steam\steamapps\common\Half-Life";
+        Game::listed(folder.into(), name.into(), runner, "steam")
+    };
+    let mut lib = Library {
+        games: vec![
+            steam("Counter-Strike", 10),
+            steam("Half-Life", 70),
+            steam("Opposing Force", 50),
+        ],
+        ..Default::default()
+    };
+    let view = "All games".to_owned();
+    let order = [1, 2, 0].map(|i: usize| lib.games[i].order_key()).to_vec();
+    lib.view_sorts
+        .insert(view.clone(), crate::store::ViewSort::Own);
+    lib.view_orders.insert(view.clone(), order);
+    let mut games = vec![0, 1, 2];
+    lib.arrange(&view, &mut games);
+    assert_eq!(games, [1, 2, 0]);
+}

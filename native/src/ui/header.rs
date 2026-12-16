@@ -44,16 +44,14 @@ impl App {
         let compact = ui.available_width() < 680.;
         let toggle_width = 118.;
         let search_width = if compact { 156. } else { 236. };
-        let sort_labels = if compact {
-            [("A–Z", 38.), ("Source", 54.)]
-        } else {
-            [("A to Z", 52.), ("By source", 74.)]
-        };
-        let sort_width = sort_labels[0].1 + sort_labels[1].1 + 8.;
+        // Three sort chips and a long name need this much to share a row.
+        let stacked = ui.available_width() < 850.;
+        // By source is last and keeps its room, so no chip moves between tabs.
+        let sort_width = 216.;
         ui.horizontal(|ui| {
             let gap = ui.spacing().item_spacing.x;
             let mut width = ui.available_width() - search_width - toggle_width - 2. * gap;
-            if self.can_sort() {
+            if !stacked {
                 width -= sort_width + gap;
             }
             let (bounds, heading) = ui.allocate_exact_size(vec2(width, 38.), Sense::hover());
@@ -78,30 +76,9 @@ impl App {
                 heading.on_hover_text(&self.filter);
             }
 
-            // A choice made now could not be saved, so it would quietly revert.
-            let locked = self.lib.recovery_needed;
-            // Left of the search box, so nothing else moves when a tab has none.
-            if self.can_sort() {
-                let [name, source] = sort_labels;
-                let sort = chips(
-                    ui,
-                    sort_width,
-                    self.sort(),
-                    locked,
-                    [
-                        (ViewSort::Name, "sort name", name.0, name.1, "Sort A to Z"),
-                        (
-                            ViewSort::Source,
-                            "sort source",
-                            source.0,
-                            source.1,
-                            "Keep each console's and store's games together",
-                        ),
-                    ],
-                );
-                if can_search && let Some(sort) = sort {
-                    self.set_sort(sort);
-                }
+            // Left of the search box, so nothing else moves between tabs.
+            if !stacked {
+                self.sort_chips(ui, sort_width);
             }
 
             let focused = ui.memory(|m| m.has_focus(Id::new(SEARCH)));
@@ -161,8 +138,8 @@ impl App {
                 ui,
                 toggle_width,
                 self.layout(),
-                locked,
-                [
+                self.lib.recovery_needed,
+                &[
                     (
                         ViewLayout::Grid,
                         "layout grid",
@@ -183,6 +160,38 @@ impl App {
                 self.set_layout(layout);
             }
         });
+        if stacked {
+            self.sort_chips(ui, sort_width);
+        }
+    }
+
+    fn sort_chips(&mut self, ui: &mut Ui, width: f32) {
+        let mut choices = vec![
+            (ViewSort::Name, "sort name", "A to Z", 52., "Sort A to Z"),
+            (
+                ViewSort::Own,
+                "sort own",
+                "Your order",
+                80.,
+                "Drag cards in Grid, or press Alt and an arrow key, to arrange them",
+            ),
+        ];
+        if self.many_sources() {
+            choices.push((
+                ViewSort::Source,
+                "sort source",
+                "By source",
+                74.,
+                "Keep each console's and store's games together",
+            ));
+        }
+        let sort = chips(ui, width, self.sort(), self.lib.recovery_needed, &choices);
+        if self.confirm.is_none()
+            && !self.obstructed(ui.ctx())
+            && let Some(sort) = sort
+        {
+            self.set_sort(sort);
+        }
     }
 }
 
@@ -193,14 +202,16 @@ fn chips<T: Copy + PartialEq>(
     width: f32,
     current: T,
     locked: bool,
-    choices: [(T, &str, &str, f32, &str); 2],
+    choices: &[(T, &str, &str, f32, &str)],
 ) -> Option<T> {
     let mut picked = None;
     // One fixed block: nested frames would nudge the row they are added to.
     let (bounds, _) = ui.allocate_exact_size(vec2(width, 36.), Sense::hover());
-    ui.painter().rect_filled(bounds, 8, NAVY);
+    let filled = choices.iter().map(|choice| choice.3 + 2.).sum::<f32>() + 4.;
+    ui.painter()
+        .rect_filled(bounds.with_max_x(bounds.left() + filled), 8, NAVY);
     let mut left = bounds.left() + 3.;
-    for (value, id, label, chip_width, tip) in choices {
+    for &(value, id, label, chip_width, tip) in choices {
         let rect = Rect::from_min_size(pos2(left, bounds.top() + 3.), vec2(chip_width, 30.));
         left = rect.right() + 2.;
         let response = if locked {

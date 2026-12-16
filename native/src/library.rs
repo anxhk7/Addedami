@@ -259,6 +259,19 @@ impl Game {
     }
 
     /// A program or store game: one file or folder, no emulator.
+    /// What a saved order knows the game by: its path, and for Steam its app ID
+    /// too, since games such as Half-Life and Counter-Strike share a folder.
+    pub fn order_key(&self) -> String {
+        let path = key(&self.path);
+        match &self.runner {
+            Runner::Store { client, .. } if self.system == "steam" => {
+                let id = client.arguments.rsplit('/').next().unwrap_or_default();
+                format!("{path}|{id}")
+            }
+            _ => path,
+        }
+    }
+
     fn listed(path: PathBuf, name: String, runner: Runner, system: &'static str) -> Self {
         Self {
             launch: Default::default(),
@@ -334,6 +347,8 @@ pub struct Library {
     pub downloads: bool,
     pub view_layouts: HashMap<String, crate::store::ViewLayout>,
     pub view_sorts: HashMap<String, crate::store::ViewSort>,
+    /// The keys of the games in each view the user arranged, in order.
+    pub view_orders: HashMap<String, Vec<String>>,
     /// The pages the user made, in the order shown.
     pub pages: Vec<crate::store::Page>,
     /// The `KINDS` turned off, so a kind added later starts out shown.
@@ -360,8 +375,19 @@ impl Library {
 
     /// Puts a view's games, given A to Z, in the order chosen for it.
     pub fn arrange(&self, view: &str, games: &mut [usize]) {
-        if self.view_sorts.get(view) == Some(&crate::store::ViewSort::Source) {
-            games.sort_by_cached_key(|&i| catalog::system_name(self.games[i].system));
+        use crate::store::ViewSort::*;
+        match self.view_sorts.get(view).copied().unwrap_or_default() {
+            Name => {}
+            Source => games.sort_by_cached_key(|&i| catalog::system_name(self.games[i].system)),
+            Own => {
+                let saved = self.view_orders.get(view).into_iter().flatten();
+                let places: HashMap<_, _> = saved.zip(0..).collect();
+                // Games added since then go last, A to Z.
+                games.sort_by_cached_key(|&i| {
+                    let place = places.get(&self.games[i].order_key());
+                    place.copied().unwrap_or(usize::MAX)
+                });
+            }
         }
     }
 
@@ -370,6 +396,27 @@ impl Library {
         let name = game.edits.page.as_ref()?;
         self.pages.iter().position(|page| page.name == *name)
     }
+}
+
+/// A view's new order. Games it isn't showing now, such as hidden ones or those
+/// on an unplugged drive, stay behind the game they followed.
+pub fn rearranged(old: &[String], shown: Vec<String>) -> Vec<String> {
+    let visible: HashSet<_> = shown.iter().collect();
+    let mut after = HashMap::<Option<&String>, Vec<&String>>::new();
+    let mut leader = None;
+    for id in old {
+        if visible.contains(id) {
+            leader = Some(id);
+        } else {
+            after.entry(leader).or_default().push(id);
+        }
+    }
+    let mut order: Vec<String> = after.remove(&None).into_iter().flatten().cloned().collect();
+    for id in &shown {
+        order.push(id.clone());
+        order.extend(after.remove(&Some(id)).into_iter().flatten().cloned());
+    }
+    order
 }
 
 pub fn key(path: &Path) -> String {
@@ -615,6 +662,7 @@ pub(crate) fn collect_with_stores(
         cache.discs = db.discs().map_err(&mut report).unwrap_or_default();
         lib.view_layouts = db.view_layouts().map_err(&mut report).unwrap_or_default();
         lib.view_sorts = db.view_sorts().map_err(&mut report).unwrap_or_default();
+        lib.view_orders = db.view_orders().map_err(&mut report).unwrap_or_default();
         lib.pages = db.pages().map_err(&mut report).unwrap_or_default();
         lib.off = db.kinds_off().map_err(&mut report).unwrap_or_default();
         db.snapshot().map_err(report).unwrap_or_default()

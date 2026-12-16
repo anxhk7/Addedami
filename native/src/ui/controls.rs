@@ -148,6 +148,18 @@ impl App {
         let Some(action) = self.input.pending.take() else {
             return;
         };
+        if self.carry.is_some() {
+            if action == Back {
+                self.put_back();
+            }
+            return;
+        }
+        if self.input.arrange {
+            if self.confirm.is_none() && self.cursor.area != Area::Sidebar {
+                self.arrange_step(ctx, action);
+            }
+            return;
+        }
         if let Some(index) = self.confirm {
             match action {
                 Back => self.confirm = None,
@@ -276,6 +288,9 @@ impl App {
                 }
                 if !self.lib.recovery_needed {
                     hint(key("V", "View"), other_layout);
+                }
+                if !gamepad && self.own_order() {
+                    hint("Alt + arrows", "Move");
                 }
                 hint(key("PgUp / PgDn", "LB / RB"), "Tabs");
                 hint(

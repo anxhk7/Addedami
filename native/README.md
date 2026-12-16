@@ -56,9 +56,13 @@ The Rust app saves its own changes in
   remembers its own layout, defaulting to **Grid**, and keeps the selected game
   when you switch. In **Carousel**, click a side case or scroll the mouse wheel
   to step through covers, and click the center case or press **Enter** to play.
-- Sort **All games**, **Favorites**, **Hidden** and each page you make **A to Z**
-  or **By source**, which keeps each console's and store's games together. Each
-  one remembers its choice. A console's or store's tab is always A to Z.
+- Sort any view **A to Z** or in **Your order**. **All games**, **Favorites**,
+  **Hidden** and the pages you make can also sort **By source**, which keeps
+  each console's and store's games together. Each view remembers its choice.
+- In **Your order**, drag cards in **Grid** to arrange them, or select one and
+  press **Alt** and an arrow key, which works in **Carousel** too. **Esc**
+  cancels a drag. Each view has its own order, and new games go last. Clear the
+  search first: results can't be arranged. A finger scrolls instead of dragging.
 - Right-click a card to rename, favorite or hide a game. **Hidden** lists
   games you can unhide. **Reset game edits** restores the title, visibility
   and favorite status from the source and takes the game off its page.
@@ -495,6 +499,7 @@ mouse returns to pointer controls.
 | Clear search, return to the sidebar or cancel | Esc                 | B                   |
 | Toggle a favorite                             | F                   | X                   |
 | Switch between Grid and Carousel              | V                   | View (Back)         |
+| Move a game, in Your order                    | Alt + arrow keys    | Not available       |
 | Cycle through pages, consoles and All games   | Page Up / Page Down | LB / RB             |
 | Jump to the first or last item                | Home / End          |                     |
 
@@ -619,7 +624,8 @@ Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
 and per-view layouts. Addedami saves a backup before upgrading an existing library.
 Older builds that support only earlier versions cannot open version 6.
 Version 7 added programs, version 8 what Addedami shows, version 9 pages,
-version 10 their icons and version 11 the order of each view.
+version 10 their icons, version 11 how each view is sorted and version 12 the
+order you arrange it in.
 When you restore an older backup, the preview upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 

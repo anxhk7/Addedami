@@ -1231,10 +1231,7 @@ fn layout_stays_put_when_it_could_not_be_saved() {
 #[test]
 fn by_source_groups_games_and_keeps_the_selected_one() {
     let mut ui = Preview::new();
-    for (size, label) in [
-        (vec2(800., 540.), "Source"),
-        (vec2(1180., 760.), "By source"),
-    ] {
+    for size in [vec2(800., 540.), vec2(1180., 760.)] {
         let order = |ui: &Preview| -> Vec<_> {
             let games = ui.app.visible.iter().map(|&i| &ui.app.lib.games[i]);
             games
@@ -1254,29 +1251,309 @@ fn by_source_groups_games_and_keeps_the_selected_one() {
         ui.app.cursor.grid();
         ui.app.cursor.pos = 3;
         let selected = ui.app.visible[3];
-        chip(&mut ui, label);
+        chip(&mut ui, "By source");
         assert_eq!(order(&ui), by_source);
         assert_eq!(ui.app.visible[ui.app.cursor.pos], selected);
 
-        // A console's tab has no order to choose, and nothing else moves.
+        // A console's tab has one source, and nothing else moves.
         let rects = |ui: &mut Preview| {
             ui.frame_at(size, vec![]);
             ui.frame_at(size, vec![]);
-            [SEARCH, "layout grid", "layout carousel"]
-                .map(|id| ui.ctx.read_response(Id::new(id)).unwrap().rect)
+            [
+                SEARCH,
+                "layout grid",
+                "layout carousel",
+                "sort name",
+                "sort own",
+            ]
+            .map(|id| ui.ctx.read_response(Id::new(id)).unwrap().rect)
         };
         let before = rects(&mut ui);
         ui.app.filter = by_name[0].0.into();
         ui.app.filter_games();
         assert_eq!(rects(&mut ui), before);
-        assert!(ui.ctx.read_response(Id::new("sort name")).is_none());
+        assert!(ui.ctx.read_response(Id::new("sort source")).is_none());
 
         ui.app.filter = "All games".into();
         ui.app.filter_games();
         assert_eq!(order(&ui), by_source);
-        chip(&mut ui, if size.x < 1000. { "A–Z" } else { "A to Z" });
+        chip(&mut ui, "A to Z");
         assert_eq!(order(&ui), by_name);
     }
+}
+
+#[test]
+fn games_are_dragged_into_your_order_and_stay_there() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let wait = |ui: &mut Preview| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.app.scan.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+            ui.frame_at(size, vec![]);
+        }
+        assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    };
+    let at = |ui: &mut Preview, slot: usize| {
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        let name = &ui.app.lib.games[ui.app.visible[slot]].name;
+        // On the cover, above the name.
+        text_positions(&frame, name).last().unwrap().left_top() + vec2(20., -80.)
+    };
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    // Presses one card and holds it over another.
+    let hold = |ui: &mut Preview, from: Pos2, to: Pos2| {
+        ui.frame_at(size, vec![Event::PointerMoved(from)]);
+        ui.frame_at(size, vec![button(from, true)]);
+        ui.frame_at(size, vec![Event::PointerMoved(from.lerp(to, 0.5))]);
+        ui.frame_at(size, vec![Event::PointerMoved(to)]);
+        ui.frame_at(size, vec![]);
+    };
+    let before = ui.app.visible.clone();
+    let (first, third) = (at(&mut ui, 0), at(&mut ui, 2));
+
+    // A sorted view stays sorted.
+    hold(&mut ui, first, third);
+    assert!(ui.app.carry.is_none());
+    ui.frame_at(size, vec![button(third, false)]);
+    assert_eq!(ui.app.visible, before);
+
+    // Your order starts A to Z. The others make room as the card passes.
+    ui.app.set_sort(store::ViewSort::Own);
+    assert_eq!(ui.app.visible, before);
+    hold(&mut ui, first, third);
+    let mut moved = before.clone();
+    let game = moved.remove(0);
+    moved.insert(2, game);
+    assert_eq!(ui.app.visible, moved);
+    // Escape puts it back, and letting go then changes nothing.
+    ui.press(Key::Escape);
+    assert_eq!(ui.app.visible, before);
+    ui.frame_at(size, vec![Event::PointerMoved(first), button(first, false)]);
+    assert!(ui.app.carry.is_none() && ui.app.scan.is_none() && ui.app.confirm.is_none());
+
+    hold(&mut ui, first, third);
+    ui.frame_at(size, vec![button(third, false)]);
+    assert!(ui.app.carry.is_none() && ui.app.confirm.is_none());
+    wait(&mut ui);
+    assert_eq!(ui.app.visible, moved);
+    assert_eq!(ui.app.cursor.pos, 2);
+
+    // Other views keep their own order, and search results can't be arranged.
+    ui.app.filter = "Game Boy Advance".into();
+    ui.app.filter_games();
+    assert!(ui.app.visible.is_sorted());
+    ui.app.filter = "All games".into();
+    ui.app.query = "Game".into();
+    ui.app.filter_games();
+    assert!(!ui.app.can_arrange());
+    ui.app.query.clear();
+    ui.app.filter_games();
+    assert_eq!(ui.app.visible, moved);
+
+    // Alt and an arrow move the selected game: along, then down a row.
+    let alt = |ui: &mut Preview, arrow| {
+        for pressed in [true, false] {
+            ui.frame_at(size, vec![key(arrow, pressed, Modifiers::ALT)]);
+        }
+        wait(ui);
+    };
+    ui.press(Key::Home);
+    let game = ui.app.visible[0];
+    alt(&mut ui, Key::ArrowLeft);
+    assert_eq!(ui.app.visible, moved);
+    alt(&mut ui, Key::ArrowRight);
+    assert_eq!((ui.app.visible[1], ui.app.cursor.pos), (game, 1));
+    alt(&mut ui, Key::ArrowDown);
+    let slot = 1 + ui.app.cursor.columns();
+    assert_eq!((ui.app.visible[slot], ui.app.cursor.pos), (game, slot));
+    let arranged = ui.app.visible.clone();
+
+    // Held at the bottom edge, the grid scrolls to the end.
+    ui.press(Key::Home);
+    let game = ui.app.visible[0];
+    let start = at(&mut ui, 0);
+    hold(&mut ui, start, pos2(start.x, size.y - 30.));
+    for _ in 0..300 {
+        ui.frame_at(size, vec![]);
+    }
+    assert!(ui.app.cursor.offset() > 500.);
+    ui.frame_at(size, vec![button(pos2(start.x, size.y - 30.), false)]);
+    wait(&mut ui);
+    let slot = ui.app.visible.iter().position(|&i| i == game).unwrap();
+    assert!(slot + ui.app.cursor.columns() >= arranged.len(), "{slot}");
+
+    // Moves that can't be saved go back, also if the worker stops.
+    let saved = ui.app.visible.clone();
+    for error in [Some("disk full"), None] {
+        ui.press(Key::Home);
+        let (tx, rx) = mpsc::channel();
+        ui.app.scan = Some(rx);
+        let order = ui.app.lib.view_orders["All games"].clone();
+        ui.app
+            .saved_orders
+            .insert("All games".into(), Some(order.clone()));
+        ui.frame_at(size, vec![key(Key::ArrowRight, true, Modifiers::ALT)]);
+        ui.frame_at(size, vec![key(Key::ArrowRight, false, Modifiers::ALT)]);
+        assert_ne!(ui.app.visible, saved);
+        match error {
+            Some(error) => tx.send(Err(error.into())).unwrap(),
+            None => drop(tx),
+        }
+        ui.frame_at(size, vec![]);
+        let message = ui.app.message.take().unwrap();
+        assert!(message.contains(error.unwrap_or("stopped unexpectedly")));
+        assert_eq!(ui.app.visible, saved);
+        assert_eq!(ui.app.lib.view_orders["All games"], order);
+        assert!(ui.app.saved_orders.is_empty() && ui.app.scan.is_none());
+    }
+
+    // A finger scrolls the grid instead of lifting a card.
+    ui.app.cursor.area = Area::Mouse;
+    ui.app.filter_games();
+    let start = at(&mut ui, 5);
+    let touch = |phase, pos| Event::Touch {
+        device_id: TouchDeviceId(1),
+        id: TouchId(1),
+        phase,
+        pos,
+        force: None,
+    };
+    let offset = ui.app.cursor.offset();
+    ui.frame_at(
+        size,
+        vec![
+            touch(TouchPhase::Start, start),
+            Event::PointerMoved(start),
+            button(start, true),
+        ],
+    );
+    for step in 1..6 {
+        let pos = start - vec2(0., 30. * step as f32);
+        ui.frame_at(
+            size,
+            vec![touch(TouchPhase::Move, pos), Event::PointerMoved(pos)],
+        );
+        assert!(ui.app.carry.is_none());
+    }
+    ui.frame_at(size, vec![]);
+    let lifted = ui.app.cursor.offset();
+    assert!(lifted > offset + 50.);
+    // It glides on when the finger lifts, then stops.
+    let end = start - vec2(0., 150.);
+    ui.frame_at(
+        size,
+        vec![
+            touch(TouchPhase::End, end),
+            button(end, false),
+            Event::PointerGone,
+        ],
+    );
+    for _ in 0..3 {
+        ui.frame_at(size, vec![]);
+    }
+    assert!(ui.app.cursor.offset() > lifted + 5.);
+    for _ in 0..600 {
+        ui.frame_at(size, vec![]);
+    }
+    assert_eq!(ui.app.fling, 0.);
+    assert_eq!(ui.app.visible, saved);
+}
+
+#[test]
+fn quick_moves_are_all_kept_and_saved_even_when_closing() {
+    let mut ui = Preview::new();
+    ui.app.set_sort(store::ViewSort::Own);
+    ui.frame(vec![]);
+    ui.press(Key::Home);
+    let alt = |ui: &mut Preview, arrow| {
+        ui.frame(vec![key(arrow, true, Modifiers::ALT)]);
+        ui.frame(vec![key(arrow, false, Modifiers::ALT)]);
+    };
+    let game = ui.app.visible[0];
+    // The first save is still running, however fast the disk is.
+    let (tx, rx) = mpsc::channel();
+    ui.app.scan = Some(rx);
+    ui.app.saved_orders.insert("All games".into(), None);
+    for _ in 0..3 {
+        alt(&mut ui, Key::ArrowRight);
+    }
+    assert_eq!((ui.app.visible[3], ui.app.cursor.pos), (game, 3));
+    // Its end starts the save of the moves made meanwhile, and leaves a drag be.
+    let first = Update::Arranged("All games".into(), vec!["older".into()]);
+    tx.send(Ok((first, None))).unwrap();
+    ui.frame(vec![]);
+    assert_eq!((ui.app.visible[3], ui.app.cursor.pos), (game, 3));
+    let saved = |ui: &Preview| {
+        let root = ui.app.location.root().unwrap();
+        let db = store::Store::open(&root.join("library.sqlite3")).unwrap();
+        db.view_orders().unwrap().remove("All games")
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.scan.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame(vec![]);
+    }
+    assert!(ui.app.saved_orders.is_empty());
+    let order = ui.app.lib.view_orders["All games"].clone();
+    assert_eq!(order[3], ui.app.lib.games[game].order_key());
+    assert_eq!(saved(&ui), Some(order));
+
+    // Down from above a short last row goes to its end, and no further.
+    let len = ui.app.visible.len();
+    let columns = ui.app.cursor.columns();
+    let last_row = (len - 1) / columns * columns;
+    assert!(len - last_row < columns, "the last row must be short");
+    ui.app.cursor.pos = last_row - 1;
+    let game = ui.app.visible[last_row - 1];
+    for _ in 0..2 {
+        alt(&mut ui, Key::ArrowDown);
+        assert_eq!(
+            (ui.app.visible[len - 1], ui.app.cursor.pos),
+            (game, len - 1)
+        );
+    }
+
+    // Closing now still keeps the last move.
+    alt(&mut ui, Key::ArrowLeft);
+    let order = ui.app.lib.view_orders["All games"].clone();
+    eframe::App::on_exit(&mut ui.app, None);
+    assert_eq!(saved(&ui), Some(order));
+}
+
+#[test]
+fn holding_a_card_still_at_the_edge_moves_nothing() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.app.set_sort(store::ViewSort::Own);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    let before = ui.app.visible.clone();
+    let pos = pos2(400., size.y - 30.);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+    ui.frame_at(size, vec![button(true)]);
+    for _ in 0..120 {
+        ui.frame_at(size, vec![]);
+    }
+    assert!(ui.app.carry.is_some());
+    assert_eq!(ui.app.cursor.offset(), 0.);
+    ui.frame_at(size, vec![button(false)]);
+    assert!(ui.app.carry.is_none() && ui.app.scan.is_none());
+    assert_eq!(ui.app.visible, before);
 }
 
 #[test]
@@ -1876,6 +2153,10 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     open(&mut ui, "Steam Deck!");
     ui.app.toggle_layout();
     ui.app.set_sort(store::ViewSort::Source);
+    let puzzle_key = library::key(&ui.app.lib.games[puzzle].path);
+    let order = vec![puzzle_key];
+    ui.app.set_order(&ctx, "Steam Deck!".into(), order.clone());
+    wait(&mut ui);
     let old = ui.app.lib.pages[1].clone();
     ui.app.page_dialog = Some(pages::PageDialog::Edit {
         page: store::Page {
@@ -1890,6 +2171,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     wait(&mut ui);
     assert_eq!(ui.app.filter, "Handheld");
     assert_eq!(ui.app.sort(), store::ViewSort::Source);
+    assert_eq!(ui.app.lib.view_orders["Handheld"], order);
 
     // A restart keeps the pages. Removing one sends its games back.
     ui.app.view_saver = None;
@@ -1901,6 +2183,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     assert_eq!(names(&ui), ["Puzzle"]);
     assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
     assert_eq!(ui.app.sort(), store::ViewSort::Source);
+    assert_eq!(ui.app.lib.view_orders["Handheld"], order);
     ui.app.page_dialog = Some(pages::PageDialog::Remove("Handheld".into()));
     click(&mut ui, "Remove page");
     wait(&mut ui);

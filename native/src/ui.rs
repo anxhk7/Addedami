@@ -6,6 +6,7 @@ use crate::{
     thumbnails::{Images, Thumbnails},
 };
 use eframe::egui::{self, *};
+mod arrange;
 mod carousel;
 mod controls;
 mod header;
@@ -142,6 +143,12 @@ pub struct App {
     visible: Vec<usize>,
     reset_scroll: bool,
     carousel: carousel::State,
+    /// The card being dragged to a new place.
+    carry: Option<arrange::Carry>,
+    /// How fast the grid glides after a flick in Your order, in px a second.
+    fling: f32,
+    /// The last saved order of each view with a move that isn't saved yet.
+    saved_orders: HashMap<String, Option<Vec<String>>>,
     view_saver: Option<store::ViewSaver>,
     input: Input,
     cursor: Cursor,
@@ -244,6 +251,9 @@ impl App {
             visible: vec![],
             reset_scroll: false,
             carousel: carousel::State::default(),
+            carry: None,
+            fling: 0.,
+            saved_orders: HashMap::new(),
             view_saver: None,
             input,
             cursor: Cursor::default(),
@@ -286,6 +296,7 @@ impl App {
             }
         }
         self.carousel.snap();
+        self.fling = 0.;
         self.cursor.reveal = true;
         self.save_choice(store::ViewChoice::Layout(layout));
     }
@@ -296,8 +307,8 @@ impl App {
             .save(&self.filter, choice);
     }
 
-    /// A console's or store's tab has one source, so it is always A to Z.
-    pub(super) fn can_sort(&self) -> bool {
+    /// A console's or store's tab has only its own games.
+    pub(super) fn many_sources(&self) -> bool {
         VIEWS.contains(&self.filter.as_str())
             || self.lib.pages.iter().any(|page| page.name == self.filter)
     }
@@ -315,15 +326,11 @@ impl App {
             store::ViewSort::Name => {
                 self.lib.view_sorts.remove(&self.filter);
             }
-            store::ViewSort::Source => {
+            _ => {
                 self.lib.view_sorts.insert(self.filter.clone(), sort);
             }
         }
-        let selected = self.visible.get(self.cursor.pos).copied();
-        self.filter_games();
-        // The same game stays selected, wherever it moved to.
-        let moved = self.visible.iter().position(|&i| Some(i) == selected);
-        self.cursor.pos = moved.unwrap_or(0);
+        self.filter_in_place();
         self.save_choice(store::ViewChoice::Sort(sort));
     }
 
@@ -366,6 +373,11 @@ impl App {
                 self.add_view.take()
             };
             match result {
+                // Already on screen, and the user may be dragging the next card.
+                Ok(Ok((Update::Arranged(view, order), _))) => {
+                    self.scan = None;
+                    self.order_saved(ctx, view, order);
+                }
                 Ok(Ok((update, preloaded))) => {
                     self.scan = None;
                     self.confirm = None;
@@ -437,6 +449,7 @@ impl App {
                         }
                         Update::Shown(off) => self.lib.off = off,
                         Update::Page(change) => self.page_changed(change),
+                        Update::Arranged(..) => unreachable!(),
                         Update::Edited(index, edits) => {
                             let game = &mut self.lib.games[index];
                             let renamed = game.edits.title != edits.title;
@@ -501,10 +514,12 @@ impl App {
                 Ok(Err(err)) => {
                     self.scan = None;
                     self.message = Some(format!("Library operation failed. {err}"));
+                    self.undo_orders();
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.scan = None;
                     self.message = Some("Scan stopped unexpectedly. Try scanning again.".into());
+                    self.undo_orders();
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -517,7 +532,17 @@ impl App {
         }
     }
 
+    /// Keeps the same game selected, wherever it moved to.
+    fn filter_in_place(&mut self) {
+        let selected = self.visible.get(self.cursor.pos).copied();
+        self.filter_games();
+        let moved = self.visible.iter().position(|&i| Some(i) == selected);
+        self.cursor.pos = moved.unwrap_or(0);
+    }
+
     fn filter_games(&mut self) {
+        self.carry = None;
+        self.fling = 0.;
         let query = self.query.trim().to_lowercase();
         self.visible.clear();
         for &i in &self.order {
@@ -601,7 +626,7 @@ impl App {
             self.filter_games();
         }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            let status = if self.scan.is_some() {
+            let status = if self.scan.is_some() && self.saved_orders.is_empty() {
                 "Scanning folders…".into()
             } else {
                 format!(
@@ -804,7 +829,19 @@ impl App {
             std::mem::take(&mut self.reset_scroll),
         ) {
             scroll = scroll.vertical_scroll_offset(offset);
+            self.fling = 0.;
         }
+        let pitch = vec2(w + gap, h + ui.spacing().item_spacing.y);
+        let moving = self.carry_scroll(ui, columns, pitch.y);
+        if let Some(offset) = moving.or_else(|| self.glide(ui, columns, pitch.y)) {
+            scroll = scroll.vertical_scroll_offset(offset);
+        }
+        let can_arrange = self.can_arrange();
+        let sense = if can_arrange {
+            Sense::click_and_drag()
+        } else {
+            Sense::click()
+        };
         let mut actions = GameActions::default();
         let result = scroll.show_rows(ui, h, self.visible.len().div_ceil(columns), |ui, rows| {
             if let Some(art) = &mut self.art {
@@ -823,22 +860,29 @@ impl App {
                         rect.min + vec2(col as f32 * (w + gap), 0.),
                         vec2(w, h),
                     );
+                    if self.carry.as_ref().is_some_and(|c| c.index == index) {
+                        let poster = card.with_max_y(card.bottom() - CARD_TEXT);
+                        ui.painter()
+                            .rect_filled(poster, 8, SURFACE.gamma_multiply(0.4));
+                        continue;
+                    }
                     let (chosen, has_problem, response) = {
                         let game = &self.lib.games[index];
                         let art = self.art.as_mut().and_then(|a| a.get(index, game));
                         let chosen = art.is_some_and(|images| images.chosen);
                         let response = ui
-                            .interact(card, ui.id().with(index), Sense::click())
+                            .interact(card, ui.id().with(index), sense)
                             .on_hover_cursor(CursorIcon::PointingHand);
+                        let mouse = self.cursor.area == Area::Mouse && self.carry.is_none();
                         let selected = self.cursor.area == Area::Grid
                             && row * columns + col == self.cursor.pos;
                         paint_card(
                             ui,
-                            &response,
+                            card,
                             game,
                             art,
                             selected,
-                            self.cursor.area == Area::Mouse,
+                            mouse && (response.hovered() || response.has_focus()),
                         );
                         let has_problem = self
                             .art
@@ -846,6 +890,9 @@ impl App {
                             .is_some_and(|art| art.problem(index).is_some());
                         (chosen, has_problem, response)
                     };
+                    if can_arrange {
+                        self.lift(ui, &response, row * columns + col, index);
+                    }
                     if response.clicked() || response.secondary_clicked() {
                         self.cursor.pos = row * columns + col;
                     }
@@ -857,13 +904,15 @@ impl App {
                             self.game_context_menu(ui, index, chosen, has_problem, &mut actions);
                         });
                     }
-                    if self.cursor.area == Area::Mouse && response.hovered() {
+                    if self.cursor.area == Area::Mouse && response.hovered() && self.carry.is_none()
+                    {
                         response.on_hover_ui(|ui| self.game_hover_ui(ui, index));
                     }
                 }
             }
         });
         self.cursor.scrolled(result.state.offset.y);
+        self.carry_card(ui, result.inner_rect, columns, vec2(w, h), pitch);
         self.apply_game_actions(ui.ctx(), actions);
     }
 
@@ -1617,6 +1666,7 @@ impl eframe::App for App {
         if let Some(done) = self.saving.take() {
             done.finish();
         }
+        self.finish_orders();
     }
 
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
@@ -1999,16 +2049,15 @@ pub(super) fn paint_icon(ui: &Ui, texture: &TextureHandle, slot: Rect) {
 
 fn paint_card(
     ui: &Ui,
-    res: &Response,
+    rect: Rect,
     game: &library::Game,
     images: Option<&Images<TextureHandle>>,
     selected: bool,
-    mouse: bool,
+    pointed: bool,
 ) {
     let p = ui.painter();
-    let rect = res.rect;
     let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., CARD_TEXT));
-    let hover = selected || (mouse && (res.hovered() || res.has_focus()));
+    let hover = selected || pointed;
     p.rect_filled(poster, 8, SURFACE);
     let icon = images.and_then(|a| a.icon.as_ref());
     if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
