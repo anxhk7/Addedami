@@ -288,7 +288,7 @@ fn upgrades_v1_keeps_edits_and_saves_cover_independently() {
     assert!(!db.artwork().unwrap().1);
     assert_eq!(db.edits().unwrap()[&key(&game)].favorite, Some(true));
     let png = db.cover(&game).unwrap();
-    assert_eq!(crate::art::decode(&png).unwrap().width(), 320);
+    assert_eq!(crate::art::decode(&png).unwrap().width(), 540);
     let bad = file(dir.path(), "bad.png", b"invalid");
     assert!(db.set_cover(&game, Some(&bad)).is_err());
     assert_eq!(db.cover(&game), Some(png.clone()));

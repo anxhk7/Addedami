@@ -517,7 +517,7 @@ fn live_steam_covers() {
             fetch(&agent, url, limit)
         });
         let size = png.unwrap().map(|png| art::decode(&png).unwrap().size);
-        // A 2:3 poster.
-        assert_eq!(size, listed.then_some([293, 440]), "{name}");
+        // A 2:3 poster capped at 540x720.
+        assert_eq!(size, listed.then_some([480, 720]), "{name}");
     }
 }

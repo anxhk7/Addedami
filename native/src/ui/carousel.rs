@@ -410,6 +410,28 @@ impl App {
 
         let mut actions = GameActions::default();
         let stage_painter = ui.painter_at(stage_rect);
+        let c = colors();
+        let floor_y = stage_rect.bottom() - layout.case_width * REFLECTION;
+        // Soft atmospheric stage spotlight and glass shelf horizon line.
+        theme::paint_radial_glow(
+            &stage_painter,
+            pos2(stage_rect.center().x, floor_y - layout.case_width * 0.55),
+            (stage_rect.width() * 0.42).max(220.),
+            layout.case_width * 0.95,
+            c.ambient.gamma_multiply(0.32),
+        );
+        theme::paint_radial_glow(
+            &stage_painter,
+            pos2(stage_rect.center().x, floor_y + 4.),
+            (stage_rect.width() * 0.46).max(240.),
+            layout.case_width * 0.24,
+            c.glow.gamma_multiply(0.11),
+        );
+        stage_painter.hline(
+            (stage_rect.left() + 24.)..=(stage_rect.right() - 24.),
+            floor_y + 1.,
+            Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.24)),
+        );
         // Taken from the drawn cases so the caption never asks for art
         // outside the view while a long jump glides.
         let mut center_icon = None;
@@ -502,15 +524,33 @@ impl App {
             }
 
             let is_center = slot == target;
+            if is_center && offset.abs() < 0.35 {
+                let b = geom.bounds();
+                stage_painter.rect_stroke(
+                    b.expand(1.5),
+                    2,
+                    Stroke::new(3_f32, colors().glow.gamma_multiply(0.16)),
+                    StrokeKind::Outside,
+                );
+            }
             let active_border = (is_center && self.cursor.area == Area::Grid)
                 || response.has_focus()
                 || (self.cursor.area == Area::Mouse && response.hovered());
             let stroke = if active_border {
-                Stroke::new(if is_center { 2.5 } else { 2.0_f32 }, colors().glow)
+                Stroke::new(if is_center { 2.4_f32 } else { 1.8_f32 }, colors().glow)
+            } else if is_center {
+                Stroke::new(1.2_f32, Color32::from_white_alpha(78))
             } else {
-                Stroke::new(1.0_f32, colors().muted.gamma_multiply(0.25))
+                Stroke::new(1.0_f32, colors().glass_edge.gamma_multiply(0.28))
             };
             stage_painter.add(Shape::closed_line(geom.corners().to_vec(), stroke));
+            if is_center && offset.abs() < 0.25 {
+                let corners = geom.corners();
+                stage_painter.line_segment(
+                    [corners[0] + vec2(4., 1.), corners[1] + vec2(-4., 1.)],
+                    Stroke::new(1_f32, Color32::from_white_alpha(86)),
+                );
+            }
 
             if is_center && offset.abs() < 0.25 {
                 let game = &self.lib.games[index];
@@ -549,7 +589,7 @@ impl App {
         ui.add_space(10.0);
         ui.vertical_centered(|ui| {
             let mut job =
-                egui::text::LayoutJob::simple_singleline(title, FontId::proportional(20.0), PEARL);
+                egui::text::LayoutJob::simple_singleline(title, theme::semibold(21.5), PEARL);
             job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
             job.wrap.max_rows = 1;
             ui.label(job)
@@ -557,40 +597,51 @@ impl App {
             let source = catalog::system_name(self.lib.games[center_index].system);
             let count = format!("{} of {}", target + 1, len);
             let p = ui.painter();
-            let label = |text: &str| {
-                p.layout_no_wrap(text.into(), FontId::proportional(14.), colors().muted)
-            };
-            let (source, count) = (label(source), label(&count));
-            let icon_width = if center_icon.is_some() { 26. } else { 0. };
-            let width = icon_width + source.size().x + 24. + count.size().x;
-            let (row, _) = ui.allocate_exact_size(vec2(width, 24.), Sense::hover());
+            let c = colors();
+            let source = p.layout_no_wrap(
+                source.into(),
+                theme::semibold(13.),
+                PEARL.gamma_multiply(0.9),
+            );
+            let count = p.layout_no_wrap(count, FontId::proportional(13.), c.muted);
+            let icon_width = if center_icon.is_some() { 24. } else { 0. };
+            let width = icon_width + source.size().x + 22. + count.size().x + 24.;
+            let (row, _) = ui.allocate_exact_size(vec2(width, 25.), Sense::hover());
+            let pill = theme::snap_rect(ui.painter(), row);
+            ui.painter().rect(
+                pill,
+                12.5,
+                c.surface_deep.gamma_multiply(0.92),
+                Stroke::new(1_f32, c.outline.gamma_multiply(0.65)),
+                StrokeKind::Inside,
+            );
             if let Some(texture) = &center_icon {
                 let slot =
-                    Rect::from_center_size(row.left_center() + vec2(10., 0.), Vec2::splat(20.));
+                    Rect::from_center_size(pill.left_center() + vec2(20., 0.), Vec2::splat(18.));
                 paint_icon(ui, texture, slot);
             }
-            let start = row.left_center() + vec2(icon_width, 0.);
-            let separator = start + vec2(source.size().x + 12., 0.);
+            let start = pill.left_center() + vec2(12. + icon_width, 0.);
+            let separator = start + vec2(source.size().x + 11., 0.);
             let p = ui.painter();
             p.galley(
-                start - vec2(0., source.size().y / 2.),
+                theme::snap_pos(p, start - vec2(0., source.size().y / 2.)),
                 source,
-                colors().muted,
+                PEARL,
             );
-            p.circle_filled(separator, 1.5, colors().muted);
+            p.circle_filled(separator, 1.5, c.glow.gamma_multiply(0.65));
             p.galley(
-                separator + vec2(12., -count.size().y / 2.),
+                theme::snap_pos(p, separator + vec2(11., -count.size().y / 2.)),
                 count,
-                colors().muted,
+                c.muted,
             );
-            ui.add_space(4.);
-            let (controls, _) = ui.allocate_exact_size(vec2(216., 34.), Sense::hover());
+            ui.add_space(6.);
+            let (controls, _) = ui.allocate_exact_size(vec2(236., 36.), Sense::hover());
             let label = if gamepad {
                 "▶  Play  (A)"
             } else {
                 "▶  Play  (Enter)"
             };
-            let play = Rect::from_center_size(controls.center(), vec2(128., 34.));
+            let play = Rect::from_center_size(controls.center(), vec2(142., 36.));
             if ui.place(play, theme::primary(label)).clicked() {
                 actions.clicked = Some(center_index);
             }
@@ -598,8 +649,8 @@ impl App {
                 (-1., "Previous game", target.saturating_sub(1)),
                 (1., "Next game", (target + 1).min(len - 1)),
             ] {
-                let center = controls.center() + vec2(side * 91., 0.);
-                let rect = Rect::from_center_size(center, Vec2::splat(34.));
+                let center = controls.center() + vec2(side * 99., 0.);
+                let rect = Rect::from_center_size(center, Vec2::splat(36.));
                 let enabled = target != next;
                 let response = ui.interact(
                     rect,
@@ -613,20 +664,28 @@ impl App {
                 let visuals = ui.style().interact(&response);
                 response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
                 let stroke = if enabled {
-                    visuals.bg_stroke
+                    if response.hovered() || response.has_focus() {
+                        Stroke::new(1.25_f32, c.glow)
+                    } else {
+                        Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.45))
+                    }
                 } else {
-                    Stroke::NONE
+                    Stroke::new(1_f32, c.outline.gamma_multiply(0.35))
                 };
                 let fill = if enabled {
                     visuals.weak_bg_fill
                 } else {
-                    colors().panel
+                    c.surface_deep.gamma_multiply(0.75)
                 };
-                ui.painter().rect(rect, 6, fill, stroke, StrokeKind::Inside);
+                ui.painter()
+                    .rect(rect, 10, fill, stroke, StrokeKind::Inside);
+                if enabled {
+                    theme::paint_aero_sheen(ui.painter(), rect, 10., 18);
+                }
                 let ink = if enabled {
                     PEARL
                 } else {
-                    colors().muted.gamma_multiply(0.55)
+                    c.muted.gamma_multiply(0.45)
                 };
                 let tip = center + vec2(side * 2.5, 0.);
                 ui.painter().line(
@@ -635,7 +694,7 @@ impl App {
                         tip,
                         center - vec2(side * 2.5, -5.),
                     ],
-                    Stroke::new(1.8_f32, ink),
+                    Stroke::new(1.9_f32, ink),
                 );
                 if enabled && response.on_hover_text(name).clicked() {
                     self.cursor.pos = next;

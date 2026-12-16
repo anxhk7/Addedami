@@ -56,13 +56,25 @@ impl App {
             .frame(
                 Frame::new()
                     .fill(colors().panel)
-                    .inner_margin(Margin::symmetric(26, 10)),
+                    .stroke(Stroke::new(1_f32, colors().glass_edge.gamma_multiply(0.4)))
+                    .inner_margin(Margin::symmetric(24, 10)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     // As tall as the buttons, so the count lines up with them.
-                    ui.set_height(33.);
-                    ui.label(format!("{count} selected"));
+                    ui.set_height(34.);
+                    Frame::new()
+                        .fill(colors().surface_deep)
+                        .stroke(Stroke::new(1_f32, colors().glow.gamma_multiply(0.4)))
+                        .corner_radius(12)
+                        .inner_margin(Margin::symmetric(11, 4))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(format!("{count} selected"))
+                                    .font(theme::semibold(13.5))
+                                    .color(colors().glow),
+                            );
+                        });
                     // From the right, so no button moves as labels change.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         cancel = ui.button("Cancel").clicked();
@@ -180,16 +192,24 @@ impl App {
 
 /// A ticked or empty circle, where Play is otherwise.
 pub(super) fn paint_tick(p: &Painter, center: Pos2, ticked: bool) {
+    let center = theme::snap_pos(p, center);
     if !ticked {
+        p.circle_filled(center + vec2(0., 1.5), 15., Color32::from_black_alpha(95));
         p.circle(
             center,
-            15.,
-            colors().panel.gamma_multiply(0.8),
-            Stroke::new(2_f32, PEARL),
+            14.5,
+            Color32::from_rgba_unmultiplied(12, 22, 40, 210),
+            Stroke::new(1.8_f32, PEARL.gamma_multiply(0.9)),
         );
         return;
     }
-    p.circle_filled(center, 17., colors().glow);
-    let check = [vec2(-7., 0.), vec2(-2., 5.), vec2(7., -5.)].map(|v| center + v);
+    p.circle_filled(center + vec2(0., 2.), 17., Color32::from_black_alpha(110));
+    p.circle(
+        center,
+        16.,
+        colors().glow,
+        Stroke::new(1_f32, Color32::from_white_alpha(145)),
+    );
+    let check = [vec2(-6.5, 0.), vec2(-1.8, 4.8), vec2(6.8, -4.8)].map(|v| center + v);
     p.line(check.to_vec(), Stroke::new(2.5_f32, colors().canvas));
 }

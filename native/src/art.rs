@@ -192,8 +192,10 @@ fn thumbnail(bytes: &[u8], full: bool) -> Option<image::DynamicImage> {
         }
         img = img.crop_imm(img.width() - front, 0, front, img.height());
     }
-    if img.width() > 320 || img.height() > 440 {
-        img = img.thumbnail(320, 440);
+    // Keep enough resolution for crisp HiDPI (150%-200%) grid cards, horizontal
+    // cartridge covers, and large Carousel center cases without upscaling blur.
+    if img.width() > 540 || img.height() > 720 {
+        img = img.resize(540, 720, image::imageops::FilterType::CatmullRom);
     }
     Some(img)
 }

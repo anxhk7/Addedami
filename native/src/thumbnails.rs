@@ -4,7 +4,7 @@ use crate::{
     providers::{self, Failure, Lookup},
     store::Store,
 };
-use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
+use eframe::egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 mod queue;
 use queue::Queue;
 use std::{
@@ -76,7 +76,7 @@ impl Slot {
     }
 }
 
-const TEXTURE_BUDGET: usize = 32 * 1024 * 1024;
+const TEXTURE_BUDGET: usize = 64 * 1024 * 1024;
 const CACHE_LIMIT: usize = 128;
 const FIRST_VIEW: usize = 15;
 
@@ -257,7 +257,8 @@ impl Thumbnails {
             8
         };
         self.repaint.get_or_init(|| ctx.clone());
-        let upload = |image| ctx.load_texture("library", image, TextureOptions::LINEAR);
+        let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
+        let upload = |image| ctx.load_texture("library", image, options);
         let mut changed = false;
         // Bound uploads per frame even if workers refill the channel during refresh.
         for i in 0..limit {

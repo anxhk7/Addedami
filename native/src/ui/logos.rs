@@ -26,13 +26,36 @@ pub(super) const BADGES: [&str; 4] = ["gba", "genesis", "steam", "epic"];
 /// Too small or wordless to name the tab, so the name stays beside them.
 pub(super) const SYMBOLS: [&str; 4] = ["ps1", "dreamcast", "steam", "epic"];
 
-const HEIGHT: f32 = 20.;
-const MAX_WIDTH: f32 = 118.;
+/// Shared icon column width so symbol-prefixed sidebar labels align vertically.
+pub(super) const SYMBOL_SLOT: f32 = 22.;
 
 pub(super) struct Logo {
     pub(super) texture: TextureHandle,
     badge: bool,
     pub(super) symbol: bool,
+    height: f32,
+    max_width: f32,
+}
+
+/// Optical height and width cap for each brand mark so bold compact marks
+/// (Wii, N64) never overpower stacked or ultra-wide marks (GameCube, GBA).
+fn optical_bounds(id: &str) -> (f32, f32) {
+    match id {
+        // Symbols paired with text beside them.
+        "ps1" | "dreamcast" | "steam" | "epic" => (17., 21.),
+        // Bold, compact single-line wordmarks that look huge at 20px.
+        "wii" => (14.5, 58.),
+        "wiiu" => (15., 76.),
+        "nes" | "ps2" | "psp" | "xbox" | "jaguar" => (15.5, 96.),
+        // Heavy wide single-line wordmarks.
+        "n64" => (13.5, 102.),
+        "ps3" | "xbox360" => (14.5, 114.),
+        // Stacked two-line emblems that need height to keep both lines legible.
+        "gamecube" | "genesis" | "snes" | "atari2600" | "atari5200" | "atari7800" => (19.5, 116.),
+        // Ultra-wide single-line marks that need extra horizontal room.
+        "gba" | "gbc" | "gb" | "nds" | "n3ds" | "saturn" => (16., 126.),
+        _ => (18., 116.),
+    }
 }
 
 /// Every logo, by the name of its tab.
@@ -40,10 +63,13 @@ pub(super) fn load(ctx: &Context) -> HashMap<&'static str, Logo> {
     LOGOS
         .iter()
         .map(|&(id, png)| {
+            let (height, max_width) = optical_bounds(id);
             let logo = Logo {
                 texture: texture(ctx, id, png),
                 badge: BADGES.contains(&id),
                 symbol: SYMBOLS.contains(&id),
+                height,
+                max_width,
             };
             (catalog::system_name(id), logo)
         })
@@ -59,14 +85,16 @@ pub(super) fn page_icons(ctx: &Context) -> HashMap<&'static str, Logo> {
                 texture: texture(ctx, id, png),
                 badge: false,
                 symbol: true,
+                height: 17.,
+                max_width: 18.,
             };
             (id, logo)
         })
         .collect()
 }
 
-/// Fit the wordmark to exactly twice its logical width. A single linear sample
-/// of the 992 px original skips fine strokes at desktop scale.
+/// High-resolution mipmapped wordmark (4x logical size) so strokes stay crisp
+/// at 100%, 125%, 150%, and 200% Windows display scaling.
 pub(super) fn wordmark(ctx: &Context) -> TextureHandle {
     let image = image::load_from_memory(include_bytes!(
         "../../../src/assets/branding/Addedami-Pearl.png"
@@ -76,16 +104,13 @@ pub(super) fn wordmark(ctx: &Context) -> TextureHandle {
     let mask = image::GrayImage::from_fn(image.width(), image.height(), |x, y| {
         image::Luma([image.get_pixel(x, y)[3]])
     });
-    let mask = image::imageops::resize(&mask, 308, 65, image::imageops::FilterType::Lanczos3);
+    let mask = image::imageops::resize(&mask, 616, 130, image::imageops::FilterType::Lanczos3);
     let pixels = mask
         .iter()
         .map(|&alpha| Color32::from_rgba_unmultiplied(PEARL.r(), PEARL.g(), PEARL.b(), alpha))
         .collect();
-    ctx.load_texture(
-        "Addedami",
-        ColorImage::new([308, 65], pixels),
-        TextureOptions::LINEAR,
-    )
+    let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
+    ctx.load_texture("Addedami", ColorImage::new([616, 130], pixels), options)
 }
 
 fn texture(ctx: &Context, id: &str, png: &[u8]) -> TextureHandle {
@@ -101,11 +126,15 @@ fn decode(png: &[u8]) -> ColorImage {
 }
 
 impl Logo {
-    /// Draws it at the left of `bounds` and returns where.
+    /// Draws the logo at the left of `bounds` (centered inside `SYMBOL_SLOT`
+    /// for icon symbols) and returns the painted rect.
     pub(super) fn paint(&self, p: &Painter, bounds: Rect, color: Color32) -> Rect {
         let size = self.texture.size_vec2();
-        let scale = (HEIGHT / size.y).min(bounds.width().clamp(0., MAX_WIDTH) / size.x);
-        let rect = Align2::LEFT_CENTER.anchor_size(bounds.left_center(), size * scale);
+        let max_w = bounds.width().clamp(0., self.max_width);
+        let scale = (self.height / size.y).min(max_w / size.x);
+        let drawn = size * scale;
+        let rect = Align2::LEFT_CENTER.anchor_size(bounds.left_center(), drawn);
+        let rect = theme::snap_rect(p, rect);
         let tint = if self.badge { Color32::WHITE } else { color };
         let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
         p.image(self.texture.id(), rect, uv, tint);

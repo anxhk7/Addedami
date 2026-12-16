@@ -141,59 +141,77 @@ impl App {
         let modal = theme::dialog(ctx, "launch settings", |ui| {
             ui.set_width(470.);
             ui.heading("Launch settings");
-            ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
-                .on_hover_text(&game.name);
-            ui.label(format!(
-                "Saved for this game with {}",
-                install.label(game.core)
-            ));
-            ui.separator();
-            if !display_flags(id, true).is_empty() {
-                ui.horizontal(|ui| {
-                    ui.set_height(33.);
-                    ui.label("Display");
-                    ui.selectable_value(&mut draft.fullscreen, None, "Default");
-                    ui.selectable_value(&mut draft.fullscreen, Some(true), "Fullscreen");
-                    if !display_flags(id, false).is_empty() {
-                        ui.selectable_value(&mut draft.fullscreen, Some(false), "Windowed");
+            ui.add(
+                Label::new(
+                    RichText::new(&game.name)
+                        .font(theme::semibold(15.5))
+                        .color(colors().glow),
+                )
+                .truncate(),
+            )
+            .on_hover_text(&game.name);
+            ui.colored_label(
+                colors().muted,
+                format!("Saved for this game with {}", install.label(game.core)),
+            );
+            ui.add_space(4.);
+            if !display_flags(id, true).is_empty() || boot_choice(id) {
+                theme::section_card(ui, |ui| {
+                    if !display_flags(id, true).is_empty() {
+                        ui.horizontal(|ui| {
+                            ui.set_height(32.);
+                            ui.label(RichText::new("Display").font(theme::semibold(14.)));
+                            ui.add_space(6.);
+                            ui.selectable_value(&mut draft.fullscreen, None, "Default");
+                            ui.selectable_value(&mut draft.fullscreen, Some(true), "Fullscreen");
+                            if !display_flags(id, false).is_empty() {
+                                ui.selectable_value(&mut draft.fullscreen, Some(false), "Windowed");
+                            }
+                        });
+                    }
+                    if boot_choice(id) {
+                        ui.horizontal(|ui| {
+                            ui.set_height(32.);
+                            ui.label(RichText::new("Boot").font(theme::semibold(14.)));
+                            ui.add_space(6.);
+                            ui.selectable_value(&mut draft.fast_boot, None, "Default");
+                            ui.selectable_value(&mut draft.fast_boot, Some(true), "Fast");
+                            ui.selectable_value(&mut draft.fast_boot, Some(false), "Full");
+                        });
                     }
                 });
             }
-            if boot_choice(id) {
-                ui.horizontal(|ui| {
-                    ui.set_height(33.);
-                    ui.label("Boot");
-                    ui.selectable_value(&mut draft.fast_boot, None, "Default");
-                    ui.selectable_value(&mut draft.fast_boot, Some(true), "Fast");
-                    ui.selectable_value(&mut draft.fast_boot, Some(false), "Full");
-                });
-            }
-            ui.label("Custom arguments");
-            ui.colored_label(
-                colors().muted,
-                "One argument per line. Put values on separate lines, without quotes.",
-            );
-            ui.colored_label(
-                colors().muted,
-                "Addedami supplies the game path and any RetroArch core.",
-            );
-            ScrollArea::vertical().max_height(104.).show(ui, |ui| {
-                ui.add(
-                    TextEdit::multiline(&mut draft.arguments)
-                        .margin(Margin::symmetric(10, 8))
-                        .id_salt(("launch arguments", index))
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(3)
-                        .font(TextStyle::Monospace),
+            theme::section_card(ui, |ui| {
+                ui.label(RichText::new("Custom arguments").font(theme::semibold(14.)));
+                ui.colored_label(
+                    colors().muted,
+                    "One argument per line. Put values on separate lines, without quotes.",
                 );
+                ui.colored_label(
+                    colors().muted,
+                    "Addedami supplies the game path and any RetroArch core.",
+                );
+                ScrollArea::vertical().max_height(104.).show(ui, |ui| {
+                    ui.add(
+                        TextEdit::multiline(&mut draft.arguments)
+                            .margin(Margin::symmetric(10, 8))
+                            .id_salt(("launch arguments", index))
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(3)
+                            .font(TextStyle::Monospace),
+                    );
+                });
             });
             let validation = draft.flags(install.emu).map(drop);
             if let Err(problem) = validation {
                 ui.colored_label(theme::WARNING, problem);
             } else {
-                ui.label("Use only options you trust. Recreate existing shortcuts after changes.");
+                ui.colored_label(
+                    colors().muted,
+                    "Use only options you trust. Recreate existing shortcuts after changes.",
+                );
             }
-            ui.separator();
+            ui.add_space(2.);
             ui.horizontal(|ui| {
                 let save = ui
                     .add_enabled(validation.is_ok(), theme::primary("Save settings"))
@@ -409,70 +427,84 @@ impl App {
         let modal = theme::dialog(ctx, "launch details", |ui| {
             ui.set_width(500.);
             ui.heading("Launch details");
-            ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
-                .on_hover_text(&game.name);
-            ui.label(format!(
-                "{}   /   {runner}",
-                catalog::system_name(plan.system)
-            ));
-            ui.separator();
-            ScrollArea::vertical().max_height(230.).show(ui, |ui| {
-                let mut field = |name: &str, value: String| {
-                    ui.colored_label(colors().muted, name);
-                    ui.add(Label::new(value).wrap().selectable(true));
-                };
-                if let Some(program) = &plan.program {
-                    field("Program", program.target.display().to_string());
-                    field("Start folder", program.start_in().display().to_string());
-                    if !program.arguments.is_empty() {
-                        field("Arguments", program.arguments.clone());
-                    }
-                    // A Microsoft Store game's path is its app ID, shown above.
-                    if game.system == "microsoft" {
+            ui.add(
+                Label::new(
+                    RichText::new(&game.name)
+                        .font(theme::semibold(15.5))
+                        .color(colors().glow),
+                )
+                .truncate(),
+            )
+            .on_hover_text(&game.name);
+            ui.colored_label(
+                colors().muted,
+                format!("{}   /   {runner}", catalog::system_name(plan.system)),
+            );
+            ui.add_space(4.);
+            theme::inset_box(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.;
+                ScrollArea::vertical().max_height(230.).show(ui, |ui| {
+                    let mut field = |name: &str, value: String| {
+                        ui.label(
+                            RichText::new(name)
+                                .font(theme::semibold(12.))
+                                .color(colors().muted),
+                        );
+                        ui.add(Label::new(value).wrap().selectable(true));
+                    };
+                    if let Some(program) = &plan.program {
+                        field("Program", program.target.display().to_string());
+                        field("Start folder", program.start_in().display().to_string());
+                        if !program.arguments.is_empty() {
+                            field("Arguments", program.arguments.clone());
+                        }
+                        // A Microsoft Store game's path is its app ID, shown above.
+                        if game.system == "microsoft" {
+                            return;
+                        }
+                        if game.program().is_none() {
+                            field("Game folder", game.path.display().to_string());
+                        } else if game.path != program.target {
+                            field("Shortcut", game.path.display().to_string());
+                        }
                         return;
                     }
-                    if game.program().is_none() {
-                        field("Game folder", game.path.display().to_string());
-                    } else if game.path != program.target {
-                        field("Shortcut", game.path.display().to_string());
+                    field("Executable", plan.executable.display().to_string());
+                    if let Some(core) = &plan.core {
+                        field("RetroArch core (-L)", core.path.display().to_string());
                     }
-                    return;
-                }
-                field("Executable", plan.executable.display().to_string());
-                if let Some(core) = &plan.core {
-                    field("RetroArch core (-L)", core.path.display().to_string());
-                }
-                if let Some(dir) = plan.executable.parent() {
-                    field("Working folder", dir.display().to_string());
-                }
-                if !plan.flags.is_empty() {
-                    field("Options before game file", plan.flags.join("\n"));
-                }
-                if let Some(member) = &game.archive {
-                    field("Archive", plan.game.display().to_string());
-                    let label = if member.direct(plan.emulator) {
-                        "ROM (emulator opens archive)"
+                    if let Some(dir) = plan.executable.parent() {
+                        field("Working folder", dir.display().to_string());
+                    }
+                    if !plan.flags.is_empty() {
+                        field("Options before game file", plan.flags.join("\n"));
+                    }
+                    if let Some(member) = &game.archive {
+                        field("Archive", plan.game.display().to_string());
+                        let label = if member.direct(plan.emulator) {
+                            "ROM (emulator opens archive)"
+                        } else {
+                            "ROM (temporary copy for play)"
+                        };
+                        field(label, member.name.clone());
+                        if let Some(folder) = plan.rom_folder() {
+                            field(
+                                "Temporary ROM and adjacent saves",
+                                folder.display().to_string(),
+                            );
+                        }
                     } else {
-                        "ROM (temporary copy for play)"
-                    };
-                    field(label, member.name.clone());
-                    if let Some(folder) = plan.rom_folder() {
-                        field(
-                            "Temporary ROM and adjacent saves",
-                            folder.display().to_string(),
-                        );
+                        field("Game file", plan.game.display().to_string());
                     }
-                } else {
-                    field("Game file", plan.game.display().to_string());
-                }
-                if catalog::playlist(&game.path) && plan.game != game.path {
-                    field("Playlist", game.path.display().to_string());
-                }
-                for (i, disc) in game.discs.iter().enumerate() {
-                    field(&format!("Disc {}", i + 1), disc.display().to_string());
-                }
+                    if catalog::playlist(&game.path) && plan.game != game.path {
+                        field("Playlist", game.path.display().to_string());
+                    }
+                    for (i, disc) in game.discs.iter().enumerate() {
+                        field(&format!("Disc {}", i + 1), disc.display().to_string());
+                    }
+                });
             });
-            ui.separator();
+            ui.add_space(4.);
             match &details.result {
                 None => {
                     ui.horizontal(|ui| {

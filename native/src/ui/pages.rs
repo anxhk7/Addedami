@@ -286,8 +286,8 @@ impl App {
 pub(super) fn heading(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(format!("  {text}"))
-            .size(12.)
-            .color(colors().muted)
-            .extra_letter_spacing(1.5),
+            .font(theme::semibold(11.))
+            .color(colors().muted.gamma_multiply(0.8))
+            .extra_letter_spacing(1.6),
     );
 }
