@@ -1,5 +1,5 @@
 use crate::library::{self, Folder, Legacy, Library, Sources, key, options::LaunchSettings};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -558,12 +558,22 @@ impl Store {
 
     fn initialize(mut db: Connection, live: bool) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(2))?;
-        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=VERSION).contains(&version) {
-            return Err(format!("Unsupported library version {version}").into());
+        let version = |db: &Connection| -> Result<i64> {
+            let version = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+            if !(0..=VERSION).contains(&version) {
+                return Err(format!("Unsupported library version {version}").into());
+            }
+            Ok(version)
+        };
+        if version(&db)? == VERSION {
+            return Ok(Self(db));
         }
+        // Another thread can create or upgrade the library first, so the version
+        // is read again once no one else can write.
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version = version(&tx)?;
         if version == 0
-            && db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
+            && tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
                 r.get::<_, bool>(0)
             })?
         {
@@ -571,9 +581,10 @@ impl Store {
         }
         if version < VERSION {
             if live && version > 0 {
-                recovery::save(&db, "before-upgrade")?;
+                // SQLite can't copy from the connection that holds the lock.
+                let path = tx.path().ok_or("No database path")?;
+                recovery::save(&Self::reader(Path::new(path))?.0, "before-upgrade")?;
             }
-            let tx = db.transaction()?;
             if version == 0 {
                 tx.execute_batch("
                     CREATE TABLE emulators (id TEXT PRIMARY KEY, path TEXT NOT NULL);
@@ -644,8 +655,8 @@ impl Store {
                  position INTEGER NOT NULL, PRIMARY KEY(view,id));",
             )?;
             tx.pragma_update(None, "user_version", VERSION)?;
-            tx.commit()?;
         }
+        tx.commit()?;
         Ok(Self(db))
     }
 

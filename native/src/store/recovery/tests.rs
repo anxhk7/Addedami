@@ -713,3 +713,36 @@ fn v11_upgrade_adds_orders_that_follow_pages_and_folders_and_a_backup_restores()
     db.0.execute_batch("DROP TABLE view_orders;").unwrap();
     assert!(save(&db.0, "broken").is_err());
 }
+
+#[test]
+fn threads_can_open_a_new_or_old_library_at_once() {
+    for round in 0..20 {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("library.sqlite3");
+        let old = round % 2 == 1;
+        if old {
+            let db = Store::open(&path).unwrap();
+            db.0.execute_batch("DROP TABLE view_orders; PRAGMA user_version=11;")
+                .unwrap();
+        }
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    start.wait();
+                    Store::open(&path).unwrap().view_orders().unwrap();
+                });
+            }
+        });
+        let backups = list(root).unwrap();
+        assert_eq!(backups.len(), usize::from(old));
+        for backup in backups {
+            let db = Store::reader(&root.join("backups").join(&backup.name)).unwrap();
+            let version: i64 =
+                db.0.pragma_query_value(None, "user_version", |r| r.get(0))
+                    .unwrap();
+            assert_eq!(version, 11);
+        }
+    }
+}
