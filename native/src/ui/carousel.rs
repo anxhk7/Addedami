@@ -22,8 +22,9 @@ const WHEEL_STEP: f32 = 60.0;
 const GLIDE_SECONDS: f32 = 0.065;
 /// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
 const STRIPS: usize = 8;
-/// Height reserved below the stage for the title, icon, play action and counter.
-const CAPTION_HEIGHT: f32 = 116.0;
+/// Height reserved below the stage for the title, metadata pill, and play controls.
+const CAPTION_HEIGHT: f32 = 132.0;
+const COMPACT_CAPTION_HEIGHT: f32 = 104.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoverLayout {
@@ -319,8 +320,15 @@ impl App {
         self.cursor.pos = self.cursor.pos.min(len - 1);
 
         let avail = ui.available_size();
-        let stage_height = (avail.y - CAPTION_HEIGHT).clamp(160.0, MAX_STAGE);
-        let total_height = stage_height + CAPTION_HEIGHT;
+        let compact_caption = avail.y < 250.0;
+        let caption_height = if compact_caption {
+            COMPACT_CAPTION_HEIGHT
+        } else {
+            CAPTION_HEIGHT
+        };
+        let min_stage = (avail.y - caption_height).clamp(72.0, 160.0);
+        let stage_height = (avail.y - caption_height).clamp(min_stage, MAX_STAGE);
+        let total_height = stage_height + caption_height;
         if avail.y > total_height {
             ui.add_space((avail.y - total_height) * 0.45);
         }
@@ -586,10 +594,13 @@ impl App {
         let center_index = self.visible[target];
         let title = self.lib.games[center_index].name.clone();
         let gamepad = self.cursor.gamepad;
-        ui.add_space(10.0);
+        ui.add_space(if compact_caption { 4.0 } else { 10.0 });
         ui.vertical_centered(|ui| {
-            let mut job =
-                egui::text::LayoutJob::simple_singleline(title, theme::semibold(21.5), PEARL);
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                title,
+                theme::semibold(if compact_caption { 18.5 } else { 21.5 }),
+                PEARL,
+            );
             job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
             job.wrap.max_rows = 1;
             ui.label(job)
@@ -598,19 +609,21 @@ impl App {
             let count = format!("{} of {}", target + 1, len);
             let p = ui.painter();
             let c = colors();
+            let meta_size = if compact_caption { 12. } else { 13. };
             let source = p.layout_no_wrap(
                 source.into(),
-                theme::semibold(13.),
+                theme::semibold(meta_size),
                 PEARL.gamma_multiply(0.9),
             );
-            let count = p.layout_no_wrap(count, FontId::proportional(13.), c.muted);
+            let count = p.layout_no_wrap(count, FontId::proportional(meta_size), c.muted);
             let icon_width = if center_icon.is_some() { 24. } else { 0. };
             let width = icon_width + source.size().x + 22. + count.size().x + 24.;
-            let (row, _) = ui.allocate_exact_size(vec2(width, 25.), Sense::hover());
+            let pill_h = if compact_caption { 22. } else { 25. };
+            let (row, _) = ui.allocate_exact_size(vec2(width, pill_h), Sense::hover());
             let pill = theme::snap_rect(ui.painter(), row);
             ui.painter().rect(
                 pill,
-                12.5,
+                pill_h * 0.5,
                 c.surface_deep.gamma_multiply(0.92),
                 Stroke::new(1_f32, c.outline.gamma_multiply(0.65)),
                 StrokeKind::Inside,
@@ -634,14 +647,15 @@ impl App {
                 count,
                 c.muted,
             );
-            ui.add_space(6.);
-            let (controls, _) = ui.allocate_exact_size(vec2(236., 36.), Sense::hover());
+            ui.add_space(if compact_caption { 2. } else { 6. });
+            let ctrl_h = if compact_caption { 32. } else { 36. };
+            let (controls, _) = ui.allocate_exact_size(vec2(236., ctrl_h), Sense::hover());
             let label = if gamepad {
                 "▶  Play  (A)"
             } else {
                 "▶  Play  (Enter)"
             };
-            let play = Rect::from_center_size(controls.center(), vec2(142., 36.));
+            let play = Rect::from_center_size(controls.center(), vec2(142., ctrl_h));
             if ui.place(play, theme::primary(label)).clicked() {
                 actions.clicked = Some(center_index);
             }
@@ -650,7 +664,7 @@ impl App {
                 (1., "Next game", (target + 1).min(len - 1)),
             ] {
                 let center = controls.center() + vec2(side * 99., 0.);
-                let rect = Rect::from_center_size(center, Vec2::splat(36.));
+                let rect = Rect::from_center_size(center, Vec2::splat(ctrl_h));
                 let enabled = target != next;
                 let response = ui.interact(
                     rect,

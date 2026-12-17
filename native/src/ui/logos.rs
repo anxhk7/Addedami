@@ -126,8 +126,7 @@ fn decode(png: &[u8]) -> ColorImage {
 }
 
 impl Logo {
-    /// Draws the logo at the left of `bounds` (centered inside `SYMBOL_SLOT`
-    /// for icon symbols) and returns the painted rect.
+    /// Draws the logo left-aligned within `bounds` and returns the painted rect.
     pub(super) fn paint(&self, p: &Painter, bounds: Rect, color: Color32) -> Rect {
         let size = self.texture.size_vec2();
         let max_w = bounds.width().clamp(0., self.max_width);

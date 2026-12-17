@@ -1910,14 +1910,78 @@ fn dragging_the_carousel_moves_covers_without_launching() {
 
 #[test]
 fn carousel_caption_fits_inside_the_library_margin() {
-    for size in [vec2(800., 540.), vec2(1180., 760.)] {
+    for (size, margin, keyboard) in [
+        (vec2(534., 360.), 8., false),
+        (vec2(800., 540.), 24., false),
+        (vec2(800., 540.), 24., true),
+        (vec2(1180., 760.), 24., false),
+    ] {
         let mut ui = Preview::new();
         ui.press(Key::V);
+        if keyboard {
+            ui.app.cursor.grid();
+        }
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
         let counter = text_positions(&frame, "1 of 41")[0];
-        // The library panel keeps a 26 px margin at the bottom of the window.
-        assert!(counter.bottom() <= size.y - 26., "{size:?}: {counter:?}");
+        let play = text_positions(&frame, "▶  Play  (Enter)")[0];
+        let prev = ui.ctx.read_response(Id::new("Previous game")).unwrap().rect;
+        let next = ui.ctx.read_response(Id::new("Next game")).unwrap().rect;
+        let limit = if keyboard {
+            // Controls hint bar sits below the library panel.
+            text_positions(&frame, "Esc")[0].top() - 8.
+        } else {
+            size.y - margin
+        };
+        assert!(
+            counter.bottom() <= limit,
+            "{size:?} kb={keyboard}: counter {counter:?} vs {limit}"
+        );
+        assert!(
+            play.bottom() <= limit,
+            "{size:?} kb={keyboard}: play {play:?} vs {limit}"
+        );
+        assert!(
+            prev.bottom() <= limit,
+            "{size:?} kb={keyboard}: prev {prev:?} vs {limit}"
+        );
+        assert!(
+            next.bottom() <= limit,
+            "{size:?} kb={keyboard}: next {next:?} vs {limit}"
+        );
+    }
+}
+
+#[test]
+fn welcome_banner_glow_stays_clipped_inside_its_card() {
+    let mut ui = Preview::new();
+    ui.app.lib.first_run = true;
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let welcome_title = text_positions(&frame, "Welcome to Addedami Native Preview")[0];
+    let header_title = text_positions(&frame, "All games")
+        .into_iter()
+        .find(|r| r.left() > 226.)
+        .unwrap();
+    // Every radial glow fan emitted inside the Welcome card must clip below the library header.
+    let card_glows: Vec<_> = frame
+        .shapes
+        .iter()
+        .filter(|s| {
+            matches!(&s.shape, Shape::Mesh(m) if m.vertices.len() == 34)
+                && s.clip_rect.top() > header_title.bottom()
+                && s.clip_rect.top() <= welcome_title.top()
+        })
+        .collect();
+    assert!(!card_glows.is_empty());
+    for glow in card_glows {
+        assert!(glow.clip_rect.left() > 226., "{:?}", glow.clip_rect);
+        assert!(
+            glow.clip_rect.top() >= header_title.bottom(),
+            "{:?}",
+            glow.clip_rect
+        );
     }
 }
 

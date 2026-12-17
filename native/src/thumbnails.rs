@@ -27,6 +27,10 @@ struct Slot {
     used: u64,
     request: u64,
     bytes: usize,
+    /// Target max cover dimensions this slot was decoded for (or requested at).
+    tier: [u32; 2],
+    /// True while a higher-resolution decode is in flight for an already-loaded slot.
+    upgrading: bool,
     lookup: Option<Request>,
     status: Status,
     images: Images<TextureHandle>,
@@ -36,6 +40,7 @@ struct Request {
     lookup: Lookup,
     attempts: usize,
     manual: bool,
+    target: [u32; 2],
 }
 
 enum Status {
@@ -76,23 +81,51 @@ impl Slot {
     }
 }
 
-const TEXTURE_BUDGET: usize = 64 * 1024 * 1024;
+/// Mipmap-inclusive GPU texture budget (trilinear mipmaps add ~33% over level 0).
+const TEXTURE_BUDGET: usize = 48 * 1024 * 1024;
 const CACHE_LIMIT: usize = 128;
 const FIRST_VIEW: usize = 15;
 
+/// Estimated GPU memory for a mipmapped RGBA8 texture (level 0 + 1/3 mip chain).
+pub(crate) fn texture_bytes(texture: &TextureHandle) -> usize {
+    let base = texture.byte_size();
+    base + base / 3
+}
+
+/// Choose a discrete GPU texture resolution tier for the active view and DPI scale.
+/// On-disk/SQLite covers remain at `art::MAX_COVER_SIZE` (540x720) so upgrading
+/// to Carousel or a higher-DPI monitor needs no network download.
+pub fn target_size(carousel: bool, pixels_per_point: f32) -> [u32; 2] {
+    if carousel || pixels_per_point > 1.55 {
+        art::MAX_COVER_SIZE
+    } else if pixels_per_point > 1.30 {
+        [480, 640]
+    } else if pixels_per_point > 1.05 {
+        [420, 560]
+    } else {
+        [360, 480]
+    }
+}
+
 type Ticket = (usize, u64);
+struct LocalJob {
+    game: Game,
+    max_size: [u32; 2],
+}
+
 enum Completed {
-    Local(Images<ColorImage>, Option<Lookup>),
-    Remote(Request, Result<Option<ColorImage>, Failure>),
+    Local(Images<ColorImage>, Option<Lookup>, [u32; 2]),
+    Remote(Request, Result<Option<ColorImage>, Failure>, [u32; 2]),
 }
 
 pub struct Thumbnails {
     repaint: Arc<OnceLock<Context>>,
-    jobs: Queue<Game>,
+    jobs: Queue<LocalJob>,
     downloads: Option<Queue<Request>>,
     results: Receiver<(Ticket, Completed)>,
     cache: HashMap<usize, Slot>,
     view: Vec<usize>,
+    target: [u32; 2],
     tick: u64,
     _session: Arc<()>,
 }
@@ -111,8 +144,16 @@ impl Thumbnails {
         (ready, bytes)
     }
 
+    #[cfg(test)]
+    pub fn vram_bytes(&self) -> usize {
+        self.cache.values().map(|s| s.bytes).sum()
+    }
+
     pub fn preload(lib: &Library) -> Self {
         let mut art = Self::new(lib);
+        let carousel =
+            lib.view_layouts.get("All games") == Some(&crate::store::ViewLayout::Carousel);
+        art.target = target_size(carousel, 1.0);
         // Initial view is All games. Only schedule local work.
         let mut indices: Vec<_> = lib
             .games
@@ -132,7 +173,7 @@ impl Thumbnails {
 
     pub fn new(lib: &Library) -> Self {
         let repaint = Arc::new(OnceLock::<Context>::new());
-        let jobs = Queue::<Game>::new(24);
+        let jobs = Queue::<LocalJob>::new(24);
         let (sender, results) = mpsc::sync_channel(FIRST_VIEW);
         let session = Arc::new(());
         let covers = lib.covers.clone();
@@ -156,10 +197,11 @@ impl Thumbnails {
                     if active.upgrade().is_none() {
                         break;
                     }
+                    let target = job.target;
                     let result = fetch(&job.lookup, job.manual)
-                        .map(|png| png.and_then(|bytes| art::decode(&bytes)));
+                        .map(|png| png.and_then(|bytes| art::decode_bounded(&bytes, target)));
                     if sender
-                        .send((ticket, Completed::Remote(job, result)))
+                        .send((ticket, Completed::Remote(job, result, target)))
                         .is_err()
                     {
                         break;
@@ -193,16 +235,16 @@ impl Thumbnails {
                 let db = database.and_then(|path| Store::reader(&path).ok());
                 let mut icons = HashMap::new();
                 let mut saves = crate::saves::Icons::default();
-                for (ticket, game) in queue {
+                for (ticket, LocalJob { game, max_size }) in queue {
                     let selected = db
                         .as_ref()
                         .and_then(|db| db.cover(&game.saved_as()))
-                        .and_then(|png| art::decode(&png));
+                        .and_then(|png| art::decode_bounded(&png, max_size));
                     let chosen = selected.is_some();
                     let (cover, lookup) = if chosen {
                         (selected, None)
                     } else {
-                        art::local(&game, &covers, root.as_deref())
+                        art::local_sized(&game, &covers, root.as_deref(), max_size)
                     };
                     let icon = match game.install() {
                         Some(install) => {
@@ -226,7 +268,7 @@ impl Thumbnails {
                         chosen,
                     };
                     if sender
-                        .send((ticket, Completed::Local(images, lookup)))
+                        .send((ticket, Completed::Local(images, lookup, max_size)))
                         .is_err()
                     {
                         break;
@@ -244,9 +286,14 @@ impl Thumbnails {
             results,
             cache: HashMap::new(),
             view: Vec::new(),
+            target: art::MAX_COVER_SIZE,
             tick: 0,
             _session: session,
         }
+    }
+
+    pub fn set_target(&mut self, max_size: [u32; 2]) {
+        self.target = max_size;
     }
 
     pub fn refresh(&mut self, ctx: &Context) {
@@ -260,26 +307,27 @@ impl Thumbnails {
         let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
         let upload = |image| ctx.load_texture("library", image, options);
         let mut changed = false;
-        // Bound uploads per frame even if workers refill the channel during refresh.
-        for i in 0..limit {
+        let mut uploaded = 0;
+        // Bound GPU uploads per frame while discarding stale scrolled-away results immediately.
+        while uploaded < limit {
             let Ok(((index, request), result)) = self.results.try_recv() else {
                 break;
             };
-            if i + 1 == limit {
-                ctx.request_repaint();
-            }
             // A late download must never replace newly selected art.
             let Some(slot) = self.cache.get_mut(&index).filter(|s| s.request == request) else {
                 continue;
             };
             changed = true;
+            uploaded += 1;
             match result {
-                Completed::Local(images, lookup) => {
+                Completed::Local(images, lookup, tier) => {
                     slot.images = Images {
                         cover: images.cover.map(upload),
                         icon: images.icon.map(upload),
                         chosen: images.chosen,
                     };
+                    slot.tier = tier;
+                    slot.upgrading = false;
                     if let Some(lookup) = lookup
                         && self.downloads.is_some()
                     {
@@ -287,12 +335,16 @@ impl Thumbnails {
                             lookup,
                             attempts: 0,
                             manual: false,
+                            target: self.target,
                         });
                         slot.status = Status::Pending;
                     }
                 }
-                Completed::Remote(job, result) => {
-                    slot.complete(job, result, Instant::now(), upload)
+                Completed::Remote(job, result, tier) => {
+                    slot.complete(job, result, Instant::now(), upload);
+                    if slot.images.cover.is_some() {
+                        slot.tier = tier;
+                    }
                 }
             }
             slot.bytes = slot
@@ -300,8 +352,11 @@ impl Thumbnails {
                 .cover
                 .iter()
                 .chain(&slot.images.icon)
-                .map(TextureHandle::byte_size)
+                .map(texture_bytes)
                 .sum();
+            if uploaded == limit {
+                ctx.request_repaint();
+            }
         }
         if changed {
             self.trim();
@@ -318,8 +373,12 @@ impl Thumbnails {
         self.jobs.prune(
             |(index, _)| indices.contains(&index),
             |(index, request), _| {
-                if cache.get(&index).is_some_and(|s| s.request == request) {
-                    cache.remove(&index);
+                if let Some(slot) = cache.get_mut(&index).filter(|s| s.request == request) {
+                    if slot.upgrading {
+                        slot.upgrading = false;
+                    } else {
+                        cache.remove(&index);
+                    }
                 }
             },
         );
@@ -391,8 +450,12 @@ impl Thumbnails {
 
     pub fn get(&mut self, index: usize, game: &Game) -> Option<&Images<TextureHandle>> {
         self.tick += 1;
+        let target = self.target;
         if !self.cache.contains_key(&index) {
-            if !self.jobs.push((index, self.tick), || game.clone()) {
+            if !self.jobs.push((index, self.tick), || LocalJob {
+                game: game.clone(),
+                max_size: target,
+            }) {
                 return None;
             }
             self.cache.insert(
@@ -401,6 +464,8 @@ impl Thumbnails {
                     bytes: 0,
                     used: self.tick,
                     request: self.tick,
+                    tier: target,
+                    upgrading: false,
                     lookup: None,
                     status: Status::Idle,
                     images: Images {
@@ -413,6 +478,25 @@ impl Thumbnails {
         }
         let slot = self.cache.get_mut(&index)?;
         slot.used = self.tick;
+        // Seamlessly upgrade an existing lower-tier cover when entering Carousel
+        // or moving to a higher-DPI monitor, keeping the current texture visible.
+        // Skip re-decoding covers that were already smaller than their previous cap.
+        let capped = slot.images.cover.as_ref().is_some_and(|tex| {
+            let [w, h] = tex.size();
+            (w as u32) >= slot.tier[0].saturating_sub(1)
+                || (h as u32) >= slot.tier[1].saturating_sub(1)
+        });
+        if !slot.upgrading
+            && capped
+            && (slot.tier[0] < target[0] || slot.tier[1] < target[1])
+            && self.jobs.push((index, self.tick), || LocalJob {
+                game: game.clone(),
+                max_size: target,
+            })
+        {
+            slot.request = self.tick;
+            slot.upgrading = true;
+        }
         // Only cards requested by the grid can wake up and retry. A dropped
         // or scrolled-away card never holds the network worker asleep.
         if let Status::Waiting(at) = slot.status {
@@ -427,7 +511,11 @@ impl Thumbnails {
             && matches!(slot.status, Status::Pending)
             && slot.lookup.is_some()
         {
-            queue.push((index, slot.request), || slot.lookup.take().unwrap());
+            queue.push((index, slot.request), || {
+                let mut req = slot.lookup.take().unwrap();
+                req.target = target;
+                req
+            });
         }
         Some(&slot.images)
     }
@@ -450,6 +538,7 @@ mod tests {
             },
             attempts: 0,
             manual: false,
+            target: art::MAX_COVER_SIZE,
         }
     }
 
@@ -458,6 +547,8 @@ mod tests {
             used: request,
             request,
             bytes,
+            tier: art::MAX_COVER_SIZE,
+            upgrading: false,
             lookup: None,
             status: Status::Idle,
             images: Images {
@@ -637,6 +728,8 @@ mod tests {
                 bytes: 0,
                 used: 2,
                 request: 2,
+                tier: art::MAX_COVER_SIZE,
+                upgrading: false,
                 lookup: None,
                 status: Status::Idle,
                 images: Images {
@@ -648,11 +741,87 @@ mod tests {
         );
         let image = ColorImage::filled([2, 2], Color32::BLUE);
         sender
-            .send(((0, 1), Completed::Remote(request(), Ok(Some(image)))))
+            .send((
+                (0, 1),
+                Completed::Remote(request(), Ok(Some(image)), art::MAX_COVER_SIZE),
+            ))
             .unwrap();
         art.refresh(&ctx);
         assert!(art.cache[&0].images.cover.is_none());
         assert!(art.cache[&0].images.chosen);
+    }
+
+    #[test]
+    fn resolution_tiers_and_mipmap_accounting_match_display_scaling() {
+        assert_eq!(target_size(false, 1.0), [360, 480]);
+        assert_eq!(target_size(false, 1.25), [420, 560]);
+        assert_eq!(target_size(false, 1.5), [480, 640]);
+        assert_eq!(target_size(false, 1.75), [540, 720]);
+        assert_eq!(target_size(false, 2.0), [540, 720]);
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            assert_eq!(target_size(true, scale), [540, 720]);
+        }
+
+        let ctx = Context::default();
+        let tex = ctx.load_texture(
+            "test",
+            ColorImage::filled([360, 480], Color32::WHITE),
+            TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear)),
+        );
+        let level0 = 360 * 480 * 4;
+        assert_eq!(tex.byte_size(), level0);
+        assert_eq!(texture_bytes(&tex), level0 + level0 / 3);
+    }
+
+    #[test]
+    fn higher_resolution_tier_upgrades_in_place_without_blanking_or_downgrading() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("roms")).unwrap();
+        std::fs::write(root.join("mGBA.exe"), []).unwrap();
+        let rom = root.join("roms/HiRes.gba");
+        std::fs::write(&rom, []).unwrap();
+        let cover = image::RgbImage::from_pixel(900, 1200, image::Rgb([30, 80, 140]));
+        cover.save(rom.with_extension("png")).unwrap();
+        let mut lib = crate::library::collect(root, None, vec![], vec![root.into()]);
+        lib.downloads = false;
+
+        let ctx = Context::default();
+        let mut art = Thumbnails::new(&lib);
+        art.set_target(target_size(false, 1.0));
+        art.set_view(&[0]);
+        let wait_size = |art: &mut Thumbnails, expected: [usize; 2]| {
+            let start = Instant::now();
+            loop {
+                art.refresh(&ctx);
+                if let Some(images) = art.get(0, &lib.games[0])
+                    && let Some(tex) = &images.cover
+                    && tex.size() == expected
+                {
+                    return;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait_size(&mut art, [360, 480]);
+
+        // Raising tier (e.g. entering Carousel or moving to 200% DPI) keeps the cover visible while upgrading.
+        art.set_target(target_size(true, 1.0));
+        assert!(art.get(0, &lib.games[0]).unwrap().cover.is_some());
+        wait_size(&mut art, [540, 720]);
+
+        // Lowering tier never downgrades an already resident higher-res cover.
+        art.set_target(target_size(false, 1.0));
+        assert_eq!(
+            art.get(0, &lib.games[0])
+                .unwrap()
+                .cover
+                .as_ref()
+                .unwrap()
+                .size(),
+            [540, 720]
+        );
     }
 
     #[test]

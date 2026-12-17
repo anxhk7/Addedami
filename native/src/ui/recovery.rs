@@ -72,14 +72,16 @@ impl App {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 let card = ui.max_rect().expand(16.);
+                let glow_clip = card.with_max_y(card.top() + 140.).intersect(ui.clip_rect());
+                let clipped = ui.painter().with_clip_rect(glow_clip);
                 theme::paint_radial_glow(
-                    ui.painter(),
+                    &clipped,
                     pos2(card.left() + 160., card.top() + 20.),
                     260.,
                     120.,
                     c.ambient.gamma_multiply(0.24),
                 );
-                ui.painter().hline(
+                clipped.hline(
                     (card.left() + 14.)..=(card.right() - 14.),
                     card.top() + 1.,
                     Stroke::new(1_f32, Color32::from_white_alpha(38)),

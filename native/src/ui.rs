@@ -172,6 +172,8 @@ pub struct App {
     adding: Option<(Vec<PathBuf>, Option<bool>)>,
     /// The view to open once an add finishes, so new programs are in sight.
     add_view: Option<&'static str>,
+    /// Cached Windows client-area animation preference, refreshed once per frame.
+    animations_enabled: bool,
 }
 
 impl App {
@@ -204,7 +206,9 @@ impl App {
 
     fn empty(ctx: &Context, location: store::Location) -> Self {
         let accent = store::saved_accent(&location);
+        theme::install_fonts(ctx);
         theme::apply(ctx, accent);
+        let animations_enabled = carousel::animations_enabled();
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         Self {
             location,
@@ -256,6 +260,7 @@ impl App {
             shortcut: None,
             adding: None,
             add_view: None,
+            animations_enabled,
         }
     }
 
@@ -528,7 +533,12 @@ impl App {
         if let Some(err) = self.view_saver.as_ref().and_then(|saver| saver.failure()) {
             self.message = Some(format!("Could not save the layout, order or color. {err}"));
         }
+        let target = crate::thumbnails::target_size(
+            self.layout() == store::ViewLayout::Carousel,
+            ctx.pixels_per_point(),
+        );
         if let Some(art) = &mut self.art {
+            art.set_target(target);
             art.refresh(ctx);
         }
     }
@@ -598,7 +608,7 @@ impl App {
         );
 
         ui.add_space(6.);
-        let logo_size = vec2(148., 31.);
+        let logo_size = vec2(147., 31.);
         let (logo_rect, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
         let snapped = theme::snap_rect(
@@ -977,11 +987,19 @@ impl App {
                         vec2(w, h),
                     );
                     if self.carry.as_ref().is_some_and(|c| c.index == index) {
+                        let game = &self.lib.games[index];
+                        let art = self.art.as_mut().and_then(|a| a.get(index, game));
                         let poster = card.with_max_y(card.bottom() - CARD_TEXT);
-                        ui.painter()
-                            .rect_filled(poster, 8, colors().surface.gamma_multiply(0.4));
+                        let slot_rect =
+                            theme::snap_rect(ui.painter(), card_art_rect(poster, game, art));
+                        ui.painter().rect_filled(
+                            slot_rect,
+                            7,
+                            colors().surface.gamma_multiply(0.4),
+                        );
                         continue;
                     }
+                    let animations = self.animations_enabled;
                     let (chosen, has_problem, response) = {
                         let game = &self.lib.games[index];
                         let art = self.art.as_mut().and_then(|a| a.get(index, game));
@@ -999,11 +1017,13 @@ impl App {
                         paint_card(
                             ui,
                             card,
+                            index,
                             game,
                             art,
                             selected,
                             (mouse && response.hovered()) || response.has_focus(),
                             ticks.map(|s| s.ticked.contains(&index)),
+                            animations,
                         );
                         let has_problem = self
                             .art
@@ -2160,6 +2180,13 @@ impl App {
     }
 
     fn draw(&mut self, ctx: &Context) {
+        let animations = carousel::animations_enabled();
+        if animations != self.animations_enabled {
+            self.animations_enabled = animations;
+            ctx.all_styles_mut(|style| {
+                style.animation_time = if animations { 0.11 } else { 0. };
+            });
+        }
         self.check_startup();
         self.navigate(ctx);
         self.refresh(ctx);
@@ -2591,55 +2618,57 @@ pub(super) fn paint_icon(ui: &Ui, texture: &TextureHandle, slot: Rect) {
     Image::new(texture).paint_at(ui, rect);
 }
 
+/// Bottom-aligned cover rectangle inside a grid card's poster area, shared by
+/// card painting, drag outlines, and drop-slot placeholders.
+pub(super) fn card_art_rect(
+    poster: Rect,
+    game: &library::Game,
+    images: Option<&Images<TextureHandle>>,
+) -> Rect {
+    let natural = if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
+        texture.size_vec2()
+    } else {
+        vec2(system_aspect(game.system), 1.)
+    };
+    let fit = (poster.size() / natural).min_elem();
+    let drawn = natural * fit;
+    Rect::from_min_size(
+        pos2(poster.center().x - drawn.x * 0.5, poster.bottom() - drawn.y),
+        drawn,
+    )
+}
+
 /// "Midnight Aero Shelf" card: bottom-aligned physical cover resting on a
 /// shared shelf baseline with authentic aspect ratio, grounded contact shadow,
 /// translucent glass rim, cover-anchored badges, and smooth hover lift.
+#[allow(clippy::too_many_arguments)]
 fn paint_card(
     ui: &Ui,
     rect: Rect,
+    index: usize,
     game: &library::Game,
     images: Option<&Images<TextureHandle>>,
     selected: bool,
     pointed: bool,
     ticked: Option<bool>,
+    animations_enabled: bool,
 ) {
     let p = ui.painter();
     let c = colors();
     let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., CARD_TEXT));
     let hover = selected || pointed;
-    let anim_time = if carousel::animations_enabled() {
-        0.13
-    } else {
-        0.0
-    };
-    let lift_t = ui.ctx().animate_bool_with_time(
-        Id::new(("card_lift", &game.path, &game.name)),
-        hover,
-        anim_time,
-    );
+    let anim_time = if animations_enabled { 0.13 } else { 0.0 };
+    let lift_t =
+        ui.ctx()
+            .animate_bool_with_time(ui.id().with(("card_lift", index)), hover, anim_time);
     let icon = images.and_then(|a| a.icon.as_ref());
 
     // Compute the physical cover rect resting cleanly on `poster.bottom()`.
-    let base_art_rect = if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
-        let size = texture.size_vec2();
-        let fit = (poster.size() / size).min_elem();
-        let drawn = size * fit;
-        Rect::from_min_size(
-            pos2(poster.center().x - drawn.x * 0.5, poster.bottom() - drawn.y),
-            drawn,
-        )
-    } else {
-        let aspect = system_aspect(game.system);
-        let natural = vec2(aspect, 1.);
-        let fit = (poster.size() / natural).min_elem();
-        let drawn = natural * fit;
-        Rect::from_min_size(
-            pos2(poster.center().x - drawn.x * 0.5, poster.bottom() - drawn.y),
-            drawn,
-        )
-    };
-
-    let art_rect = theme::snap_rect(p, base_art_rect.translate(vec2(0., -4. * lift_t)));
+    // Snap size once and position per-frame so hover lift never jitters by 1 physical px.
+    let base_art_rect = card_art_rect(poster, game, images);
+    let snapped_size = theme::snap_size(p, base_art_rect.size());
+    let snapped_min = theme::snap_pos(p, base_art_rect.min + vec2(0., -4. * lift_t));
+    let art_rect = Rect::from_min_size(snapped_min, snapped_size);
 
     // Grounded shelf contact shadow + delicate luminous glass shelf reflection lip.
     theme::paint_soft_shadow(p, art_rect, 8., lift_t);

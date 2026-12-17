@@ -165,7 +165,14 @@ fn cache_key(game: &Game) -> Option<String> {
     Some(format!("{system}-{id}"))
 }
 
-fn thumbnail(bytes: &[u8], full: bool) -> Option<image::DynamicImage> {
+pub const MAX_COVER_SIZE: [u32; 2] = [540, 720];
+
+fn thumbnail(
+    bytes: &[u8],
+    full: bool,
+    max_size: [u32; 2],
+    filter: image::imageops::FilterType,
+) -> Option<image::DynamicImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -194,19 +201,37 @@ fn thumbnail(bytes: &[u8], full: bool) -> Option<image::DynamicImage> {
     }
     // Keep enough resolution for crisp HiDPI (150%-200%) grid cards, horizontal
     // cartridge covers, and large Carousel center cases without upscaling blur.
-    if img.width() > 540 || img.height() > 720 {
-        img = img.resize(540, 720, image::imageops::FilterType::CatmullRom);
+    if img.width() > max_size[0] || img.height() > max_size[1] {
+        img = img.resize(max_size[0], max_size[1], filter);
     }
     Some(img)
 }
 
 pub fn normalized(bytes: &[u8], full: bool) -> Option<Vec<u8>> {
-    png(&thumbnail(bytes, full)?)
+    png(&thumbnail(
+        bytes,
+        full,
+        MAX_COVER_SIZE,
+        image::imageops::FilterType::CatmullRom,
+    )?)
 }
 
 fn png(image: &image::DynamicImage) -> Option<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
-    image.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    // Drop a redundant all-opaque alpha channel so saved PNGs stay compact and decode faster.
+    let opaque_rgba = match image {
+        image::DynamicImage::ImageRgba8(rgba) => rgba.pixels().all(|p| p[3] == u8::MAX),
+        image::DynamicImage::ImageRgba16(rgba) => rgba.pixels().all(|p| p[3] == u16::MAX),
+        _ => false,
+    };
+    if opaque_rgba {
+        image
+            .to_rgb8()
+            .write_to(&mut out, image::ImageFormat::Png)
+            .ok()?;
+    } else {
+        image.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    }
     Some(out.into_inner())
 }
 
@@ -215,23 +240,53 @@ pub fn chosen_cover(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub fn decode(bytes: &[u8]) -> Option<ColorImage> {
-    Some(color_image(thumbnail(bytes, false)?))
+    decode_bounded(bytes, MAX_COVER_SIZE)
+}
+
+pub fn decode_bounded(bytes: &[u8], max_size: [u32; 2]) -> Option<ColorImage> {
+    Some(color_image(thumbnail(
+        bytes,
+        false,
+        max_size,
+        image::imageops::FilterType::Triangle,
+    )?))
 }
 
 fn color_image(image: image::DynamicImage) -> ColorImage {
-    let img = image.into_rgba8();
-    ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img)
+    match image {
+        image::DynamicImage::ImageRgb8(img) => {
+            ColorImage::from_rgb([img.width() as usize, img.height() as usize], img.as_raw())
+        }
+        other => {
+            let img = other.into_rgba8();
+            ColorImage::from_rgba_unmultiplied(
+                [img.width() as usize, img.height() as usize],
+                img.as_raw(),
+            )
+        }
+    }
 }
 
 fn read_limited(path: &Path) -> Option<Vec<u8>> {
-    if fs::metadata(path).ok()?.len() > 12 * 1024 * 1024 {
+    let len = fs::metadata(path).ok()?.len();
+    if len > 12 * 1024 * 1024 {
         return None;
     }
-    header(path, 12 * 1024 * 1024)
+    let mut bytes = Vec::with_capacity(len as usize);
+    File::open(path)
+        .ok()?
+        .take(12 * 1024 * 1024)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
 }
 
 pub fn load(path: &Path) -> Option<ColorImage> {
     decode(&read_limited(path)?)
+}
+
+pub fn load_bounded(path: &Path, max_size: [u32; 2]) -> Option<ColorImage> {
+    decode_bounded(&read_limited(path)?, max_size)
 }
 
 /// A store game's icon: an image the store cached, or the game's .exe.
@@ -251,26 +306,39 @@ pub fn local(
     legacy: &Path,
     native: Option<&Path>,
 ) -> (Option<ColorImage>, Option<Lookup>) {
-    let selected = game.custom.iter().find_map(|file| load(file)).or_else(|| {
-        let beside = |path: &Path| {
-            // A Microsoft Store game's path is its app ID, not a file.
-            if !path.is_absolute() {
-                return None;
+    local_sized(game, legacy, native, MAX_COVER_SIZE)
+}
+
+pub fn local_sized(
+    game: &Game,
+    legacy: &Path,
+    native: Option<&Path>,
+    max_size: [u32; 2],
+) -> (Option<ColorImage>, Option<Lookup>) {
+    let selected = game
+        .custom
+        .iter()
+        .find_map(|file| load_bounded(file, max_size))
+        .or_else(|| {
+            let beside = |path: &Path| {
+                // A Microsoft Store game's path is its app ID, not a file.
+                if !path.is_absolute() {
+                    return None;
+                }
+                ["png", "jpg", "jpeg"]
+                    .iter()
+                    .find_map(|ext| load_bounded(&path.with_extension(ext), max_size))
+            };
+            if let Some(member) = &game.archive {
+                return beside(&member.path);
             }
-            ["png", "jpg", "jpeg"]
-                .iter()
-                .find_map(|ext| load(&path.with_extension(ext)))
-        };
-        if let Some(member) = &game.archive {
-            return beside(&member.path);
-        }
-        beside(&game.path).or_else(|| {
-            game.discs
-                .first()
-                .filter(|p| **p != game.path)
-                .and_then(|path| beside(path))
-        })
-    });
+            beside(&game.path).or_else(|| {
+                game.discs
+                    .first()
+                    .filter(|p| **p != game.path)
+                    .and_then(|path| beside(path))
+            })
+        });
     if selected.is_some() {
         return (selected, None);
     }
@@ -312,14 +380,21 @@ pub fn local(
     };
     let cached = native.and_then(|root| lookup.file(root));
     if let Some(path) = &cached
-        && let Some(image) = load(path)
+        && let Some(image) = load_bounded(path, max_size)
     {
         let refresh = lookup.stale(path).then_some(lookup);
         return (Some(image), refresh);
     }
     // Only migrate downloaded art. A custom or adjacent file can be removed
     // intentionally and must never reappear as an automatic download.
-    let legacy_thumbnail = |path: &Path| thumbnail(&read_limited(path)?, false);
+    let legacy_thumbnail = |path: &Path| {
+        thumbnail(
+            &read_limited(path)?,
+            false,
+            MAX_COVER_SIZE,
+            image::imageops::FilterType::CatmullRom,
+        )
+    };
     // The 0.3.0 app cached store art under other names.
     let legacy_image = lookup
         .key
@@ -332,11 +407,18 @@ pub fn local(
             }
             legacy_thumbnail(&legacy.join(format!("{}-~{}.jpg", lookup.system, lookup.name)))
         });
-    if let Some(image) = legacy_image {
+    if let Some(mut image) = legacy_image {
         if let Some(path) = cached
             && let Some(bytes) = png(&image)
         {
             let _ = crate::providers::save(&path, &bytes);
+        }
+        if image.width() > max_size[0] || image.height() > max_size[1] {
+            image = image.resize(
+                max_size[0],
+                max_size[1],
+                image::imageops::FilterType::Triangle,
+            );
         }
         return (Some(color_image(image)), None);
     }

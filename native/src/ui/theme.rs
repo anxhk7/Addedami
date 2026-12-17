@@ -45,6 +45,17 @@ pub(super) fn snap_pos(p: &Painter, pos: Pos2) -> Pos2 {
     pos2((pos.x * ppp).round() / ppp, (pos.y * ppp).round() / ppp)
 }
 
+/// Snap a vector size to physical device pixels independently of position so
+/// translating elements (e.g. hover lift) never jitter by 1 physical pixel.
+pub(super) fn snap_size(p: &Painter, size: Vec2) -> Vec2 {
+    let ppp = p.pixels_per_point();
+    vec2((size.x * ppp).round() / ppp, (size.y * ppp).round() / ppp)
+}
+
+pub(super) fn install_fonts(ctx: &Context) {
+    ctx.set_fonts(load_system_fonts().clone());
+}
+
 fn load_system_fonts() -> &'static FontDefinitions {
     static FONTS: OnceLock<FontDefinitions> = OnceLock::new();
     FONTS.get_or_init(|| {
@@ -421,7 +432,6 @@ pub(super) fn destructive(label: &str) -> Button<'static> {
 }
 
 pub(super) fn apply(ctx: &Context, accent: [u8; 3]) {
-    ctx.set_fonts(load_system_fonts().clone());
     let colors = derive(accent);
     COLORS.set(colors);
     ctx.all_styles_mut(|style| {
@@ -576,12 +586,15 @@ mod tests {
                     let pairs = [
                         (WARNING, c.panel),
                         (WARNING, c.canvas),
+                        (WARNING, Color32::from_rgb(76, 32, 44)),
+                        (WARNING, Color32::from_rgb(54, 24, 34)),
                         (PEARL, c.hovered),
                         (PEARL, c.selected),
                         (PEARL, c.surface),
                         (c.muted, c.surface),
                         (c.muted, c.button),
                         (c.glow, c.surface),
+                        (c.glow, c.selected),
                         (c.canvas, c.glow),
                     ];
                     for (text, behind) in pairs {
@@ -599,6 +612,30 @@ mod tests {
         let gray = derive([128; 3]);
         for c in [gray.panel, gray.muted, gray.glow] {
             assert!(c.r().abs_diff(c.g()) <= 1 && c.g().abs_diff(c.b()) <= 1);
+        }
+    }
+
+    #[test]
+    fn fixed_size_pixel_snapping_avoids_fractional_dpi_height_jitter() {
+        for ppp in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+            let ctx = Context::default();
+            ctx.set_pixels_per_point(ppp);
+            let mut heights = Vec::new();
+            let _ = ctx.run(RawInput::default(), |ctx| {
+                let p = ctx.layer_painter(LayerId::background());
+                let base_min = pos2(41.3, 102.7);
+                let base_size = vec2(158.4, 211.3);
+                let snapped_size = snap_size(&p, base_size);
+                for step in 0..=40 {
+                    let lift_t = step as f32 / 40.0;
+                    let r = Rect::from_min_size(
+                        snap_pos(&p, base_min + vec2(0., -4. * lift_t)),
+                        snapped_size,
+                    );
+                    heights.push((r.height() * ppp).round() as i32);
+                }
+            });
+            assert!(heights.windows(2).all(|w| w[0] == w[1]), "ppp={ppp}");
         }
     }
 }

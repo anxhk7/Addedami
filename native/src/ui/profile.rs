@@ -180,7 +180,7 @@ impl eframe::App for Profile {
             );
             let mib = |n: usize| n as f64 / 1048576.;
             println!(
-                "{}: grid {:.1?}, first 15 covers {:.1?}, jump {:.1?}, p95 draw {:.2?}, p95 frame interval {:.2?}, covers {:.1} MiB, peak working set {:.1} MiB",
+                "{}: grid {:.1?}, first 15 covers {:.1?}, jump {:.1?}, p95 draw {:.2?}, p95 frame interval {:.2?}, covers {:.1} MiB (est. VRAM {:.1} MiB), working set {:.1} MiB, peak working set {:.1} MiB",
                 std::env::var(CHILD).unwrap(),
                 self.grid.unwrap(),
                 ready,
@@ -188,6 +188,8 @@ impl eframe::App for Profile {
                 p95(&mut self.draws),
                 p95(&mut self.intervals),
                 mib(bytes),
+                mib(art.vram_bytes()),
+                mib(mem.WorkingSetSize),
                 mib(mem.PeakWorkingSetSize)
             );
             self.done = true;
