@@ -1,6 +1,6 @@
 //! The app's colors, native Windows typography, and atmospheric Aero-glass
 //! surface helpers, all derived from the accent the user picks.
-use super::{PEARL, carousel};
+use super::PEARL;
 use crate::store::NAVY;
 use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::*;
@@ -435,11 +435,6 @@ pub(super) fn apply(ctx: &Context, accent: [u8; 3]) {
     let colors = derive(accent);
     COLORS.set(colors);
     ctx.all_styles_mut(|style| {
-        style.animation_time = if carousel::animations_enabled() {
-            0.11
-        } else {
-            0.
-        };
         style.spacing.window_margin = Margin::same(16);
         style.spacing.button_padding = vec2(13., 8.);
         style.spacing.item_spacing = vec2(10., 8.);

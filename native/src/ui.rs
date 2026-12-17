@@ -172,8 +172,6 @@ pub struct App {
     adding: Option<(Vec<PathBuf>, Option<bool>)>,
     /// The view to open once an add finishes, so new programs are in sight.
     add_view: Option<&'static str>,
-    /// Cached Windows client-area animation preference, refreshed once per frame.
-    animations_enabled: bool,
 }
 
 impl App {
@@ -208,7 +206,6 @@ impl App {
         let accent = store::saved_accent(&location);
         theme::install_fonts(ctx);
         theme::apply(ctx, accent);
-        let animations_enabled = carousel::animations_enabled();
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         Self {
             location,
@@ -260,7 +257,6 @@ impl App {
             shortcut: None,
             adding: None,
             add_view: None,
-            animations_enabled,
         }
     }
 
@@ -999,7 +995,6 @@ impl App {
                         );
                         continue;
                     }
-                    let animations = self.animations_enabled;
                     let (chosen, has_problem, response) = {
                         let game = &self.lib.games[index];
                         let art = self.art.as_mut().and_then(|a| a.get(index, game));
@@ -1023,7 +1018,6 @@ impl App {
                             selected,
                             (mouse && response.hovered()) || response.has_focus(),
                             ticks.map(|s| s.ticked.contains(&index)),
-                            animations,
                         );
                         let has_problem = self
                             .art
@@ -1914,11 +1908,7 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
         for (id, label) in library::KINDS {
             let shown = !off.contains(id);
             let text = RichText::new(label)
-                .font(if shown {
-                    theme::semibold(13.)
-                } else {
-                    FontId::proportional(13.)
-                })
+                .font(theme::semibold(13.))
                 .color(if shown { PEARL } else { colors().muted });
             let btn = ui.add(Button::new(text).selected(shown).corner_radius(8));
             if shown {
@@ -1955,11 +1945,7 @@ fn accent_chips(ui: &mut Ui, accent: &mut [u8; 3]) {
             let active = *accent == color;
             let chip = Button::new((
                 Atom::custom(dot, Vec2::splat(16.)),
-                RichText::new(name).font(if active {
-                    theme::semibold(13.)
-                } else {
-                    FontId::proportional(13.)
-                }),
+                RichText::new(name).font(theme::semibold(13.)),
             ))
             .selected(active)
             .corner_radius(15)
@@ -2180,12 +2166,14 @@ impl App {
     }
 
     fn draw(&mut self, ctx: &Context) {
-        let animations = carousel::animations_enabled();
-        if animations != self.animations_enabled {
-            self.animations_enabled = animations;
-            ctx.all_styles_mut(|style| {
-                style.animation_time = if animations { 0.11 } else { 0. };
-            });
+        // Windows can turn animations on or off while the app is open.
+        let animation_time = if carousel::animations_enabled() {
+            0.11
+        } else {
+            0.
+        };
+        if ctx.style().animation_time != animation_time {
+            ctx.all_styles_mut(|style| style.animation_time = animation_time);
         }
         self.check_startup();
         self.navigate(ctx);
@@ -2426,9 +2414,8 @@ fn nav(
             c.muted.gamma_multiply(0.85)
         },
     );
-    let left_pad = if active { 13. } else { 10. };
     let mut bounds = Rect::from_min_max(
-        pos2(r.left() + left_pad, r.top()),
+        pos2(r.left() + 13., r.top()),
         pos2(badge.left() - 8., r.bottom()),
     );
     let res = res.on_hover_cursor(CursorIcon::PointingHand);
@@ -2651,16 +2638,14 @@ fn paint_card(
     selected: bool,
     pointed: bool,
     ticked: Option<bool>,
-    animations_enabled: bool,
 ) {
     let p = ui.painter();
     let c = colors();
     let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., CARD_TEXT));
     let hover = selected || pointed;
-    let anim_time = if animations_enabled { 0.13 } else { 0.0 };
-    let lift_t =
-        ui.ctx()
-            .animate_bool_with_time(ui.id().with(("card_lift", index)), hover, anim_time);
+    let lift_t = ui
+        .ctx()
+        .animate_bool(ui.id().with(("card_lift", index)), hover);
     let icon = images.and_then(|a| a.icon.as_ref());
 
     // Compute the physical cover rect resting cleanly on `poster.bottom()`.
@@ -2771,9 +2756,9 @@ fn paint_card(
 
     // Crisp aligned caption right below the shared shelf baseline.
     let text = theme::snap_pos(p, poster.left_bottom() + vec2(2., 10.));
-    let mut width = rect.width() - 4.;
+    // The icon's slot is kept while it loads so names never wrap anew.
+    let width = rect.width() - 28.;
     if let Some(texture) = icon {
-        width -= 24.;
         let center = poster.right_bottom() + vec2(-10., 19.);
         paint_icon(
             ui,

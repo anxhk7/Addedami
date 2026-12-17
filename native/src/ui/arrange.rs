@@ -89,7 +89,7 @@ impl App {
         if let Some(last) = self.swipe {
             let y = ui.input(|i| i.pointer.latest_pos()).map_or(last, |p| p.y);
             self.swipe = held.then_some(y);
-            if !held && carousel::animations_enabled() {
+            if !held {
                 self.fling = ui.input(|i| i.pointer.velocity().y);
                 ui.ctx().request_repaint();
             }
@@ -141,20 +141,9 @@ impl App {
                 let art = self.art.as_mut().and_then(|a| a.get(carry.index, game));
                 let rect = Rect::from_min_size(pointer - carry.grab, size);
                 let layer = LayerId::new(Order::Foreground, Id::new("carried card"));
-                let animations = self.animations_enabled;
                 ui.scope_builder(UiBuilder::new().layer_id(layer).max_rect(rect), |ui| {
                     ui.set_clip_rect(ui.ctx().content_rect());
-                    paint_card(
-                        ui,
-                        rect,
-                        carry.index,
-                        game,
-                        art,
-                        false,
-                        false,
-                        None,
-                        animations,
-                    );
+                    paint_card(ui, rect, carry.index, game, art, false, false, None);
                     let poster = rect.with_max_y(rect.bottom() - CARD_TEXT);
                     let art_rect = theme::snap_rect(ui.painter(), card_art_rect(poster, game, art));
                     ui.painter().rect_stroke(

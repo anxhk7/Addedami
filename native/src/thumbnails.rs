@@ -151,9 +151,6 @@ impl Thumbnails {
 
     pub fn preload(lib: &Library) -> Self {
         let mut art = Self::new(lib);
-        let carousel =
-            lib.view_layouts.get("All games") == Some(&crate::store::ViewLayout::Carousel);
-        art.target = target_size(carousel, 1.0);
         // Initial view is All games. Only schedule local work.
         let mut indices: Vec<_> = lib
             .games

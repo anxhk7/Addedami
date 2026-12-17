@@ -85,7 +85,7 @@ The Rust app saves its own changes in
 - Click a card to play. For an automatically detected executable, verify
   its path the first time you use it each session. A matching filename
   alone cannot establish that a file is trustworthy.
-- Under **What should Addedami show?**, click a chip to show or hide
+- Under **Show in library**, click a chip to show or hide
   **Emulators**, **PC ports**, **Steam**, **Epic Games**, **GOG**, **Riot
   Games**, **Microsoft Store**, **Other PC games** or **Programs**, in any mix.
   The first-run welcome asks, and the chips stay in **Emulators & folders**.
@@ -688,9 +688,10 @@ precomputed lowercase titles. Scrolling drops queued local reads and
 downloads for cards outside the grid's current rows. Work already running
 can finish. Revisited cards can request their artwork again.
 
-The app decodes thumbnails up to 320 × 440 pixels using two local workers
-when at least four logical processors are available and one otherwise.
-It evicts the least recently used off-screen textures to target 32 MiB and
+The app decodes covers up to 540 × 720 pixels, smaller in the grid on displays
+scaled to 150% or less. It uses two local workers when at least four logical
+processors are available and one otherwise.
+It evicts the least recently used off-screen textures to target 48 MiB and
 128 cards. The visible rows take priority if they exceed either limit.
 These limits apply only to retained cover and icon textures. Decoding,
 queued results, the renderer and the library also use memory.

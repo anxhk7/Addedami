@@ -2073,14 +2073,21 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
     let size = vec2(800., 540.);
     ui.app.lib.first_run = true;
     let frame = ui.frame_at(size, vec![]);
-    for (_, label) in library::KINDS {
-        // The sidebar may list a tab of the same name.
-        let mut found = text_positions(&frame, label).into_iter();
-        let chip = found.rfind(|r| r.left() > 215.).expect(label);
+    let chips = |frame: &FullOutput| {
+        library::KINDS.map(|(_, label)| {
+            // The sidebar may list a tab of the same name.
+            let mut found = text_positions(frame, label).into_iter();
+            found.rfind(|r| r.left() > 226.).expect(label)
+        })
+    };
+    let before = chips(&frame);
+    for chip in before {
         assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(chip));
     }
     ui.click(size, text_positions(&frame, "PC ports")[0].center());
     wait(&mut ui);
+    // Turning one off moves none of them.
+    assert_eq!(chips(&ui.frame_at(size, vec![])), before);
     assert_eq!(names(&ui), ["Puzzle", "Sonic Forces"]);
     assert_eq!(ui.app.counts.get("PC"), Some(&1));
     ui.app.lib.first_run = false;
