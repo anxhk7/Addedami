@@ -260,22 +260,52 @@ impl App {
             "Carousel"
         };
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.;
+            // Keep a shortcut with its description when the hint bar wraps.
+            ui.spacing_mut().item_spacing = vec2(12., 5.);
             let mut hint = |button: &str, description: &str| {
-                Frame::new()
-                    .fill(colors().surface)
-                    .corner_radius(5)
-                    .inner_margin(Margin::symmetric(7, 3))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(button)
-                                .size(12.)
-                                .color(colors().glow)
-                                .strong(),
-                        );
-                    });
-                ui.label(RichText::new(description).size(13.).color(colors().muted));
-                ui.add_space(6.);
+                let c = colors();
+                let key = ui
+                    .painter()
+                    .layout_no_wrap(button.into(), theme::semibold(11.5), c.glow);
+                let label = ui.painter().layout_no_wrap(
+                    description.into(),
+                    FontId::proportional(13.),
+                    c.muted,
+                );
+                let key_width = key.size().x + 14.;
+                let size = vec2(key_width + 6. + label.size().x, 23.);
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let badge =
+                    theme::snap_rect(ui.painter(), rect.with_max_x(rect.left() + key_width));
+                let p = ui.painter();
+                // Tactile keycap with subtle bottom depth lip and top specular edge.
+                p.rect_filled(
+                    badge.translate(vec2(0., 1.5)),
+                    6,
+                    Color32::from_black_alpha(110),
+                );
+                p.rect(
+                    badge,
+                    6,
+                    c.surface,
+                    Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.42)),
+                    StrokeKind::Inside,
+                );
+                p.hline(
+                    (badge.left() + 4.)..=(badge.right() - 4.),
+                    badge.top() + 1.,
+                    Stroke::new(1_f32, Color32::from_white_alpha(36)),
+                );
+                p.galley(
+                    theme::snap_pos(p, badge.center() - key.size() / 2.),
+                    key,
+                    c.glow,
+                );
+                p.galley(
+                    theme::snap_pos(p, badge.right_center() + vec2(6., -label.size().y / 2.)),
+                    label,
+                    c.muted,
+                );
             };
             if sidebar {
                 hint(key("↑ ↓", "D-pad"), "Browse");
@@ -316,7 +346,7 @@ impl App {
                 if !gamepad && self.own_order() && self.visible.len() > 1 {
                     hint("Alt + arrows", "Move");
                 }
-                hint(key("PgUp / PgDn", "LB / RB"), "Tabs");
+                hint(key("PgUp/PgDn", "LB / RB"), "Tabs");
                 hint(
                     key("Esc", "B"),
                     if self.selection.is_some() {

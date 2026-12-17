@@ -32,8 +32,8 @@ use theme::colors;
 
 const PEARL: Color32 = Color32::from_rgb(246, 245, 240);
 const SEARCH: &str = "library search";
-/// Height under each grid cover for the icon and a two-line name.
-const CARD_TEXT: f32 = 52.;
+/// Height under each grid cover for a two-line name.
+const CARD_TEXT: f32 = 56.;
 const NO_CORES: &str = "No compatible cores found. Install a core in RetroArch, then scan again.";
 const CORE_HELP: &str = "To set a default for a console, set its playlist core in RetroArch \
     and scan again. For one game, right-click its card and select ‘Choose console & emulator’.";
@@ -203,25 +203,13 @@ impl App {
     }
 
     fn empty(ctx: &Context, location: store::Location) -> Self {
-        let image = logos::decode(include_bytes!(
-            "../../src/assets/branding/Addedami-Pearl.png"
-        ));
-        let mut style = (*ctx.style()).clone();
-        style.spacing.button_padding = vec2(12., 8.);
-        style.spacing.item_spacing = vec2(10., 8.);
-        style
-            .text_styles
-            .insert(TextStyle::Body, FontId::proportional(15.));
-        style
-            .text_styles
-            .insert(TextStyle::Button, FontId::proportional(15.));
-        ctx.set_style(style);
         let accent = store::saved_accent(&location);
+        theme::install_fonts(ctx);
         theme::apply(ctx, accent);
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         Self {
             location,
-            logo: ctx.load_texture("Addedami", image, TextureOptions::LINEAR),
+            logo: logos::wordmark(ctx),
             logos: logos::load(ctx),
             page_icons: logos::page_icons(ctx),
             lib: Box::default(),
@@ -541,7 +529,12 @@ impl App {
         if let Some(err) = self.view_saver.as_ref().and_then(|saver| saver.failure()) {
             self.message = Some(format!("Could not save the layout, order or color. {err}"));
         }
+        let target = crate::thumbnails::target_size(
+            self.layout() == store::ViewLayout::Carousel,
+            ctx.pixels_per_point(),
+        );
         if let Some(art) = &mut self.art {
+            art.set_target(target);
             art.refresh(ctx);
         }
     }
@@ -592,28 +585,68 @@ impl App {
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
-        ui.add_space(9.);
-        ui.image((self.logo.id(), vec2(153., 32.)));
-        ui.add_space(21.);
+        let c = colors();
+        let panel_rect = ui.max_rect().expand(16.);
+        theme::paint_vertical_gradient(ui.painter(), panel_rect, c.panel_top, c.panel_bottom);
+        // Subtle vertical glass edge separating sidebar from the main library stage.
+        ui.painter().vline(
+            panel_rect.right() - 0.5,
+            panel_rect.y_range(),
+            Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.35)),
+        );
+        // Subtle luminous ambient glow behind the Addedami wordmark.
+        theme::paint_radial_glow(
+            ui.painter(),
+            pos2(panel_rect.center().x, panel_rect.top() + 34.),
+            120.,
+            56.,
+            c.ambient.gamma_multiply(0.24),
+        );
+
+        ui.add_space(6.);
+        let logo_size = vec2(147., 31.);
+        let (logo_rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+        let snapped = theme::snap_rect(
+            ui.painter(),
+            Align2::LEFT_CENTER.anchor_size(logo_rect.left_center() + vec2(4., 0.), logo_size),
+        );
+        ui.painter().image(
+            self.logo.id(),
+            snapped,
+            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+            Color32::WHITE,
+        );
+        ui.add_space(12.);
         let mut selected = None;
         let sidebar = self.cursor.area == Area::Sidebar;
         let reveal = std::mem::take(&mut self.cursor.reveal_filter);
-        for (name, count) in [
-            ("All games", self.all_games_count()),
-            ("Favorites", self.favorites),
-            ("Hidden", self.hidden),
+        for (name, count, icon) in [
+            ("All games", self.all_games_count(), "library"),
+            ("Favorites", self.favorites, "star"),
+            ("Hidden", self.hidden, ""),
         ] {
-            if nav(ui, name, None, count, self.filter == name, sidebar, false).clicked() {
+            if nav(
+                ui,
+                name,
+                self.page_icons.get(icon),
+                count,
+                self.filter == name,
+                sidebar,
+                false,
+            )
+            .clicked()
+            {
                 selected = Some(name.to_owned());
             }
         }
-        ui.add_space(14.);
+        ui.add_space(12.);
         self.pages_heading(ui);
         ScrollArea::vertical()
             .max_height(
                 (ui.available_height()
                     - if self.lib.issues.is_empty() {
-                        123.
+                        124.
                     } else {
                         152.
                     })
@@ -623,9 +656,11 @@ impl App {
             .show(ui, |ui| {
                 selected = self.page_tabs(ui, reveal).or(selected.take());
                 if !self.lib.pages.is_empty() {
-                    ui.add_space(14.);
+                    ui.add_space(12.);
                 }
-                pages::heading(ui, "CONSOLES");
+                if !self.counts.is_empty() {
+                    pages::heading(ui, "SOURCES");
+                }
                 for (&name, &count) in &self.counts {
                     let logo = self.logos.get(name);
                     let active = self.filter == name;
@@ -646,31 +681,56 @@ impl App {
                 "Scanning folders…".into()
             } else {
                 format!(
-                    "{} {}   /   {} ms",
+                    "{} {} found",
                     self.lib.installs.len(),
                     if self.lib.installs.len() == 1 {
                         "emulator"
                     } else {
                         "emulators"
                     },
-                    self.lib.elapsed.as_millis()
                 )
             };
-            ui.label(RichText::new(status).size(12.).color(colors().muted));
+            ui.horizontal(|ui| {
+                ui.add_space(4.);
+                ui.label(
+                    RichText::new(status)
+                        .size(12.)
+                        .color(c.muted.gamma_multiply(0.85)),
+                )
+                .on_hover_text(format!(
+                    "Last scan took {} ms",
+                    self.lib.elapsed.as_millis()
+                ));
+            });
             let w = ui.available_width();
             if ui
                 .add_enabled_ui(self.scan.is_none(), |ui| {
-                    ui.add_sized([w, 35.], Button::new("Scan again"))
+                    ui.add_sized(
+                        [w, 33.],
+                        Button::new(RichText::new("Scan again").font(theme::semibold(13.5)))
+                            .fill(c.surface_deep)
+                            .stroke(Stroke::new(1_f32, c.outline.gamma_multiply(0.85)))
+                            .corner_radius(8),
+                    )
                 })
                 .inner
                 .clicked()
             {
                 self.run(ui.ctx(), Change::Refresh);
             }
-            if ui
-                .add_sized([w, 35.], Button::new("Emulators & folders"))
-                .clicked()
-            {
+            let settings_btn = ui
+                .add_sized(
+                    [w, 34.],
+                    Button::new(RichText::new("Emulators & folders").font(theme::semibold(13.5)))
+                        .fill(c.button)
+                        .stroke(Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.45)))
+                        .corner_radius(8),
+                )
+                .on_hover_text(
+                    "Add games and programs, manage sources, or change the accent color",
+                );
+            theme::paint_aero_sheen(ui.painter(), settings_btn.rect, 8., 14);
+            if settings_btn.clicked() {
                 self.scan_notes = false;
                 self.settings = true;
             }
@@ -680,8 +740,8 @@ impl App {
                         [w, 23.],
                         Button::new(
                             RichText::new(format!("Scan notes ({})", self.lib.issues.len()))
-                                .size(13.)
-                                .color(colors().glow),
+                                .font(theme::semibold(12.5))
+                                .color(c.glow),
                         )
                         .frame(false),
                     )
@@ -690,6 +750,13 @@ impl App {
                 self.scan_notes = true;
                 self.settings = true;
             }
+            // Subtle glass divider above footer actions.
+            let (sep, _) = ui.allocate_exact_size(vec2(w, 6.), Sense::hover());
+            ui.painter().hline(
+                sep.x_range(),
+                sep.center().y,
+                Stroke::new(1_f32, c.outline.gamma_multiply(0.45)),
+            );
         });
     }
 
@@ -709,59 +776,94 @@ impl App {
                 ui.label("Creating desktop shortcut…");
             });
         }
-        if let Some(message) = self.message.clone() {
-            ui.horizontal_wrapped(|ui| {
-                ui.colored_label(Color32::LIGHT_RED, message);
-                if ui.small_button("Dismiss").clicked() {
-                    self.message = None;
-                }
-            });
+        if let Some(message) = &self.message
+            && theme::notice(ui, message, theme::WARNING)
+        {
+            self.message = None;
         }
         if !self.lib.pending.is_empty() && !self.lib.off.contains("emulators") {
-            ui.horizontal(|ui| {
-                let count = self.lib.pending.len();
-                ui.colored_label(
-                    colors().glow,
-                    if count == 1 {
-                        "1 file needs a match".into()
-                    } else {
-                        format!("{count} files need matches")
-                    },
-                );
-                if ui
-                    .add_enabled(self.scan.is_none(), Button::new("Review matches…"))
-                    .clicked()
-                {
-                    self.matching = Some(MatchDialog::Pending(0));
-                }
-            });
+            let c = colors();
+            Frame::new()
+                .fill(c.panel)
+                .stroke(Stroke::new(1_f32, c.glow.gamma_multiply(0.4)))
+                .corner_radius(10)
+                .inner_margin(Margin::symmetric(14, 8))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.set_height(32.);
+                        let count = self.lib.pending.len();
+                        ui.colored_label(
+                            c.glow,
+                            RichText::new(if count == 1 {
+                                "1 file needs a match".into()
+                            } else {
+                                format!("{count} files need matches")
+                            })
+                            .font(theme::semibold(14.)),
+                        );
+                        if ui
+                            .add_enabled(self.scan.is_none(), Button::new("Review matches…"))
+                            .clicked()
+                        {
+                            self.matching = Some(MatchDialog::Pending(0));
+                        }
+                    });
+                });
             ui.add_space(8.);
         }
         if self.visible.is_empty() {
             if let Some(art) = &mut self.art {
                 art.set_view(&[]);
             }
-            ui.add_space((ui.available_height() * 0.24).min(80.));
+            ui.add_space(((ui.available_height() - 190.) * 0.38).max(0.));
             ui.vertical_centered(|ui| {
+                let c = colors();
                 if self.scan.is_some() && self.saved_orders.is_empty() {
                     ui.spinner();
-                    ui.label("Looking for emulators and games…");
+                    ui.add_space(6.);
+                    ui.label(RichText::new("Looking for emulators and games…").font(theme::semibold(15.)));
                 } else if !self.query.trim().is_empty() {
                     ui.heading("No matching games");
                     ui.colored_label(
-                        colors().muted,
+                        c.muted,
                         format!("Try another title in {}.", self.filter),
                     );
-                    if ui.button("Clear search").clicked() {
+                    ui.add_space(6.);
+                    if ui.add(theme::primary("Clear search")).clicked() {
                         self.clear_search(ui.ctx());
                     }
                 } else if self.lib.games.is_empty() {
+                    let (orb, _) = ui.allocate_exact_size(Vec2::splat(78.), Sense::hover());
+                    theme::paint_radial_glow(
+                        ui.painter(),
+                        orb.center(),
+                        84.,
+                        84.,
+                        c.ambient.gamma_multiply(0.32),
+                    );
+                    ui.painter().circle(
+                        orb.center(),
+                        36.,
+                        c.panel,
+                        Stroke::new(1.2_f32, c.glow.gamma_multiply(0.55)),
+                    );
+                    ui.painter().image(
+                        self.page_icons["games"].texture.id(),
+                        theme::snap_rect(
+                            ui.painter(),
+                            Rect::from_center_size(orb.center(), Vec2::splat(36.)),
+                        ),
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                        c.glow,
+                    );
+                    ui.add_space(8.);
                     ui.heading("Set up your game library");
                     ui.colored_label(
-                        colors().muted,
-                        "Choose an emulator, then drop game files or folders here.",
+                        c.muted,
+                        "Drop games, folders or shortcuts here, or choose an emulator to get started.",
                     );
-                    if ui.button("Emulators & folders").clicked() {
+                    ui.add_space(6.);
+                    if ui.add(theme::primary("Emulators & folders")).clicked() {
                         self.scan_notes = false;
                         self.settings = true;
                     }
@@ -781,16 +883,17 @@ impl App {
                         ),
                         _ if turned_off => (
                             "No visible games",
-                            "Turn on more to show in Emulators & folders.",
+                            "Enable a source in Emulators & folders.",
                         ),
                         _ if !self.lib.off.is_empty() => (
                             "No visible games",
-                            "Check Hidden, or turn on more to show in Emulators & folders.",
+                            "Check Hidden or enable a source in Emulators & folders.",
                         ),
                         _ => ("No visible games", "Check Hidden or add a games folder."),
                     };
                     ui.heading(title);
-                    ui.colored_label(colors().muted, tip);
+                    ui.colored_label(c.muted, tip);
+                    ui.add_space(6.);
                     if turned_off {
                         if ui.button("Emulators & folders").clicked() {
                             self.scan_notes = false;
@@ -821,8 +924,8 @@ impl App {
             self.carousel_view(ui);
             return;
         }
-        let width = ui.available_width() - 12.;
-        let gap = 18.;
+        let width = (ui.available_width() - 12.).max(1.);
+        let gap = 20.;
         // Keep row heights stable while images arrive. A single console can
         // use its usual box shape without disturbing the mixed library grid.
         let (pitch, ratio) = match self.lib.games[self.visible[0]].system {
@@ -880,9 +983,16 @@ impl App {
                         vec2(w, h),
                     );
                     if self.carry.as_ref().is_some_and(|c| c.index == index) {
+                        let game = &self.lib.games[index];
+                        let art = self.art.as_mut().and_then(|a| a.get(index, game));
                         let poster = card.with_max_y(card.bottom() - CARD_TEXT);
-                        ui.painter()
-                            .rect_filled(poster, 8, colors().surface.gamma_multiply(0.4));
+                        let slot_rect =
+                            theme::snap_rect(ui.painter(), card_art_rect(poster, game, art));
+                        ui.painter().rect_filled(
+                            slot_rect,
+                            7,
+                            colors().surface.gamma_multiply(0.4),
+                        );
                         continue;
                     }
                     let (chosen, has_problem, response) = {
@@ -892,6 +1002,9 @@ impl App {
                         let response = ui
                             .interact(card, ui.id().with(index), sense)
                             .on_hover_cursor(CursorIcon::PointingHand);
+                        response.widget_info(|| {
+                            WidgetInfo::labeled(WidgetType::Button, true, &game.name)
+                        });
                         let mouse = self.cursor.area == Area::Mouse && self.carry.is_none();
                         let ticks = self.selection.as_ref();
                         let selected = self.cursor.area == Area::Grid
@@ -899,10 +1012,11 @@ impl App {
                         paint_card(
                             ui,
                             card,
+                            index,
                             game,
                             art,
                             selected,
-                            mouse && (response.hovered() || response.has_focus()),
+                            (mouse && response.hovered()) || response.has_focus(),
                             ticks.map(|s| s.ticked.contains(&index)),
                         );
                         let has_problem = self
@@ -954,6 +1068,7 @@ impl App {
         has_problem: bool,
         actions: &mut GameActions,
     ) {
+        theme::menu(ui);
         let game = &self.lib.games[index];
         let install = game.install().map(|install| &self.lib.installs[install]);
         if let Some(install) = install {
@@ -1090,30 +1205,53 @@ impl App {
     pub(super) fn game_hover_ui(&self, ui: &mut Ui, index: usize) {
         let game = &self.lib.games[index];
         let problem = self.art.as_ref().and_then(|art| art.problem(index));
-        ui.label(match game.install() {
-            Some(install) => format!(
-                "Play {} with {}",
-                game.name,
-                self.lib.installs[install].label(game.core)
-            ),
-            None => format!("Play {}", game.name),
-        });
+        let c = colors();
+        ui.label(
+            RichText::new(match game.install() {
+                Some(install) => format!(
+                    "Play {} with {}",
+                    game.name,
+                    self.lib.installs[install].label(game.core)
+                ),
+                None => format!("Play {}", game.name),
+            })
+            .font(theme::semibold(14.))
+            .color(PEARL),
+        );
+        ui.label(
+            RichText::new(catalog::system_name(game.system))
+                .font(theme::semibold(12.))
+                .color(c.glow),
+        );
+        let path_text = |s: String| RichText::new(s).size(12.).color(c.muted);
         if let Some(member) = &game.archive {
-            ui.label(member.path.display().to_string());
-            ui.label(&member.name);
+            ui.label(path_text(member.path.display().to_string()));
+            ui.label(path_text(member.name.clone()));
         } else if game.discs.is_empty() {
-            ui.label(game.path.display().to_string());
+            ui.label(path_text(game.path.display().to_string()));
         } else {
             if let Ok(plan) = self.lib.plan(index) {
-                ui.label(plan.game.display().to_string());
+                ui.label(path_text(plan.game.display().to_string()));
             }
-            ui.label("Right-click → Start with to choose a disc");
+            ui.label(
+                RichText::new("Right-click → Start with to choose a disc")
+                    .size(12.)
+                    .color(c.muted),
+            );
         }
         if let Some(problem) = problem {
-            ui.label(problem);
-            ui.label("Right-click to retry or choose a cover");
+            ui.label(RichText::new(problem).size(12.5).color(theme::WARNING));
+            ui.label(
+                RichText::new("Right-click to retry or choose a cover")
+                    .size(12.)
+                    .color(c.muted),
+            );
         } else {
-            ui.label("Right-click to edit");
+            ui.label(
+                RichText::new("Right-click for options")
+                    .size(12.)
+                    .color(c.muted.gamma_multiply(0.85)),
+            );
         }
     }
 
@@ -1144,45 +1282,60 @@ impl App {
     fn setup(&mut self, ctx: &Context) {
         let mut open = self.settings;
         let mut action = None;
+        let size = vec2(648., (ctx.content_rect().height() - 110.).clamp(220., 572.));
         let window = Window::new("Emulators & folders")
             .open(&mut open)
+            .constrain_to(ctx.content_rect().shrink(12.))
             .min_width(400.)
             .collapsible(false)
-            .default_height(420.)
-            .default_pos(ctx.content_rect().center() - vec2(270., 210.))
-            .default_width(540.);
+            .default_size(size)
+            .default_pos(ctx.content_rect().center() - size * 0.5 - vec2(15., 36.));
         window.show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.scan_notes, false, "Library");
-                ui.selectable_value(
-                    &mut self.scan_notes,
-                    true,
-                    format!("Scan notes ({})", self.lib.issues.len()),
-                );
-            });
-            ui.separator();
+            ui.spacing_mut().scroll.floating_allocated_width = 14.;
+            let notes_label = format!("Scan notes ({})", self.lib.issues.len());
+            if let Some(picked) = header::chips(
+                ui,
+                214.,
+                self.scan_notes,
+                false,
+                &[
+                    (false, "setup tab library", "Library", 78., "Library sources and appearance"),
+                    (true, "setup tab notes", notes_label.as_str(), 126., "Issues and scan summary"),
+                ],
+            ) {
+                self.scan_notes = picked;
+            }
+            ui.add_space(4.);
             ScrollArea::vertical()
                 .id_salt(("setup", self.scan_notes))
-                .max_height((ctx.content_rect().height() - 142.).min(540.))
-                .auto_shrink([false, true])
+                .max_height((ctx.content_rect().height() - 182.).max(120.))
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if self.scan_notes {
                         let lib = &self.lib;
-                        ui.label(format!("Reused {} cached disc headers", lib.reused_headers));
-                        ui.label(format!(
-                            "Reused {} cached archive listings",
-                            lib.reused_archives
-                        ));
-                        if lib.issues.is_empty() {
-                            ui.colored_label(
-                                colors().glow,
-                                "No problems found during the last scan.",
-                            );
-                        }
-                        for issue in &lib.issues {
-                            ui.separator();
-                            ui.add(Label::new(issue).wrap().selectable(true));
-                        }
+                        theme::section_card(ui, |ui| {
+                            if lib.issues.is_empty() {
+                                ui.colored_label(
+                                    colors().glow,
+                                    RichText::new("No problems found during the last scan.")
+                                        .font(theme::semibold(14.)),
+                                );
+                            }
+                            for (i, issue) in lib.issues.iter().enumerate() {
+                                if i > 0 {
+                                    ui.separator();
+                                }
+                                ui.add(Label::new(issue).wrap().selectable(true));
+                            }
+                        });
+                        ui.add_space(4.);
+                        ui.colored_label(
+                            colors().muted,
+                            format!(
+                                "Reused {} disc headers and {} archive listings from the last scan.",
+                                lib.reused_headers, lib.reused_archives
+                            ),
+                        );
                         return;
                     }
                     action = self.setup_library(ui);
@@ -1198,227 +1351,285 @@ impl App {
         let lib = &self.lib;
         let mut action = None;
         let mut accent = self.accent;
-        ui.horizontal_wrapped(|ui| {
-            ui.colored_label(
-                colors().muted,
-                if lib.imported {
-                    "Using imported 0.3.0 data"
-                } else {
-                    "Reading 0.3.0 data live"
-                },
-            );
-            if ui
-                .add_enabled(
-                    self.scan.is_none() && lib.import_ready,
-                    Button::new(if lib.imported {
-                        "Review import"
-                    } else {
-                        "Review & import…"
-                    }),
-                )
-                .clicked()
-            {
-                self.review = true;
-            }
-            if ui
-                .add_enabled(self.scan.is_none(), Button::new("Backups…"))
-                .clicked()
-            {
-                self.backups = Some(Vec::new());
-                action = Some(Change::Backups);
-            }
-        });
         if let Some(message) = &self.message {
-            ui.colored_label(Color32::LIGHT_RED, message);
+            ui.colored_label(theme::WARNING, message);
         }
         ui.add_enabled_ui(self.scan.is_none(), |ui| {
-            if !lib.recovery_needed
-                && let Some(change) = kind_chips(ui, &lib.off)
-            {
-                action = Some(change);
-            }
-            if !lib.recovery_needed {
-                accent_chips(ui, &mut accent);
-            }
-            let mut downloads = lib.downloads;
-            if ui
-                .checkbox(&mut downloads, "Download missing covers automatically")
-                .on_hover_text(
-                    "Check GameTDB, GitHub, and Epic's, Riot's and Microsoft's store art for games \
-                     in view. Cards under PC are searched on Steam by name. Local artwork works \
-                     offline.",
-                )
-                .changed()
-            {
-                action = Some(Change::Downloads(downloads));
-            }
-            if let Some(art) = &mut self.art {
-                let count = art.missing_in_view().count();
-                if count > 0
-                    && ui
-                        .button(format!("Retry missing covers in view ({count})"))
+            theme::section_card(ui, |ui| {
+                ui.label(
+                    RichText::new("ADD TO LIBRARY")
+                        .font(theme::semibold(11.))
+                        .color(colors().muted.gamma_multiply(0.85))
+                        .extra_letter_spacing(1.4),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(theme::primary("Choose emulator…")).clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Emulator", &["exe"])
+                            .pick_file()
+                    {
+                        if let Some(emu) = catalog::identify(&path) {
+                            action = Some(Change::Emulator(emu.id.into(), Some(path)));
+                        } else {
+                            self.message =
+                                Some("Choose an emulator with its original filename.".into());
+                        }
+                    }
+                    if ui
+                        .button("Add game files…")
+                        .on_hover_text(
+                            "Add just the selected files, or drop games and folders into the library",
+                        )
                         .clicked()
+                        && let Some(paths) = pick_games()
+                    {
+                        action = Some(Change::AddPaths(paths));
+                    }
+                    if ui
+                        .button("Add program…")
+                        .on_hover_text("Add a PC game or app from its .exe or shortcut")
+                        .clicked()
+                        && let Some(paths) = crate::shortcut::pick_programs()
+                    {
+                        self.adding = Some((paths, None));
+                    }
+                    if ui
+                        .button("Add mixed folder…")
+                        .on_hover_text("Find games for all installed emulators in one folder")
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new().pick_folder()
+                    {
+                        action = Some(Change::AddFolder(library::MIXED.into(), path));
+                    }
+                    if !lib.pending.is_empty()
+                        && ui
+                            .button(format!("Review matches ({})…", lib.pending.len()))
+                            .clicked()
+                    {
+                        self.matching = Some(MatchDialog::Pending(0));
+                    }
+                });
+            });
+            ui.add_space(4.);
+            theme::section_card(ui, |ui| {
+                if !lib.recovery_needed
+                    && let Some(change) = kind_chips(ui, &lib.off)
                 {
-                    art.retry_visible();
-                    ui.ctx().request_repaint();
+                    action = Some(change);
                 }
-            }
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Choose emulator…").clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Emulator", &["exe"])
-                        .pick_file()
-                {
-                    if let Some(emu) = catalog::identify(&path) {
-                        action = Some(Change::Emulator(emu.id.into(), Some(path)));
-                    } else {
-                        self.message =
-                            Some("Choose an emulator with its original filename.".into());
+                if !lib.recovery_needed {
+                    ui.add_space(4.);
+                    accent_chips(ui, &mut accent);
+                }
+                ui.add_space(4.);
+                let mut downloads = lib.downloads;
+                ui.scope(|ui| {
+                    ui.spacing_mut().icon_width = 18.;
+                    ui.spacing_mut().icon_spacing = 7.;
+                    ui.spacing_mut().interact_size.y = 26.;
+                    ui.visuals_mut().widgets.inactive.bg_stroke =
+                        Stroke::new(1_f32, colors().muted);
+                    if ui
+                        .checkbox(&mut downloads, "Download missing covers automatically")
+                        .on_hover_text(
+                            "Check GameTDB, GitHub, and Epic's, Riot's and Microsoft's store art for games \
+                             in view. Cards under PC are searched on Steam by name. Local artwork works \
+                             offline.",
+                        )
+                        .changed()
+                    {
+                        action = Some(Change::Downloads(downloads));
+                    }
+                });
+                if let Some(art) = &mut self.art {
+                    let count = art.missing_in_view().count();
+                    if count > 0
+                        && ui
+                            .button(format!("Retry missing covers in view ({count})"))
+                            .clicked()
+                    {
+                        art.retry_visible();
+                        ui.ctx().request_repaint();
                     }
                 }
-                if ui
-                    .button("Add game files…")
-                    .on_hover_text(
-                        "Add just the selected files, or drop games and folders into the library",
-                    )
-                    .clicked()
-                    && let Some(paths) = pick_games()
-                {
-                    action = Some(Change::AddPaths(paths));
-                }
-                if ui
-                    .button("Add program…")
-                    .on_hover_text("Add a PC game or app from its .exe or shortcut")
-                    .clicked()
-                    && let Some(paths) = crate::shortcut::pick_programs()
-                {
-                    self.adding = Some((paths, None));
-                }
-                if ui
-                    .button("Add mixed folder…")
-                    .on_hover_text("Find games for all installed emulators in one folder")
-                    .clicked()
-                    && let Some(path) = rfd::FileDialog::new().pick_folder()
-                {
-                    action = Some(Change::AddFolder(library::MIXED.into(), path));
-                }
-                if !lib.pending.is_empty()
-                    && ui
-                        .button(format!("Review matches ({})…", lib.pending.len()))
+            });
+            ui.add_space(4.);
+            theme::section_card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_row_height(33.);
+                    ui.colored_label(
+                        colors().muted,
+                        RichText::new(if lib.imported {
+                            "Imported 0.3.0 library"
+                        } else {
+                            "Live 0.3.0 library"
+                        })
+                        .font(theme::semibold(13.5)),
+                    );
+                    if ui
+                        .add_enabled(
+                            self.scan.is_none() && lib.import_ready,
+                            Button::new(if lib.imported {
+                                "Review import"
+                            } else {
+                                "Review & import…"
+                            }),
+                        )
                         .clicked()
-                {
-                    self.matching = Some(MatchDialog::Pending(0));
-                }
+                    {
+                        self.review = true;
+                    }
+                    if ui
+                        .add_enabled(self.scan.is_none(), Button::new("Backups…"))
+                        .clicked()
+                    {
+                        self.backups = Some(Vec::new());
+                        action = Some(Change::Backups);
+                    }
+                });
             });
             if !lib.sources.folders.is_empty()
                 || !lib.sources.executables.is_empty()
                 || !lib.sources.files.is_empty()
                 || !lib.sources.programs.is_empty()
             {
-                ui.heading("Saved choices");
-                ui.colored_label(
-                    colors().muted,
-                    "Removing a choice leaves all files on disk.",
-                );
-            }
-            for (id, path) in &lib.sources.executables {
-                ui.horizontal(|ui| {
-                    if ui.button("Use default").clicked() {
-                        action = Some(Change::Emulator(id.clone(), None));
-                    }
-                    ui.add(Label::new(path.display().to_string()).wrap());
-                });
-            }
-            for folder in &lib.sources.folders {
-                ui.horizontal(|ui| {
-                    let locate = ui
-                        .button("Locate…")
-                        .on_hover_text("Reconnect a moved folder");
-                    if locate.clicked()
-                        && let Some(path) = rfd::FileDialog::new().pick_folder()
-                    {
-                        action = Some(Change::Locate(folder.clone(), path));
-                    }
-                    if ui.button("Remove").clicked() {
-                        action = Some(Change::RemoveFolder(folder.clone()));
-                    }
-                    ui.add(
-                        Label::new(format!("{}  /  {}", folder.emulator, folder.path.display()))
-                            .wrap(),
+                ui.add_space(4.);
+                theme::section_card(ui, |ui| {
+                    ui.label(RichText::new("Saved choices").font(theme::semibold(15.)));
+                    ui.colored_label(
+                        colors().muted,
+                        "Removing a choice leaves all files on disk.",
                     );
-                });
-            }
-            if !lib.sources.files.is_empty() {
-                ui.collapsing(
-                    format!("Individual game files ({})", lib.sources.files.len()),
-                    |ui| {
-                        for path in &lib.sources.files {
-                            ui.horizontal(|ui| {
-                                if ui.button("Remove").clicked() {
-                                    action = Some(Change::RemoveFile(path.clone()));
-                                }
-                                ui.add(Label::new(path.display().to_string()).wrap());
-                            });
-                        }
-                    },
-                );
-            }
-            if !lib.sources.programs.is_empty() {
-                ui.collapsing(format!("Programs ({})", lib.sources.programs.len()), |ui| {
-                    for saved in &lib.sources.programs {
+                    for (id, path) in &lib.sources.executables {
                         ui.horizontal(|ui| {
-                            if ui.button("Remove").clicked() {
-                                action = Some(Change::RemoveFile(saved.path.clone()));
+                            if ui.button("Use default").clicked() {
+                                action = Some(Change::Emulator(id.clone(), None));
                             }
-                            ui.add(Label::new(saved.path.display().to_string()).wrap());
+                            ui.add(Label::new(path.display().to_string()).wrap());
+                        });
+                    }
+                    for folder in &lib.sources.folders {
+                        ui.horizontal(|ui| {
+                            let locate = ui
+                                .button("Locate…")
+                                .on_hover_text("Reconnect a moved folder");
+                            if locate.clicked()
+                                && let Some(path) = rfd::FileDialog::new().pick_folder()
+                            {
+                                action = Some(Change::Locate(folder.clone(), path));
+                            }
+                            if ui.add(theme::destructive("Remove")).clicked() {
+                                action = Some(Change::RemoveFolder(folder.clone()));
+                            }
+                            ui.add(
+                                Label::new(format!(
+                                    "{}  /  {}",
+                                    folder.emulator,
+                                    folder.path.display()
+                                ))
+                                .wrap(),
+                            );
+                        });
+                    }
+                    if !lib.sources.files.is_empty() {
+                        ui.collapsing(
+                            format!("Individual game files ({})", lib.sources.files.len()),
+                            |ui| {
+                                for path in &lib.sources.files {
+                                    ui.horizontal(|ui| {
+                                        if ui.add(theme::destructive("Remove")).clicked() {
+                                            action = Some(Change::RemoveFile(path.clone()));
+                                        }
+                                        ui.add(Label::new(path.display().to_string()).wrap());
+                                    });
+                                }
+                            },
+                        );
+                    }
+                    if !lib.sources.programs.is_empty() {
+                        ui.collapsing(format!("Programs ({})", lib.sources.programs.len()), |ui| {
+                            for saved in &lib.sources.programs {
+                                ui.horizontal(|ui| {
+                                    if ui.add(theme::destructive("Remove")).clicked() {
+                                        action = Some(Change::RemoveFile(saved.path.clone()));
+                                    }
+                                    ui.add(Label::new(saved.path.display().to_string()).wrap());
+                                });
+                            }
                         });
                     }
                 });
             }
-            for install in &lib.installs {
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(install.emu.name).strong());
-                    if install.automatic {
-                        ui.colored_label(colors().glow, "Detected");
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Add games folder…").clicked()
-                            && let Some(path) = rfd::FileDialog::new().pick_folder()
-                        {
-                            action = Some(Change::AddFolder(install.emu.id.into(), path));
-                        }
-                    });
-                });
+            if !lib.installs.is_empty() {
+                ui.add_space(6.);
                 ui.label(
-                    RichText::new(install.path.display().to_string())
-                        .size(13.)
-                        .color(colors().muted),
+                    RichText::new("DETECTED EMULATORS")
+                        .font(theme::semibold(11.))
+                        .color(colors().muted.gamma_multiply(0.85))
+                        .extra_letter_spacing(1.4),
                 );
-                if let Some(folder) = &install.core_dir {
-                    if install.cores.is_empty() {
-                        ui.label(NO_CORES);
-                        ui.colored_label(colors().muted, folder.display().to_string());
-                    } else {
-                        ui.collapsing(
-                            format!("Compatible cores ({})", install.cores.len()),
-                            |ui| {
-                                ui.colored_label(colors().muted, folder.display().to_string());
-                                for core in &install.cores {
-                                    let mut systems: Vec<_> = core
-                                        .formats
-                                        .iter()
-                                        .map(|&(id, _)| catalog::system_name(id))
-                                        .collect();
-                                    systems.dedup();
-                                    ui.label(format!("{}   /   {}", core.name, systems.join(", ")))
+            }
+            for install in &lib.installs {
+                theme::section_card(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.set_height(32.);
+                        ui.label(RichText::new(install.emu.name).font(theme::semibold(15.)));
+                        if install.automatic {
+                            Frame::new()
+                                .fill(colors().panel)
+                                .stroke(Stroke::new(1_f32, colors().glow.gamma_multiply(0.45)))
+                                .corner_radius(10)
+                                .inner_margin(Margin::symmetric(8, 2))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new("Detected")
+                                            .font(theme::semibold(11.5))
+                                            .color(colors().glow),
+                                    );
+                                });
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Add games folder…").clicked()
+                                && let Some(path) = rfd::FileDialog::new().pick_folder()
+                            {
+                                action = Some(Change::AddFolder(install.emu.id.into(), path));
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new(install.path.display().to_string())
+                            .size(12.5)
+                            .color(colors().muted),
+                    );
+                    if let Some(folder) = &install.core_dir {
+                        if install.cores.is_empty() {
+                            ui.label(NO_CORES);
+                            ui.colored_label(colors().muted, folder.display().to_string());
+                        } else {
+                            ui.collapsing(
+                                format!("Compatible cores ({})", install.cores.len()),
+                                |ui| {
+                                    ui.colored_label(colors().muted, folder.display().to_string());
+                                    for core in &install.cores {
+                                        let mut systems: Vec<_> = core
+                                            .formats
+                                            .iter()
+                                            .map(|&(id, _)| catalog::system_name(id))
+                                            .collect();
+                                        systems.dedup();
+                                        ui.label(format!(
+                                            "{}   /   {}",
+                                            core.name,
+                                            systems.join(", ")
+                                        ))
                                         .on_hover_text(core.path.display().to_string());
-                                }
-                                ui.label(CORE_HELP);
-                            },
-                        );
+                                    }
+                                    ui.label(CORE_HELP);
+                                },
+                            );
+                        }
                     }
-                }
+                });
             }
         });
         if accent != self.accent {
@@ -1438,7 +1649,7 @@ impl App {
         let Some(dialog) = self.matching else { return };
         let lib = &self.lib;
         let mut action = None;
-        let modal = Modal::new(Id::new("match")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "match", |ui| {
             ui.set_width(440.);
             ui.heading("Choose console & emulator");
             let (path, manual, current) = match dialog {
@@ -1469,19 +1680,25 @@ impl App {
                 }
             };
             ui.add_space(6.);
-            ui.label(
-                RichText::new(path.file_name().unwrap_or_default().to_string_lossy()).strong(),
-            );
-            if let Some(parent) = path.parent() {
-                ui.colored_label(colors().muted, parent.display().to_string());
-            }
+            ScrollArea::vertical()
+                .id_salt("match path")
+                .max_height(74.)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(path.file_name().unwrap_or_default().to_string_lossy())
+                            .strong(),
+                    );
+                    if let Some(parent) = path.parent() {
+                        ui.colored_label(colors().muted, parent.display().to_string());
+                    }
+                });
             ui.separator();
             if lib.choices(path).next().is_some() {
                 ui.label("Select a match to save it for this file.");
             } else {
                 ui.label("Add a compatible emulator in Emulators & folders.");
             }
-            ScrollArea::vertical().max_height(230.).show(ui, |ui| {
+            ScrollArea::vertical().max_height(190.).show(ui, |ui| {
                 for target in lib.choices(path) {
                     let install = &lib.installs[target.install];
                     let system = target.system;
@@ -1546,7 +1763,7 @@ impl App {
         let games_at = folders_at + profile.folders.len();
         let total = games_at + profile.entries.len();
         let imported = self.lib.imported;
-        let modal = Modal::new(Id::new("import")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "import", |ui| {
             ui.set_width(510.);
             ui.heading("Addedami 0.3.0 library");
             ui.colored_label(
@@ -1581,7 +1798,7 @@ impl App {
             ui.label("Addedami will back up the native library before changing it.");
             ui.separator();
             ScrollArea::vertical()
-                .max_height(216.)
+                .max_height((ctx.content_rect().height() - 338.).clamp(64., 216.))
                 .show_rows(ui, 19., total, |ui, rows| {
                     for i in rows {
                         let (kind, id, path) = if i < folders_at {
@@ -1612,9 +1829,8 @@ impl App {
                 } else {
                     "Import snapshot"
                 };
-                let button =
-                    Button::new(RichText::new(action).color(colors().canvas)).fill(colors().glow);
-                ui.add_enabled(imported || total > 0, button).clicked()
+                ui.add_enabled(imported || total > 0, theme::primary(action))
+                    .clicked()
             })
             .inner
         });
@@ -1636,14 +1852,20 @@ impl App {
         let Some((index, mut title)) = self.rename.take() else {
             return;
         };
-        let modal = Modal::new(Id::new("rename")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "rename", |ui| {
             ui.heading("Rename game");
             let input = ui.add(
                 TextEdit::singleline(&mut title)
+                    .id_salt(("rename", index))
+                    .margin(Margin::symmetric(10, 8))
                     .desired_width(340.)
                     .char_limit(200),
             );
-            input.request_focus();
+            let enter = (input.has_focus() || input.lost_focus())
+                && ui.input(|i| i.key_pressed(Key::Enter));
+            if ui.memory(|m| m.focused().is_none()) {
+                input.request_focus();
+            }
             ui.horizontal(|ui| {
                 if ui.button("Cancel").clicked() {
                     return Some(false);
@@ -1652,8 +1874,8 @@ impl App {
                 let new = title.trim();
                 let game = self.lib.games.get(index);
                 let ready = !new.is_empty() && game.is_some_and(|game| game.name != new);
-                let save = ui.add_enabled(ready, Button::new("Save title"));
-                if save.clicked() || ready && ui.input(|i| i.key_pressed(Key::Enter)) {
+                let save = ui.add_enabled(ready, theme::primary("Save title"));
+                if save.clicked() || ready && enter {
                     return Some(true);
                 }
                 None
@@ -1674,12 +1896,25 @@ impl App {
 /// One chip per kind of card, any mix. Returns the change a click asks for.
 fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
     let mut change = None;
-    ui.label(RichText::new("What should Addedami show?").strong());
+    ui.label(
+        RichText::new("SHOW IN LIBRARY")
+            .font(theme::semibold(11.))
+            .color(colors().muted.gamma_multiply(0.85))
+            .extra_letter_spacing(1.4),
+    );
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding = vec2(10., 6.);
+        ui.spacing_mut().item_spacing = vec2(6., 6.);
         for (id, label) in library::KINDS {
             let shown = !off.contains(id);
-            let text = RichText::new(label).color(if shown { PEARL } else { colors().muted });
-            if ui.add(Button::new(text).selected(shown)).clicked() {
+            let text = RichText::new(label)
+                .font(theme::semibold(13.))
+                .color(if shown { PEARL } else { colors().muted });
+            let btn = ui.add(Button::new(text).selected(shown).corner_radius(8));
+            if shown {
+                theme::paint_aero_sheen(ui.painter(), btn.rect, 8., 18);
+            }
+            if btn.clicked() {
                 let mut off = off.clone();
                 if shown {
                     off.insert(id);
@@ -1693,32 +1928,62 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
     change
 }
 
-/// The accent presets, and a button that opens a color picker.
+/// The accent presets with glossy Aero swatch orbs, plus a custom color picker.
 fn accent_chips(ui: &mut Ui, accent: &mut [u8; 3]) {
-    ui.label(RichText::new("What color should Addedami be?").strong());
+    ui.label(
+        RichText::new("ACCENT COLOR")
+            .font(theme::semibold(11.))
+            .color(colors().muted.gamma_multiply(0.85))
+            .extra_letter_spacing(1.4),
+    );
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding = vec2(10., 6.);
+        ui.spacing_mut().item_spacing = vec2(6., 6.);
+        ui.set_row_height(31.);
         for (name, color) in theme::PRESETS {
             let dot = Id::new("accent dot");
-            let chip = Button::new((Atom::custom(dot, Vec2::splat(14.)), name))
-                .selected(*accent == color)
-                .atom_ui(ui);
+            let active = *accent == color;
+            let chip = Button::new((
+                Atom::custom(dot, Vec2::splat(16.)),
+                RichText::new(name).font(theme::semibold(13.)),
+            ))
+            .selected(active)
+            .corner_radius(15)
+            .atom_ui(ui);
+            if active {
+                theme::paint_aero_sheen(ui.painter(), chip.response.rect, 15., 18);
+            }
             if let Some(rect) = chip.rect(dot) {
                 let [r, g, b] = color;
-                // The ring keeps dark accents visible on a dark chip.
+                let center = theme::snap_pos(ui.painter(), rect.center());
                 ui.painter().circle(
-                    rect.center(),
-                    7.,
+                    center,
+                    7.5,
                     Color32::from_rgb(r, g, b),
-                    Stroke::new(1_f32, colors().muted),
+                    Stroke::new(
+                        1.2_f32,
+                        if active {
+                            PEARL
+                        } else {
+                            Color32::from_white_alpha(120)
+                        },
+                    ),
+                );
+                // Glossy Aero orb highlight.
+                ui.painter().circle_filled(
+                    center - vec2(1.5, 2.2),
+                    2.6,
+                    Color32::from_white_alpha(95),
                 );
             }
             if chip.response.clicked() {
                 *accent = color;
             }
         }
-        ui.label("Custom");
+        ui.label(RichText::new("Custom").size(13.).color(colors().muted));
         ui.visuals_mut().widgets.inactive.bg_fill = colors().muted;
-        ui.color_edit_button_srgb(accent);
+        ui.color_edit_button_srgb(accent)
+            .on_hover_text("Choose a custom accent color");
     });
 }
 
@@ -1770,25 +2035,59 @@ impl App {
             || self.dialog_open(ctx)
             || self.lib.recovery_needed;
         if hover {
+            let c = colors();
             let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("drop games")));
-            let rect = ctx.content_rect().shrink(12.);
-            painter.rect_filled(rect, 10., colors().canvas.gamma_multiply(0.94));
-            painter.rect_stroke(
+            let full = ctx.content_rect();
+            painter.rect_filled(full, 0., Color32::from_black_alpha(150));
+            let rect = full.shrink(18.);
+            theme::paint_radial_glow(
+                &painter,
+                rect.center(),
+                rect.width() * 0.42,
+                rect.height() * 0.4,
+                c.ambient.gamma_multiply(0.32),
+            );
+            painter.rect(
                 rect,
-                10.,
-                Stroke::new(2_f32, colors().glow),
+                14.,
+                c.panel.gamma_multiply(0.86),
+                Stroke::new(2_f32, c.glow),
+                StrokeKind::Inside,
+            );
+            painter.hline(
+                (rect.left() + 18.)..=(rect.right() - 18.),
+                rect.top() + 1.,
+                Stroke::new(1_f32, Color32::from_white_alpha(64)),
+            );
+            let card = Rect::from_center_size(rect.center(), vec2(440., 112.));
+            painter.rect(
+                card,
+                12.,
+                c.surface_deep.gamma_multiply(0.92),
+                Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.55)),
                 StrokeKind::Inside,
             );
             painter.text(
-                rect.center(),
+                card.center() - vec2(0., 12.),
                 Align2::CENTER_CENTER,
                 if blocked {
                     "Return to the library when it’s ready"
                 } else {
                     "Drop games, folders or programs to add them"
                 },
-                FontId::proportional(22.),
+                theme::semibold(19.),
                 PEARL,
+            );
+            painter.text(
+                card.center() + vec2(0., 16.),
+                Align2::CENTER_CENTER,
+                if blocked {
+                    "Close open dialogs first"
+                } else {
+                    "ROMs, disc images, archives, folders, and Windows shortcuts"
+                },
+                FontId::proportional(13.),
+                c.muted,
             );
         }
         if files.is_empty() {
@@ -1819,16 +2118,27 @@ impl App {
         };
         let mut cancel = false;
         let mut add = None;
-        let modal = Modal::new(Id::new("add programs")).show(ctx, |ui| {
+        let modal = theme::dialog(ctx, "add programs", |ui| {
             ui.set_width(440.);
             ui.heading(match paths.as_slice() {
                 [one] => format!("Add {}", catalog::title(one, "")),
                 many => format!("Add {} programs", many.len()),
             });
             ui.horizontal(|ui| {
+                ui.set_height(33.);
                 ui.label("Show as");
-                ui.selectable_value(kind, Some(true), "Game");
-                ui.selectable_value(kind, Some(false), "Program");
+                if ui
+                    .add(Button::new("Game").selected(*kind == Some(true)))
+                    .clicked()
+                {
+                    *kind = Some(true);
+                }
+                if ui
+                    .add(Button::new("Program").selected(*kind == Some(false)))
+                    .clicked()
+                {
+                    *kind = Some(false);
+                }
             });
             ui.colored_label(
                 colors().muted,
@@ -1838,7 +2148,7 @@ impl App {
             ui.horizontal(|ui| {
                 cancel = ui.button("Cancel").clicked();
                 if ui
-                    .add_enabled(ready && kind.is_some(), Button::new("Add"))
+                    .add_enabled(ready && kind.is_some(), theme::primary("Add"))
                     .clicked()
                 {
                     add = *kind;
@@ -1856,28 +2166,51 @@ impl App {
     }
 
     fn draw(&mut self, ctx: &Context) {
+        // Windows can turn animations on or off while the app is open.
+        let animation_time = if carousel::animations_enabled() {
+            0.11
+        } else {
+            0.
+        };
+        if ctx.style().animation_time != animation_time {
+            ctx.all_styles_mut(|style| style.animation_time = animation_time);
+        }
         self.check_startup();
         self.navigate(ctx);
         self.refresh(ctx);
         self.handle_drop(ctx);
         SidePanel::left("navigation")
-            .exact_width(215.)
+            .exact_width(226.)
             .resizable(false)
-            .frame(Frame::new().fill(colors().panel).inner_margin(18))
+            .frame(Frame::new().fill(colors().panel).inner_margin(16))
             .show(ctx, |ui| self.sidebar(ui));
         if self.cursor.area != Area::Mouse {
             TopBottomPanel::bottom("controls")
                 .frame(
                     Frame::new()
-                        .fill(colors().canvas)
-                        .inner_margin(Margin::symmetric(26, 10)),
+                        .fill(colors().panel_bottom)
+                        .stroke(Stroke::new(1_f32, colors().outline.gamma_multiply(0.45)))
+                        .inner_margin(Margin::symmetric(24, 9)),
                 )
                 .show(ctx, |ui| self.hints(ui));
         }
         self.selection_bar(ctx);
         CentralPanel::default()
-            .frame(Frame::new().fill(colors().canvas).inner_margin(26))
-            .show(ctx, |ui| self.library(ui));
+            .frame(Frame::new().fill(colors().canvas).inner_margin(24))
+            .show(ctx, |ui| {
+                let c = colors();
+                let bg = ui.max_rect().expand(24.);
+                theme::paint_vertical_gradient(ui.painter(), bg, c.canvas_top, c.canvas_bottom);
+                // Restrained XMB / Aero twilight ambient glow behind the upper gallery.
+                theme::paint_radial_glow(
+                    ui.painter(),
+                    pos2(bg.left() + bg.width() * 0.42, bg.top() + 80.),
+                    bg.width() * 0.58,
+                    bg.height() * 0.48,
+                    c.ambient.gamma_multiply(0.18),
+                );
+                self.library(ui);
+            });
         if self.settings {
             self.setup(ctx);
         }
@@ -1895,8 +2228,8 @@ impl App {
         self.confirm_remove(ctx);
         if let Some(index) = self.confirm {
             let game = &self.lib.games[index];
-            let modal = Modal::new(Id::new("trust")).show(ctx, |ui| {
-                ui.set_max_width(460.);
+            let modal = theme::dialog(ctx, "trust", |ui| {
+                ui.set_width(460.);
                 match &game.runner {
                     library::Runner::Store { client, .. } if game.system == "gog" => {
                         ui.heading("Use this GOG game?");
@@ -1904,10 +2237,17 @@ impl App {
                             "Addedami found this game in GOG's list of installs. \
                             Only play if you recognize the file and its arguments.",
                         );
-                        ui.colored_label(colors().glow, client.target.display().to_string());
-                        if !client.arguments.is_empty() {
-                            ui.colored_label(colors().glow, &client.arguments);
-                        }
+                        theme::inset_box(ui, |ui| {
+                            ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                                ui.colored_label(
+                                    colors().glow,
+                                    client.target.display().to_string(),
+                                );
+                                if !client.arguments.is_empty() {
+                                    ui.colored_label(colors().glow, &client.arguments);
+                                }
+                            });
+                        });
                     }
                     library::Runner::Store { client, .. } => {
                         let store = store_name(game.system);
@@ -1916,36 +2256,59 @@ impl App {
                             "Addedami found {store} in this folder. \
                             Only play if you recognize the file."
                         ));
-                        ui.colored_label(colors().glow, client.target.display().to_string());
+                        theme::inset_box(ui, |ui| {
+                            ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                                ui.colored_label(
+                                    colors().glow,
+                                    client.target.display().to_string(),
+                                );
+                            });
+                        });
                     }
                     library::Runner::Program(program) => {
                         ui.heading("Use this shortcut?");
-                        ScrollArea::vertical().max_height(260.).show(ui, |ui| {
-                            ui.label("Only play if you trust these shortcut arguments.");
-                            ui.colored_label(colors().glow, program.target.display().to_string());
-                            ui.monospace(&program.arguments);
+                        ui.label("Only play if you trust these shortcut arguments.");
+                        theme::inset_box(ui, |ui| {
+                            ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                                ui.colored_label(
+                                    colors().glow,
+                                    program.target.display().to_string(),
+                                );
+                                ui.monospace(&program.arguments);
+                            });
                         });
                     }
                     library::Runner::Emulator(install) => {
                         let install = &self.lib.installs[*install];
                         let core = install.core(game.core);
                         ui.heading("Use this emulator?");
-                        ScrollArea::vertical().max_height(260.).show(ui, |ui| {
-                            if core.is_some() {
-                                ui.label(TRUST_CORE);
-                            } else if install.automatic {
-                                ui.label(TRUST_EMULATOR);
-                            }
-                            ui.colored_label(colors().glow, install.path.display().to_string());
-                            if let Some(core) = core {
-                                ui.colored_label(colors().glow, core.path.display().to_string());
-                            }
-                            if game.launch.extra().next().is_some() {
-                                ui.label(
-                                    "Only play if you trust these custom arguments for this game.",
+                        if core.is_some() {
+                            ui.label(TRUST_CORE);
+                        } else if install.automatic {
+                            ui.label(TRUST_EMULATOR);
+                        }
+                        theme::inset_box(ui, |ui| {
+                            ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                                ui.colored_label(
+                                    colors().glow,
+                                    install.path.display().to_string(),
                                 );
-                                ui.monospace(game.launch.extra().collect::<Vec<_>>().join("\n"));
-                            }
+                                if let Some(core) = core {
+                                    ui.colored_label(
+                                        colors().glow,
+                                        core.path.display().to_string(),
+                                    );
+                                }
+                                if game.launch.extra().next().is_some() {
+                                    ui.add_space(4.);
+                                    ui.label(
+                                        "Only play if you trust these custom arguments for this game.",
+                                    );
+                                    ui.monospace(
+                                        game.launch.extra().collect::<Vec<_>>().join("\n"),
+                                    );
+                                }
+                            });
                         });
                     }
                 }
@@ -1990,28 +2353,49 @@ fn nav(
     sidebar: bool,
     reveal: bool,
 ) -> Response {
-    let (r, res) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
+    let (r, res) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::click());
+    res.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, active, name));
     let p = ui.painter();
-    let color = if active { colors().canvas } else { PEARL };
-    if active || res.hovered() || res.has_focus() {
-        p.rect_filled(
+    let c = colors();
+    let hovered = res.hovered() || res.has_focus();
+    let color = if active || hovered {
+        PEARL
+    } else {
+        PEARL.gamma_multiply(0.92)
+    };
+
+    if active {
+        p.rect(
             r,
-            7,
-            if active {
-                colors().glow
-            } else {
-                colors().surface
-            },
+            9,
+            c.selected,
+            Stroke::new(1_f32, c.glow.gamma_multiply(0.65)),
+            StrokeKind::Inside,
+        );
+        theme::paint_aero_sheen(p, r, 9., 22);
+        // Crisp GameCube / PS3 XMB-inspired luminous left accent bar.
+        let bar = Rect::from_min_size(
+            pos2(r.left() + 3., r.top() + 7.),
+            vec2(3., r.height() - 14.),
+        );
+        p.rect_filled(bar, 1.5, c.glow);
+    } else if hovered {
+        p.rect(
+            r,
+            9,
+            c.surface.gamma_multiply(0.85),
+            Stroke::new(1_f32, c.outline.gamma_multiply(0.75)),
+            StrokeKind::Inside,
         );
     }
     if active && reveal {
         res.scroll_to_me(None);
     }
-    if active && sidebar {
+    if (active && sidebar) || res.has_focus() {
         p.rect_stroke(
-            r.expand(3.),
-            9,
-            Stroke::new(1.5_f32, PEARL),
+            r.expand(2.),
+            10,
+            Stroke::new(1.5_f32, c.glow),
             StrokeKind::Inside,
         );
     }
@@ -2019,23 +2403,43 @@ fn nav(
         r.right_center() - vec2(10., 0.),
         Align2::RIGHT_CENTER,
         count,
-        FontId::proportional(13.),
         if active {
-            colors().canvas
+            theme::semibold(12.5)
         } else {
-            colors().muted
+            FontId::proportional(12.5)
+        },
+        if active {
+            c.glow
+        } else {
+            c.muted.gamma_multiply(0.85)
         },
     );
-    let mut bounds = r.shrink2(vec2(10., 0.)).with_max_x(badge.left() - 8.);
+    let mut bounds = Rect::from_min_max(
+        pos2(r.left() + 13., r.top()),
+        pos2(badge.left() - 8., r.bottom()),
+    );
     let res = res.on_hover_cursor(CursorIcon::PointingHand);
+    if name == "Hidden" {
+        let center = pos2(bounds.left() + logos::SYMBOL_SLOT * 0.5, bounds.center().y);
+        let stroke = Stroke::new(1.5_f32, if active { c.glow } else { color });
+        p.add(Shape::ellipse_stroke(center, vec2(7.2, 4.8), stroke));
+        p.circle_filled(center, 1.8, if active { c.glow } else { color });
+        p.line_segment([center - vec2(6.5, 6.8), center + vec2(6.5, 6.8)], stroke);
+        bounds.min.x += logos::SYMBOL_SLOT + 8.;
+    }
     if let Some(logo) = logo {
-        let rect = logo.paint(p, bounds, color);
+        let icon_tint = if active && logo.symbol { c.glow } else { color };
+        let _ = logo.paint(p, bounds, icon_tint);
         if !logo.symbol {
             return res.on_hover_text(name);
         }
-        bounds.min.x = rect.right() + 8.;
+        bounds.min.x = bounds.left() + logos::SYMBOL_SLOT + 8.;
     }
-    let (_, cut) = header::title(p, bounds, name, color, 15.);
+    let (_, cut) = if active {
+        header::title_semibold(p, bounds, name, PEARL, 14.5)
+    } else {
+        header::title(p, bounds, name, color, 14.5)
+    };
     if cut { res.on_hover_text(name) } else { res }
 }
 
@@ -2048,6 +2452,18 @@ pub(super) struct GameActions {
     pub change: Option<Change>,
 }
 
+/// Natural cover aspect ratio (width / height) for placeholder sleeves.
+fn system_aspect(system: &str) -> f32 {
+    match system {
+        "snes" | "n64" => 1.40,
+        "riot" => 1.50,
+        "ps1" | "dreamcast" | "gb" | "gbc" | "gba" => 1.0,
+        "nds" | "n3ds" => 1.12,
+        "steam" | "microsoft" => 0.67,
+        _ => 0.71,
+    }
+}
+
 pub(super) fn paint_placeholder(
     ui: &Ui,
     poster: Rect,
@@ -2055,58 +2471,82 @@ pub(super) fn paint_placeholder(
     icon: Option<&TextureHandle>,
 ) {
     let p = ui.painter();
-    let c = poster.center();
-    let scale = (poster.width() / 120.).min(poster.height() / 130.).min(1.);
+    let c = colors();
+    let center = poster.center();
+    let scale = (poster.width() / 136.).min(poster.height() / 150.).min(1.);
+    // Sleek collector-case sleeve with glass top sheen and subtle system label.
+    p.rect(
+        poster,
+        8,
+        c.surface_deep,
+        Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.32)),
+        StrokeKind::Inside,
+    );
+    theme::paint_aero_sheen(p, poster, 8., 12);
+
     if let Some(tex) = icon {
-        Image::new(tex).paint_at(
+        let orb_center = center - vec2(0., 12. * scale);
+        p.circle(
+            orb_center,
+            34. * scale,
+            c.surface,
+            Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.4)),
+        );
+        paint_icon(
             ui,
-            Rect::from_center_size(c - vec2(0., 14. * scale), Vec2::splat(46. * scale)),
+            tex,
+            Rect::from_center_size(orb_center, vec2(44., 44.) * scale),
         );
         p.text(
-            c + vec2(0., 26. * scale),
+            center + vec2(0., 34. * scale),
             Align2::CENTER_CENTER,
             catalog::system_name(game.system),
-            FontId::proportional((14. * scale).max(9.)),
-            PEARL,
+            theme::semibold((12.5 * scale).max(9.)),
+            c.muted,
         );
     } else {
         let tints = [
-            colors().glow,
-            Color32::from_rgb(255, 184, 115),
-            Color32::from_rgb(139, 184, 255),
-            Color32::from_rgb(211, 170, 255),
+            c.glow,
+            Color32::from_rgb(138, 196, 255),
+            Color32::from_rgb(246, 192, 114),
+            Color32::from_rgb(188, 168, 255),
         ];
         let tint = tints[crc32fast::hash(game.name.as_bytes()) as usize % tints.len()];
-        let cartridge = Rect::from_center_size(c, vec2(104., 112.) * scale);
-        p.rect_filled(
-            cartridge.translate(vec2(0., 5. * scale)),
-            7. * scale,
-            colors().canvas,
+        theme::paint_radial_glow(
+            p,
+            center - vec2(0., 8. * scale),
+            poster.width() * 0.48,
+            poster.height() * 0.42,
+            tint.gamma_multiply(0.14),
         );
-        p.rect_filled(cartridge, 7. * scale, tint);
-        p.rect_filled(
-            Rect::from_center_size(c - vec2(0., 11. * scale), vec2(84., 70.) * scale),
-            4. * scale,
-            colors().panel,
+        let badge = Rect::from_center_size(center - vec2(0., 10. * scale), vec2(66., 66.) * scale);
+        p.rect(
+            badge,
+            14. * scale,
+            c.panel,
+            Stroke::new(1.2_f32, tint.gamma_multiply(0.65)),
+            StrokeKind::Inside,
         );
+        theme::paint_aero_sheen(p, badge, 14. * scale, 18);
         p.text(
-            c - vec2(0., 12. * scale),
+            badge.center(),
             Align2::CENTER_CENTER,
-            game.name.chars().next().unwrap_or('?'),
-            FontId::proportional((39. * scale).max(12.)),
+            game.name.chars().next().unwrap_or('?').to_ascii_uppercase(),
+            theme::bold((30. * scale).max(12.)),
             tint,
         );
-        for y in [35., 40., 45.] {
+        for (i, half_w) in [24., 18., 12.].into_iter().enumerate() {
+            let y = center.y + (34. + i as f32 * 5.5) * scale;
             p.hline(
-                c.x - 24.0 * scale..=c.x + 24.0 * scale,
-                c.y + y * scale,
-                Stroke::new((2_f32 * scale).max(1.), colors().panel.gamma_multiply(0.6)),
+                (center.x - half_w * scale)..=(center.x + half_w * scale),
+                y,
+                Stroke::new((1.6_f32 * scale).max(1.), tint.gamma_multiply(0.38)),
             );
         }
     }
 }
 
-pub(super) fn paint_badges(p: &Painter, poster: Rect, game: &library::Game) {
+pub(super) fn paint_badges(p: &Painter, art_rect: Rect, game: &library::Game) {
     if game.archive.is_some() || !game.discs.is_empty() {
         let text = if let Some(member) = &game.archive {
             catalog::format(&member.path)
@@ -2117,24 +2557,39 @@ pub(super) fn paint_badges(p: &Painter, poster: Rect, game: &library::Game) {
         } else {
             format!("{} discs", game.discs.len())
         };
-        let badge = Rect::from_min_size(poster.right_top() + vec2(-77., 7.), vec2(70., 23.));
-        p.rect_filled(badge, 6, colors().panel);
-        p.text(
-            badge.center(),
-            Align2::CENTER_CENTER,
-            text,
-            FontId::proportional(13.),
-            colors().glow,
+        let galley = p.layout_no_wrap(text, theme::semibold(11.5), PEARL);
+        let w = (galley.size().x + 14.).max(40.);
+        let badge = theme::snap_rect(
+            p,
+            Rect::from_min_size(art_rect.right_top() + vec2(-w - 7., 7.), vec2(w, 22.)),
+        );
+        p.rect(
+            badge,
+            6,
+            Color32::from_rgba_unmultiplied(10, 18, 32, 222),
+            Stroke::new(1_f32, Color32::from_white_alpha(52)),
+            StrokeKind::Inside,
+        );
+        p.galley(
+            theme::snap_pos(p, badge.center() - galley.size() * 0.5),
+            galley,
+            PEARL,
         );
     }
     if game.favorite {
-        p.circle_filled(poster.left_top() + vec2(18., 18.), 12., colors().panel);
+        let center = theme::snap_pos(p, art_rect.left_top() + vec2(17., 17.));
+        p.circle(
+            center,
+            11.,
+            Color32::from_rgba_unmultiplied(10, 18, 32, 222),
+            Stroke::new(1_f32, theme::FAVORITE_GOLD.gamma_multiply(0.8)),
+        );
         p.text(
-            poster.left_top() + vec2(18., 18.),
+            center + vec2(0., -0.5),
             Align2::CENTER_CENTER,
             "★",
-            FontId::proportional(16.),
-            colors().glow,
+            FontId::proportional(13.5),
+            theme::FAVORITE_GOLD,
         );
     }
 }
@@ -2143,12 +2598,41 @@ pub(super) fn paint_badges(p: &Painter, poster: Rect, game: &library::Game) {
 pub(super) fn paint_icon(ui: &Ui, texture: &TextureHandle, slot: Rect) {
     let size = texture.size_vec2();
     let fit = (slot.size() / size).min_elem();
-    Image::new(texture).paint_at(ui, Rect::from_center_size(slot.center(), size * fit));
+    let rect = theme::snap_rect(
+        ui.painter(),
+        Rect::from_center_size(slot.center(), size * fit),
+    );
+    Image::new(texture).paint_at(ui, rect);
 }
 
+/// Bottom-aligned cover rectangle inside a grid card's poster area, shared by
+/// card painting, drag outlines, and drop-slot placeholders.
+pub(super) fn card_art_rect(
+    poster: Rect,
+    game: &library::Game,
+    images: Option<&Images<TextureHandle>>,
+) -> Rect {
+    let natural = if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
+        texture.size_vec2()
+    } else {
+        vec2(system_aspect(game.system), 1.)
+    };
+    let fit = (poster.size() / natural).min_elem();
+    let drawn = natural * fit;
+    Rect::from_min_size(
+        pos2(poster.center().x - drawn.x * 0.5, poster.bottom() - drawn.y),
+        drawn,
+    )
+}
+
+/// "Midnight Aero Shelf" card: bottom-aligned physical cover resting on a
+/// shared shelf baseline with authentic aspect ratio, grounded contact shadow,
+/// translucent glass rim, cover-anchored badges, and smooth hover lift.
+#[allow(clippy::too_many_arguments)]
 fn paint_card(
     ui: &Ui,
     rect: Rect,
+    index: usize,
     game: &library::Game,
     images: Option<&Images<TextureHandle>>,
     selected: bool,
@@ -2156,55 +2640,138 @@ fn paint_card(
     ticked: Option<bool>,
 ) {
     let p = ui.painter();
+    let c = colors();
     let poster = Rect::from_min_size(rect.min, rect.size() - vec2(0., CARD_TEXT));
     let hover = selected || pointed;
-    p.rect_filled(poster, 8, colors().surface);
+    let lift_t = ui
+        .ctx()
+        .animate_bool(ui.id().with(("card_lift", index)), hover);
     let icon = images.and_then(|a| a.icon.as_ref());
+
+    // Compute the physical cover rect resting cleanly on `poster.bottom()`.
+    // Snap size once and position per-frame so hover lift never jitters by 1 physical px.
+    let base_art_rect = card_art_rect(poster, game, images);
+    let snapped_size = theme::snap_size(p, base_art_rect.size());
+    let snapped_min = theme::snap_pos(p, base_art_rect.min + vec2(0., -4. * lift_t));
+    let art_rect = Rect::from_min_size(snapped_min, snapped_size);
+
+    // Grounded shelf contact shadow + delicate luminous glass shelf reflection lip.
+    theme::paint_soft_shadow(p, art_rect, 8., lift_t);
+    let shelf_y = poster.bottom() + 2.;
+    p.hline(
+        (art_rect.left() + 4.)..=(art_rect.right() - 4.),
+        shelf_y + 1.,
+        Stroke::new(2_f32, Color32::from_black_alpha(72)),
+    );
+    p.hline(
+        (art_rect.left() + 6.)..=(art_rect.right() - 6.),
+        shelf_y,
+        Stroke::new(
+            1_f32,
+            if lift_t > 0.01 {
+                c.glow.gamma_multiply(0.28 + 0.48 * lift_t)
+            } else {
+                c.glass_edge.gamma_multiply(0.28)
+            },
+        ),
+    );
+
     if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
-        let size = texture.size_vec2();
-        let fit = (poster.size() / size).min_elem();
-        let image_rect = Rect::from_center_size(poster.center(), size * fit);
-        Image::new(texture)
-            .corner_radius(7)
-            .paint_at(ui, image_rect);
-    } else {
-        paint_placeholder(ui, poster, game, icon);
-    }
-    paint_badges(p, poster, game);
-    if hover {
+        Image::new(texture).corner_radius(7).paint_at(ui, art_rect);
+        // Subtle translucent case rim & top specular glass edge.
         p.rect_stroke(
-            poster,
-            8,
-            Stroke::new(if selected { 3_f32 } else { 2_f32 }, colors().glow),
+            art_rect,
+            7,
+            Stroke::new(1_f32, Color32::from_white_alpha(38)),
+            StrokeKind::Inside,
+        );
+        p.hline(
+            (art_rect.left() + 8.)..=(art_rect.right() - 8.),
+            art_rect.top() + 1.,
+            Stroke::new(1_f32, Color32::from_white_alpha(68)),
+        );
+    } else {
+        paint_placeholder(ui, art_rect, game, icon);
+    }
+
+    paint_badges(p, art_rect, game);
+
+    if lift_t > 0.01 || ticked == Some(true) {
+        let strength = if ticked == Some(true) { 1.0 } else { lift_t };
+        p.rect_stroke(
+            art_rect.expand(2.5),
+            9.5,
+            Stroke::new(4_f32, c.glow.gamma_multiply(0.22 * strength)),
+            StrokeKind::Outside,
+        );
+        p.rect_stroke(
+            art_rect,
+            7.5,
+            Stroke::new(
+                if selected { 2.5_f32 } else { 2.0_f32 },
+                c.glow.gamma_multiply(0.45 + 0.55 * strength),
+            ),
             StrokeKind::Inside,
         );
     }
-    let c = poster.right_bottom() - vec2(26., 26.);
+
+    let action_center = theme::snap_pos(
+        p,
+        pos2(
+            (art_rect.right() - 24.).max(art_rect.center().x),
+            (art_rect.bottom() - 24.).max(art_rect.center().y),
+        ),
+    );
     if let Some(ticked) = ticked {
-        select::paint_tick(p, c, ticked);
-    } else if hover {
-        p.circle_filled(c, 17., colors().glow);
+        select::paint_tick(p, action_center, ticked);
+    } else if lift_t > 0.02 {
+        let r = 15.5 + 1.5 * lift_t;
+        p.circle_filled(
+            action_center + vec2(0., 2.),
+            r + 1.5,
+            Color32::from_black_alpha((115. * lift_t) as u8),
+        );
+        p.circle(
+            action_center,
+            r,
+            c.glow.gamma_multiply(lift_t),
+            Stroke::new(1_f32, Color32::from_white_alpha((150. * lift_t) as u8)),
+        );
+        // Glossy Aero upper highlight arc on the Play orb.
+        p.circle_filled(
+            action_center - vec2(0., r * 0.38),
+            r * 0.45,
+            Color32::from_white_alpha((64. * lift_t) as u8),
+        );
         p.add(Shape::convex_polygon(
-            vec![c + vec2(-4., -7.), c + vec2(8., 0.), c + vec2(-4., 7.)],
-            colors().canvas,
+            vec![
+                action_center + vec2(-3.5, -6.5),
+                action_center + vec2(7.5, 0.),
+                action_center + vec2(-3.5, 6.5),
+            ],
+            c.canvas.gamma_multiply(lift_t),
             Stroke::NONE,
         ));
     }
-    // The icon's slot is kept while it loads so names never shift.
-    let text = poster.left_bottom() + vec2(22., 8.);
+
+    // Crisp aligned caption right below the shared shelf baseline.
+    let text = theme::snap_pos(p, poster.left_bottom() + vec2(2., 10.));
+    // The icon's slot is kept while it loads so names never wrap anew.
+    let width = rect.width() - 28.;
     if let Some(texture) = icon {
+        let center = poster.right_bottom() + vec2(-10., 19.);
         paint_icon(
             ui,
             texture,
-            Rect::from_min_size(poster.left_bottom() + vec2(0., 10.), Vec2::splat(16.)),
+            Rect::from_center_size(center, Vec2::splat(18.)),
         );
     }
     let mut job = egui::text::LayoutJob::simple_singleline(
         game.name.clone(),
-        FontId::proportional(15.),
-        if hover { colors().glow } else { PEARL },
+        theme::semibold(14.),
+        if hover { c.glow } else { PEARL },
     );
-    job.wrap.max_width = rect.width() - 22.;
+    job.wrap.max_width = width.max(0.);
     job.wrap.max_rows = 2;
     job.break_on_newline = true;
     p.galley(text, p.layout_job(job), PEARL);

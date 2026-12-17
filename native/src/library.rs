@@ -319,7 +319,7 @@ impl Game {
 
 pub const MIXED: &str = "mixed";
 
-/// What "What should Addedami show?" turns on and off, in the order shown.
+/// What "Show in library" turns on and off, in the order shown.
 pub const KINDS: [(&str, &str); 9] = [
     ("emulators", "Emulators"),
     ("ports", "PC ports"),

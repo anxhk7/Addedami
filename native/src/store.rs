@@ -17,6 +17,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 mod recovery;
 pub use recovery::BackupFile;
 const VERSION: i64 = 13;
+/// Maximum normalized cover PNG stored or read from SQLite (accommodates 540x720 RGBA PNGs).
+const MAX_COVER_BYTES: usize = 4 * 1024 * 1024;
 /// The brand color, used until the user picks another accent.
 pub const NAVY: [u8; 3] = [0x10, 0x24, 0x40];
 
@@ -687,8 +689,8 @@ impl Store {
     pub fn cover(&self, game: &Path) -> Option<Vec<u8>> {
         self.0
             .query_row(
-                "SELECT png FROM covers WHERE id=? AND length(png)<=1048576",
-                [key(game)],
+                "SELECT png FROM covers WHERE id=?1 AND length(png)<=?2",
+                params![key(game), MAX_COVER_BYTES as i64],
                 |row| row.get(0),
             )
             .ok()
@@ -698,6 +700,9 @@ impl Store {
         if let Some(path) = source {
             let png = crate::art::chosen_cover(path)
                 .ok_or("Choose a valid PNG or JPEG up to 12 MB and 4096 pixels per side.")?;
+            if png.len() > MAX_COVER_BYTES {
+                return Err("The chosen cover image is too large to save.".into());
+            }
             self.0.execute(
                 "INSERT OR REPLACE INTO covers VALUES (?,?)",
                 params![key(game), png],

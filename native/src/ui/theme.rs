@@ -1,8 +1,10 @@
-//! The app's colors, all derived from the accent the user picks.
+//! The app's colors, native Windows typography, and atmospheric Aero-glass
+//! surface helpers, all derived from the accent the user picks.
 use super::PEARL;
 use crate::store::NAVY;
+use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::*;
-use std::cell::Cell;
+use std::{cell::Cell, path::PathBuf, sync::OnceLock};
 
 /// Each accent as its chip names it.
 pub(super) const PRESETS: [(&str, [u8; 3]); 6] = [
@@ -14,33 +16,153 @@ pub(super) const PRESETS: [(&str, [u8; 3]); 6] = [
     ("Graphite", [0x4b, 0x55, 0x63]),
 ];
 
+pub(super) fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+pub(super) fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
+}
+
+/// Snap a rectangle to physical device pixels so crisp 1px rims and textures
+/// stay sharp at 100%, 125%, 150%, and 200% Windows display scaling.
+pub(super) fn snap_rect(p: &Painter, rect: Rect) -> Rect {
+    let ppp = p.pixels_per_point();
+    Rect::from_min_max(
+        pos2(
+            (rect.min.x * ppp).round() / ppp,
+            (rect.min.y * ppp).round() / ppp,
+        ),
+        pos2(
+            (rect.max.x * ppp).round() / ppp,
+            (rect.max.y * ppp).round() / ppp,
+        ),
+    )
+}
+
+pub(super) fn snap_pos(p: &Painter, pos: Pos2) -> Pos2 {
+    let ppp = p.pixels_per_point();
+    pos2((pos.x * ppp).round() / ppp, (pos.y * ppp).round() / ppp)
+}
+
+/// Snap a vector size to physical device pixels independently of position so
+/// translating elements (e.g. hover lift) never jitter by 1 physical pixel.
+pub(super) fn snap_size(p: &Painter, size: Vec2) -> Vec2 {
+    let ppp = p.pixels_per_point();
+    vec2((size.x * ppp).round() / ppp, (size.y * ppp).round() / ppp)
+}
+
+pub(super) fn install_fonts(ctx: &Context) {
+    ctx.set_fonts(load_system_fonts().clone());
+}
+
+fn load_system_fonts() -> &'static FontDefinitions {
+    static FONTS: OnceLock<FontDefinitions> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut defs = FontDefinitions::default();
+        let windir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let fonts_dir = windir.join("Fonts");
+
+        let mut add_font = |key: &str, file: &str| -> bool {
+            let path = fonts_dir.join(file);
+            if let Ok(bytes) = std::fs::read(path) {
+                defs.font_data
+                    .insert(key.to_owned(), FontData::from_owned(bytes).into());
+                true
+            } else {
+                false
+            }
+        };
+
+        let has_reg = add_font("segoe_ui", "segoeui.ttf");
+        let has_semi = add_font("segoe_ui_semibold", "seguisb.ttf");
+        let has_bold = add_font("segoe_ui_bold", "segoeuib.ttf");
+        let has_sym = add_font("segoe_ui_symbol", "seguisym.ttf");
+
+        let base_fallbacks = defs
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut regular_chain = Vec::new();
+        if has_reg {
+            regular_chain.push("segoe_ui".to_owned());
+        }
+        if has_sym {
+            regular_chain.push("segoe_ui_symbol".to_owned());
+        }
+        regular_chain.extend(base_fallbacks.iter().cloned());
+        defs.families
+            .insert(FontFamily::Proportional, regular_chain.clone());
+
+        let mut semi_chain = Vec::new();
+        if has_semi {
+            semi_chain.push("segoe_ui_semibold".to_owned());
+        }
+        semi_chain.extend(regular_chain.iter().cloned());
+        defs.families
+            .insert(FontFamily::Name("semibold".into()), semi_chain);
+
+        let mut bold_chain = Vec::new();
+        if has_bold {
+            bold_chain.push("segoe_ui_bold".to_owned());
+        } else if has_semi {
+            bold_chain.push("segoe_ui_semibold".to_owned());
+        }
+        bold_chain.extend(regular_chain);
+        defs.families
+            .insert(FontFamily::Name("bold".into()), bold_chain);
+
+        defs
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Colors {
     pub canvas: Color32,
+    pub canvas_top: Color32,
+    pub canvas_bottom: Color32,
     pub panel: Color32,
+    pub panel_top: Color32,
+    pub panel_bottom: Color32,
     pub surface: Color32,
+    pub surface_deep: Color32,
     pub muted: Color32,
     /// Marks what is selected, focused or ready.
     pub glow: Color32,
-    button: Color32,
-    hovered: Color32,
+    pub button: Color32,
+    pub hovered: Color32,
     hovered_fill: Color32,
-    selected: Color32,
-    outline: Color32,
+    pub selected: Color32,
+    pub outline: Color32,
+    pub glass_edge: Color32,
+    pub ambient: Color32,
 }
 
-/// The brand's look. Other accents keep its lightness, so text stays readable.
+/// The brand's look ("Midnight Aero Shelf"): deep twilight sapphire surfaces
+/// with restrained chroma so game artwork glows, paired with luminous Aero
+/// Ice-Cyan accents and pearl highlights.
 const BRAND: Colors = Colors {
-    canvas: Color32::from_rgb(10, 23, 42),
-    panel: Color32::from_rgb(16, 36, 64),
-    surface: Color32::from_rgb(26, 48, 76),
-    muted: Color32::from_rgb(154, 178, 205),
-    glow: Color32::from_rgb(125, 231, 206),
-    button: Color32::from_rgb(34, 58, 89),
-    hovered: Color32::from_rgb(45, 80, 111),
-    hovered_fill: Color32::from_rgb(43, 75, 105),
-    selected: Color32::from_rgb(31, 104, 120),
-    outline: Color32::from_rgb(48, 74, 100),
+    canvas: Color32::from_rgb(9, 18, 34),
+    canvas_top: Color32::from_rgb(14, 28, 52),
+    canvas_bottom: Color32::from_rgb(6, 13, 25),
+    panel: Color32::from_rgb(13, 26, 47),
+    panel_top: Color32::from_rgb(17, 34, 60),
+    panel_bottom: Color32::from_rgb(9, 19, 36),
+    surface: Color32::from_rgb(22, 40, 68),
+    surface_deep: Color32::from_rgb(12, 24, 43),
+    muted: Color32::from_rgb(156, 179, 208),
+    glow: Color32::from_rgb(118, 218, 255),
+    button: Color32::from_rgb(28, 50, 82),
+    hovered: Color32::from_rgb(38, 69, 108),
+    hovered_fill: Color32::from_rgb(35, 63, 98),
+    selected: Color32::from_rgb(25, 86, 128),
+    outline: Color32::from_rgb(44, 71, 106),
+    glass_edge: Color32::from_rgb(92, 136, 186),
+    ambient: Color32::from_rgb(32, 88, 148),
 };
 
 thread_local! {
@@ -52,23 +174,322 @@ pub(super) fn colors() -> Colors {
     COLORS.get()
 }
 
+pub(super) const WARNING: Color32 = Color32::from_rgb(255, 168, 157);
+pub(super) const FAVORITE_GOLD: Color32 = Color32::from_rgb(248, 204, 92);
+
+/// Hardware-interpolated vertical gradient quad.
+pub(super) fn paint_vertical_gradient(p: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+    if rect.width() <= 0. || rect.height() <= 0. {
+        return;
+    }
+    let mut mesh = Mesh::default();
+    mesh.vertices.push(Vertex {
+        pos: rect.left_top(),
+        uv: Pos2::ZERO,
+        color: top,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_top(),
+        uv: Pos2::ZERO,
+        color: top,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_bottom(),
+        uv: Pos2::ZERO,
+        color: bottom,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.left_bottom(),
+        uv: Pos2::ZERO,
+        color: bottom,
+    });
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    p.add(Shape::mesh(mesh));
+}
+
+/// Soft radial ambient spotlight using a hardware-interpolated triangle fan.
+pub(super) fn paint_radial_glow(
+    p: &Painter,
+    center: Pos2,
+    radius_x: f32,
+    radius_y: f32,
+    inner: Color32,
+) {
+    if radius_x <= 0. || radius_y <= 0. || inner.a() == 0 {
+        return;
+    }
+    const SEGMENTS: usize = 32;
+    let mut mesh = Mesh::default();
+    mesh.vertices.push(Vertex {
+        pos: center,
+        uv: Pos2::ZERO,
+        color: inner,
+    });
+    for i in 0..=SEGMENTS {
+        let angle = (i as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
+        mesh.vertices.push(Vertex {
+            pos: pos2(
+                center.x + angle.cos() * radius_x,
+                center.y + angle.sin() * radius_y,
+            ),
+            uv: Pos2::ZERO,
+            color: Color32::TRANSPARENT,
+        });
+    }
+    for i in 1..=SEGMENTS as u32 {
+        mesh.indices.extend_from_slice(&[0, i, i + 1]);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
+/// Subtle Frutiger Aero split-gloss sheen across the upper half of a surface.
+pub(super) fn paint_aero_sheen(p: &Painter, rect: Rect, radius: f32, alpha: u8) {
+    if rect.height() < 6. || alpha == 0 {
+        return;
+    }
+    let half = Rect::from_min_max(
+        rect.min,
+        pos2(rect.right(), rect.top() + rect.height() * 0.48),
+    );
+    let r = radius.round().clamp(0., 255.) as u8;
+    let cr = CornerRadius {
+        nw: r,
+        ne: r,
+        sw: 0,
+        se: 0,
+    };
+    p.rect_filled(half, cr, Color32::from_white_alpha(alpha));
+    let inset = (radius * 0.65).min(rect.width() * 0.25);
+    p.hline(
+        (rect.left() + inset)..=(rect.right() - inset),
+        rect.top() + 1.,
+        Stroke::new(
+            1_f32,
+            Color32::from_white_alpha(alpha.saturating_mul(2).min(78)),
+        ),
+    );
+}
+
+/// Soft layered contact shadow beneath physical box art or floating chrome.
+pub(super) fn paint_soft_shadow(p: &Painter, rect: Rect, radius: f32, lift: f32) {
+    for (spread, dy, alpha) in [
+        (1.0 + lift * 0.4, 3.0 + lift * 1.1, 82u8),
+        (4.0 + lift * 0.9, 7.0 + lift * 1.8, 46u8),
+        (9.0 + lift * 1.4, 12.0 + lift * 2.4, 22u8),
+    ] {
+        let shadow = rect.expand(spread).translate(vec2(0., dy));
+        p.rect_filled(
+            shadow,
+            radius + spread * 0.5,
+            Color32::from_black_alpha(alpha),
+        );
+    }
+}
+
+/// Translucent recessed section card used inside Settings and detail dialogs.
+pub(super) fn section_card<T>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> T) -> T {
+    let c = colors();
+    Frame::new()
+        .fill(c.surface_deep.gamma_multiply(0.92))
+        .stroke(Stroke::new(1_f32, c.outline.gamma_multiply(0.65)))
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui)
+        })
+        .inner
+}
+
+/// Subtle inset container for file paths, commands, and metadata readouts.
+pub(super) fn inset_box<T>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> T) -> T {
+    let c = colors();
+    Frame::new()
+        .fill(c.surface_deep)
+        .stroke(Stroke::new(1_f32, c.outline.gamma_multiply(0.75)))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui)
+        })
+        .inner
+}
+
+pub(super) fn dialog<T>(
+    ctx: &Context,
+    name: &str,
+    contents: impl FnOnce(&mut Ui) -> T,
+) -> ModalResponse<T> {
+    let c = colors();
+    Modal::new(Id::new(name))
+        .frame(
+            Frame::window(&ctx.style())
+                .fill(c.panel)
+                .stroke(Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.55)))
+                .corner_radius(13)
+                .inner_margin(20),
+        )
+        .backdrop_color(Color32::from_black_alpha(168))
+        .show(ctx, |ui| {
+            let rect = ui.max_rect().expand(20.);
+            ui.painter().hline(
+                (rect.left() + 14.)..=(rect.right() - 14.),
+                rect.top() + 1.,
+                Stroke::new(1_f32, Color32::from_white_alpha(40)),
+            );
+            // Keep the scrollbar off long file paths and the ends of arguments.
+            ui.spacing_mut().scroll.floating_allocated_width = 14.;
+            contents(ui)
+        })
+}
+
+pub(super) fn primary(label: &str) -> impl Widget {
+    let label = RichText::new(label)
+        .font(semibold(14.))
+        .color(colors().canvas);
+    move |ui: &mut Ui| {
+        let c = colors();
+        let response = ui.add(
+            Button::new(label)
+                .fill(c.glow)
+                .stroke(Stroke::new(1_f32, Color32::from_white_alpha(105)))
+                .corner_radius(8),
+        );
+        if ui.is_enabled() {
+            paint_aero_sheen(ui.painter(), response.rect, 8., 30);
+        }
+        if response.hovered() || response.has_focus() || response.is_pointer_button_down_on() {
+            let stroke = if response.is_pointer_button_down_on() {
+                Stroke::new(2.5_f32, c.canvas)
+            } else {
+                Stroke::new(1.5_f32, PEARL)
+            };
+            ui.painter()
+                .rect_stroke(response.rect.expand(2.), 10, stroke, StrokeKind::Inside);
+        }
+        response
+    }
+}
+
+pub(super) fn menu(ui: &mut Ui) {
+    ui.spacing_mut().button_padding = vec2(10., 6.);
+    ui.spacing_mut().item_spacing.y = 3.;
+    ui.spacing_mut().interact_size.y = 30.;
+}
+
+pub(super) fn notice(ui: &mut Ui, text: &str, color: Color32) -> bool {
+    let c = colors();
+    let is_warn = color == WARNING;
+    let fill = if is_warn {
+        Color32::from_rgb(54, 24, 34)
+    } else {
+        c.panel
+    };
+    let border = if is_warn {
+        WARNING.gamma_multiply(0.45)
+    } else {
+        c.glow.gamma_multiply(0.42)
+    };
+    let stripe = if is_warn { WARNING } else { c.glow };
+    let frame = Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1_f32, border))
+        .corner_radius(9)
+        .inner_margin(Margin {
+            left: 15,
+            right: 12,
+            top: 8,
+            bottom: 8,
+        })
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.set_row_height(28.);
+                ui.colored_label(color, RichText::new(text).font(semibold(13.5)));
+                ui.add(
+                    Button::new(RichText::new("Dismiss").size(13.))
+                        .min_size(vec2(72., 28.))
+                        .corner_radius(7),
+                )
+                .clicked()
+            })
+            .inner
+        });
+    let rect = frame.response.rect;
+    let bar = Rect::from_min_size(
+        pos2(rect.left() + 4., rect.top() + 6.),
+        vec2(3., (rect.height() - 12.).max(8.)),
+    );
+    ui.painter().rect_filled(bar, 1.5, stripe);
+    frame.inner
+}
+
+pub(super) fn destructive(label: &str) -> Button<'static> {
+    Button::new(RichText::new(label).font(semibold(14.)).color(WARNING))
+        .fill(Color32::from_rgb(76, 32, 44))
+        .stroke(Stroke::new(1_f32, WARNING.gamma_multiply(0.38)))
+        .corner_radius(8)
+}
+
 pub(super) fn apply(ctx: &Context, accent: [u8; 3]) {
     let colors = derive(accent);
     COLORS.set(colors);
     ctx.all_styles_mut(|style| {
+        style.spacing.window_margin = Margin::same(16);
+        style.spacing.button_padding = vec2(13., 8.);
+        style.spacing.item_spacing = vec2(10., 8.);
+        style
+            .text_styles
+            .insert(TextStyle::Body, FontId::proportional(14.5));
+        style.text_styles.insert(TextStyle::Button, semibold(14.));
+        style.text_styles.insert(TextStyle::Heading, semibold(20.));
+        style
+            .text_styles
+            .insert(TextStyle::Small, FontId::proportional(12.5));
+        style.spacing.menu_margin = Margin::same(7);
+        style.spacing.scroll.dormant_handle_opacity = 0.45;
+        style.spacing.scroll.floating_width = 5.;
+        style.spacing.scroll.handle_min_length = 28.;
         let visuals = &mut style.visuals;
         *visuals = Visuals::dark();
         visuals.override_text_color = Some(PEARL);
+        visuals.weak_text_color = Some(colors.muted);
+        visuals.window_corner_radius = 12.into();
+        visuals.menu_corner_radius = 10.into();
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, colors.outline);
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.open,
+        ] {
+            widget.corner_radius = 8.into();
+            widget.expansion = 0.;
+        }
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.25_f32, colors.glow.gamma_multiply(0.85));
+        visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, PEARL);
+        visuals.widgets.active.bg_fill = colors.selected;
+        visuals.widgets.active.weak_bg_fill = colors.selected;
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, colors.muted);
         visuals.widgets.inactive.bg_fill = colors.surface;
         visuals.widgets.inactive.weak_bg_fill = colors.button;
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, colors.outline.gamma_multiply(0.8));
         visuals.widgets.hovered.weak_bg_fill = colors.hovered;
         visuals.widgets.hovered.bg_fill = colors.hovered_fill;
-        visuals.extreme_bg_color = colors.surface;
+        visuals.extreme_bg_color = colors.surface_deep;
         visuals.selection.bg_fill = colors.selected;
+        visuals.selection.stroke = Stroke::new(1.25_f32, colors.glow);
+        visuals.text_cursor.stroke = Stroke::new(1.5_f32, colors.glow);
         visuals.window_fill = colors.panel;
         visuals.widgets.open.bg_fill = colors.surface;
         visuals.widgets.open.weak_bg_fill = colors.surface;
-        visuals.window_stroke = Stroke::new(1_f32, colors.outline);
+        visuals.window_stroke = Stroke::new(1_f32, colors.glass_edge.gamma_multiply(0.5));
+        visuals.popup_shadow = epaint::Shadow {
+            offset: [0, 8],
+            blur: 20,
+            spread: 0,
+            color: Color32::from_black_alpha(128),
+        };
     });
 }
 
@@ -81,22 +502,32 @@ fn derive(accent: [u8; 3]) -> Colors {
     let (chroma, hue) = (a.hypot(b), b.atan2(a));
     // A gray accent gives grays.
     let strength = (chroma / navy_a.hypot(navy_b)).min(1.);
-    let tint = |brand: Color32| {
-        let [light, a, b] = oklab([brand.r(), brand.g(), brand.b()]);
-        let chroma = a.hypot(b) * strength;
-        rgb([light, chroma * hue.cos(), chroma * hue.sin()])
+    // Keep the main backdrop slightly lower chroma on vivid warm/cool accents
+    // so colorful game artwork remains the centerpiece without muddying.
+    let tint_scaled = |brand_c: Color32, chroma_factor: f32| {
+        let [light, a, b] = oklab([brand_c.r(), brand_c.g(), brand_c.b()]);
+        let c = a.hypot(b) * strength * chroma_factor;
+        rgb([light, c * hue.cos(), c * hue.sin()])
     };
+    let tint = |brand_c: Color32| tint_scaled(brand_c, 1.0);
     Colors {
-        canvas: tint(BRAND.canvas),
-        panel: tint(BRAND.panel),
-        surface: tint(BRAND.surface),
-        muted: tint(BRAND.muted),
+        canvas: tint_scaled(BRAND.canvas, 0.72),
+        canvas_top: tint_scaled(BRAND.canvas_top, 0.75),
+        canvas_bottom: tint_scaled(BRAND.canvas_bottom, 0.7),
+        panel: tint_scaled(BRAND.panel, 0.8),
+        panel_top: tint_scaled(BRAND.panel_top, 0.82),
+        panel_bottom: tint_scaled(BRAND.panel_bottom, 0.78),
+        surface: tint_scaled(BRAND.surface, 0.82),
+        surface_deep: tint_scaled(BRAND.surface_deep, 0.76),
+        muted: tint_scaled(BRAND.muted, 0.85),
         glow: tint(BRAND.glow),
-        button: tint(BRAND.button),
-        hovered: tint(BRAND.hovered),
-        hovered_fill: tint(BRAND.hovered_fill),
+        button: tint_scaled(BRAND.button, 0.85),
+        hovered: tint_scaled(BRAND.hovered, 0.9),
+        hovered_fill: tint_scaled(BRAND.hovered_fill, 0.9),
         selected: tint(BRAND.selected),
-        outline: tint(BRAND.outline),
+        outline: tint_scaled(BRAND.outline, 0.85),
+        glass_edge: tint_scaled(BRAND.glass_edge, 0.9),
+        ambient: tint_scaled(BRAND.ambient, 0.9),
     }
 }
 
@@ -148,12 +579,17 @@ mod tests {
                 for b in steps() {
                     let c = derive([r, g, b]);
                     let pairs = [
+                        (WARNING, c.panel),
+                        (WARNING, c.canvas),
+                        (WARNING, Color32::from_rgb(76, 32, 44)),
+                        (WARNING, Color32::from_rgb(54, 24, 34)),
                         (PEARL, c.hovered),
                         (PEARL, c.selected),
                         (PEARL, c.surface),
                         (c.muted, c.surface),
                         (c.muted, c.button),
                         (c.glow, c.surface),
+                        (c.glow, c.selected),
                         (c.canvas, c.glow),
                     ];
                     for (text, behind) in pairs {
@@ -171,6 +607,30 @@ mod tests {
         let gray = derive([128; 3]);
         for c in [gray.panel, gray.muted, gray.glow] {
             assert!(c.r().abs_diff(c.g()) <= 1 && c.g().abs_diff(c.b()) <= 1);
+        }
+    }
+
+    #[test]
+    fn fixed_size_pixel_snapping_avoids_fractional_dpi_height_jitter() {
+        for ppp in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+            let ctx = Context::default();
+            ctx.set_pixels_per_point(ppp);
+            let mut heights = Vec::new();
+            let _ = ctx.run(RawInput::default(), |ctx| {
+                let p = ctx.layer_painter(LayerId::background());
+                let base_min = pos2(41.3, 102.7);
+                let base_size = vec2(158.4, 211.3);
+                let snapped_size = snap_size(&p, base_size);
+                for step in 0..=40 {
+                    let lift_t = step as f32 / 40.0;
+                    let r = Rect::from_min_size(
+                        snap_pos(&p, base_min + vec2(0., -4. * lift_t)),
+                        snapped_size,
+                    );
+                    heights.push((r.height() * ppp).round() as i32);
+                }
+            });
+            assert!(heights.windows(2).all(|w| w[0] == w[1]), "ppp={ppp}");
         }
     }
 }

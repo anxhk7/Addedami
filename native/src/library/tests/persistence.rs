@@ -288,7 +288,7 @@ fn upgrades_v1_keeps_edits_and_saves_cover_independently() {
     assert!(!db.artwork().unwrap().1);
     assert_eq!(db.edits().unwrap()[&key(&game)].favorite, Some(true));
     let png = db.cover(&game).unwrap();
-    assert_eq!(crate::art::decode(&png).unwrap().width(), 320);
+    assert_eq!(crate::art::decode(&png).unwrap().width(), 540);
     let bad = file(dir.path(), "bad.png", b"invalid");
     assert!(db.set_cover(&game, Some(&bad)).is_err());
     assert_eq!(db.cover(&game), Some(png.clone()));
@@ -309,6 +309,48 @@ fn upgrades_v1_keeps_edits_and_saves_cover_independently() {
         db.edits().unwrap()[&key(&moved)].title.as_deref(),
         Some("Saved")
     );
+}
+
+#[test]
+fn large_high_detail_custom_covers_round_trip_and_existing_oversized_blobs_stay_readable() {
+    let dir = tempdir().unwrap();
+    let game = file(dir.path(), "games/Detailed.gba", []);
+    // Deterministic high-entropy 1080x1440 RGBA image whose 540x720 PNG exceeds 1 MiB.
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 24) as u8
+    };
+    let noisy = image::RgbaImage::from_fn(1080, 1440, |x, y| {
+        // One translucent corner pixel forces RGBA PNG output (>1.4 MiB at 540x720).
+        let a = if x == 0 && y == 0 { 254 } else { 255 };
+        image::Rgba([next(), next(), next(), a])
+    });
+    let mut raw = Vec::new();
+    noisy
+        .write_to(&mut std::io::Cursor::new(&mut raw), image::ImageFormat::Png)
+        .unwrap();
+    let image = file(dir.path(), "noisy.png", &raw);
+    let db = reopen(&dir);
+    db.set_cover(&game, Some(&image)).unwrap();
+    let saved = db
+        .cover(&game)
+        .expect("saved custom cover must be readable");
+    assert!(saved.len() > 1_048_576);
+    assert_eq!(crate::art::decode(&saved).unwrap().size, [540, 720]);
+
+    // Existing >1 MiB valid custom cover written by an earlier build must also read back.
+    let legacy_game = file(dir.path(), "games/Existing.gba", []);
+    let conn = rusqlite::Connection::open(dir.path().join("native.sqlite3")).unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO covers VALUES (?, ?)",
+        rusqlite::params![key(&legacy_game), &saved],
+    )
+    .unwrap();
+    drop(conn);
+    assert_eq!(db.cover(&legacy_game).as_deref(), Some(saved.as_slice()));
 }
 
 #[test]

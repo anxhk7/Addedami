@@ -22,8 +22,9 @@ const WHEEL_STEP: f32 = 60.0;
 const GLIDE_SECONDS: f32 = 0.065;
 /// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
 const STRIPS: usize = 8;
-/// Height reserved below the stage for the title, icon, play action and counter.
-const CAPTION_HEIGHT: f32 = 116.0;
+/// Height reserved below the stage for the title, metadata pill, and play controls.
+const CAPTION_HEIGHT: f32 = 132.0;
+const COMPACT_CAPTION_HEIGHT: f32 = 104.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoverLayout {
@@ -88,7 +89,7 @@ pub fn glide_step(current: f32, target: f32, dt: f32, animate: bool) -> f32 {
     }
 }
 
-fn animations_enabled() -> bool {
+pub(super) fn animations_enabled() -> bool {
     let mut enabled: i32 = 1;
     // SAFETY: `enabled` is a writable 32-bit BOOL for SPI_GETCLIENTAREAANIMATION.
     let ok = unsafe {
@@ -202,7 +203,8 @@ impl CaseGeometry {
         let angle = offset.clamp(-1.4, 1.4) * 26.0_f32.to_radians();
         let scale = 1.0 - a.min(3.0) * 0.02;
         let brightness = (1.0 - a.min(3.0) * 0.06).clamp(0.75, 1.0);
-        let case_w = w * case_scale(shape);
+        // Limit the footprint of banners without stretching them to case proportions.
+        let case_w = w * case_scale(shape).min(1.5);
         let case_h = case_w / shape;
         let floor_y = stage.bottom() - w * REFLECTION;
         let origin_y = floor_y - w * 0.75;
@@ -318,8 +320,15 @@ impl App {
         self.cursor.pos = self.cursor.pos.min(len - 1);
 
         let avail = ui.available_size();
-        let stage_height = (avail.y - CAPTION_HEIGHT).clamp(160.0, MAX_STAGE);
-        let total_height = stage_height + CAPTION_HEIGHT;
+        let compact_caption = avail.y < 250.0;
+        let caption_height = if compact_caption {
+            COMPACT_CAPTION_HEIGHT
+        } else {
+            CAPTION_HEIGHT
+        };
+        let min_stage = (avail.y - caption_height).clamp(72.0, 160.0);
+        let stage_height = (avail.y - caption_height).clamp(min_stage, MAX_STAGE);
+        let total_height = stage_height + caption_height;
         if avail.y > total_height {
             ui.add_space((avail.y - total_height) * 0.45);
         }
@@ -409,6 +418,28 @@ impl App {
 
         let mut actions = GameActions::default();
         let stage_painter = ui.painter_at(stage_rect);
+        let c = colors();
+        let floor_y = stage_rect.bottom() - layout.case_width * REFLECTION;
+        // Soft atmospheric stage spotlight and glass shelf horizon line.
+        theme::paint_radial_glow(
+            &stage_painter,
+            pos2(stage_rect.center().x, floor_y - layout.case_width * 0.55),
+            (stage_rect.width() * 0.42).max(220.),
+            layout.case_width * 0.95,
+            c.ambient.gamma_multiply(0.32),
+        );
+        theme::paint_radial_glow(
+            &stage_painter,
+            pos2(stage_rect.center().x, floor_y + 4.),
+            (stage_rect.width() * 0.46).max(240.),
+            layout.case_width * 0.24,
+            c.glow.gamma_multiply(0.11),
+        );
+        stage_painter.hline(
+            (stage_rect.left() + 24.)..=(stage_rect.right() - 24.),
+            floor_y + 1.,
+            Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.24)),
+        );
         // Taken from the drawn cases so the caption never asks for art
         // outside the view while a long jump glides.
         let mut center_icon = None;
@@ -433,7 +464,7 @@ impl App {
                 .map(|tex| {
                     let size = tex.size_vec2();
                     if size.y > 0.0 {
-                        (size.x / size.y).clamp(0.55, 1.5)
+                        size.x / size.y
                     } else {
                         2.0 / 3.0
                     }
@@ -445,6 +476,14 @@ impl App {
             let response = ui
                 .interact(bounds, Id::new(("carousel", index)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
+            response.widget_info(|| {
+                WidgetInfo::selected(
+                    WidgetType::Button,
+                    true,
+                    slot == target,
+                    &self.lib.games[index].name,
+                )
+            });
 
             let refl_h = (layout.case_width * REFLECTION).min(geom.case_h);
             let refl_top_alpha = (72.0 * geom.brightness).round() as u8;
@@ -493,14 +532,33 @@ impl App {
             }
 
             let is_center = slot == target;
+            if is_center && offset.abs() < 0.35 {
+                let b = geom.bounds();
+                stage_painter.rect_stroke(
+                    b.expand(1.5),
+                    2,
+                    Stroke::new(3_f32, colors().glow.gamma_multiply(0.16)),
+                    StrokeKind::Outside,
+                );
+            }
             let active_border = (is_center && self.cursor.area == Area::Grid)
+                || response.has_focus()
                 || (self.cursor.area == Area::Mouse && response.hovered());
             let stroke = if active_border {
-                Stroke::new(if is_center { 2.5 } else { 2.0_f32 }, colors().glow)
+                Stroke::new(if is_center { 2.4_f32 } else { 1.8_f32 }, colors().glow)
+            } else if is_center {
+                Stroke::new(1.2_f32, Color32::from_white_alpha(78))
             } else {
-                Stroke::new(1.0_f32, colors().muted.gamma_multiply(0.25))
+                Stroke::new(1.0_f32, colors().glass_edge.gamma_multiply(0.28))
             };
             stage_painter.add(Shape::closed_line(geom.corners().to_vec(), stroke));
+            if is_center && offset.abs() < 0.25 {
+                let corners = geom.corners();
+                stage_painter.line_segment(
+                    [corners[0] + vec2(4., 1.), corners[1] + vec2(-4., 1.)],
+                    Stroke::new(1_f32, Color32::from_white_alpha(86)),
+                );
+            }
 
             if is_center && offset.abs() < 0.25 {
                 let game = &self.lib.games[index];
@@ -536,60 +594,126 @@ impl App {
         let center_index = self.visible[target];
         let title = self.lib.games[center_index].name.clone();
         let gamepad = self.cursor.gamepad;
-        ui.add_space(10.0);
+        ui.add_space(if compact_caption { 4.0 } else { 10.0 });
         ui.vertical_centered(|ui| {
-            let mut job =
-                egui::text::LayoutJob::simple_singleline(title, FontId::proportional(20.0), PEARL);
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                title,
+                theme::semibold(if compact_caption { 18.5 } else { 21.5 }),
+                PEARL,
+            );
             job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
             job.wrap.max_rows = 1;
-            ui.label(job);
-            // The slot is kept while the icon loads so Play never moves.
-            let (slot, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+            ui.label(job)
+                .on_hover_text(&self.lib.games[center_index].name);
+            let source = catalog::system_name(self.lib.games[center_index].system);
+            let count = format!("{} of {}", target + 1, len);
+            let p = ui.painter();
+            let c = colors();
+            let meta_size = if compact_caption { 12. } else { 13. };
+            let source = p.layout_no_wrap(
+                source.into(),
+                theme::semibold(meta_size),
+                PEARL.gamma_multiply(0.9),
+            );
+            let count = p.layout_no_wrap(count, FontId::proportional(meta_size), c.muted);
+            let icon_width = if center_icon.is_some() { 24. } else { 0. };
+            let width = icon_width + source.size().x + 22. + count.size().x + 24.;
+            let pill_h = if compact_caption { 22. } else { 25. };
+            let (row, _) = ui.allocate_exact_size(vec2(width, pill_h), Sense::hover());
+            let pill = theme::snap_rect(ui.painter(), row);
+            ui.painter().rect(
+                pill,
+                pill_h * 0.5,
+                c.surface_deep.gamma_multiply(0.92),
+                Stroke::new(1_f32, c.outline.gamma_multiply(0.65)),
+                StrokeKind::Inside,
+            );
             if let Some(texture) = &center_icon {
+                let slot =
+                    Rect::from_center_size(pill.left_center() + vec2(20., 0.), Vec2::splat(18.));
                 paint_icon(ui, texture, slot);
             }
-            ui.add_space(4.0);
-            ui.allocate_ui_with_layout(
-                vec2(avail.x, 34.0),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    let count_text = format!("{} of {}", target + 1, len);
-                    let count_galley = ui.painter().layout_no_wrap(
-                        count_text,
-                        FontId::proportional(13.5),
-                        colors().muted,
-                    );
-                    let play_width = 116.0;
-                    let gap = 8.0;
-                    let row_width = play_width + gap + count_galley.size().x;
-                    let pad = ((ui.available_width() - row_width) * 0.5).max(0.0);
-                    ui.add_space(pad);
-                    let play_label = if gamepad {
-                        "Play  (A)"
-                    } else {
-                        "Play  (Enter)"
-                    };
-                    let play = ui
-                        .add_sized(
-                            [play_width, 32.0],
-                            Button::new(
-                                RichText::new(format!("▶  {play_label}")).color(colors().glow),
-                            )
-                            .fill(colors().surface)
-                            .stroke(Stroke::new(1.0_f32, colors().glow.gamma_multiply(0.5)))
-                            .corner_radius(8),
-                        )
-                        .on_hover_cursor(CursorIcon::PointingHand);
-                    if play.clicked() {
-                        actions.clicked = Some(center_index);
-                    }
-                    ui.add_space(gap);
-                    let (count_rect, _) =
-                        ui.allocate_exact_size(count_galley.size(), Sense::hover());
-                    ui.painter()
-                        .galley(count_rect.min, count_galley, colors().muted);
-                },
+            let start = pill.left_center() + vec2(12. + icon_width, 0.);
+            let separator = start + vec2(source.size().x + 11., 0.);
+            let p = ui.painter();
+            p.galley(
+                theme::snap_pos(p, start - vec2(0., source.size().y / 2.)),
+                source,
+                PEARL,
             );
+            p.circle_filled(separator, 1.5, c.glow.gamma_multiply(0.65));
+            p.galley(
+                theme::snap_pos(p, separator + vec2(11., -count.size().y / 2.)),
+                count,
+                c.muted,
+            );
+            ui.add_space(if compact_caption { 2. } else { 6. });
+            let ctrl_h = if compact_caption { 32. } else { 36. };
+            let (controls, _) = ui.allocate_exact_size(vec2(236., ctrl_h), Sense::hover());
+            let label = if gamepad {
+                "▶  Play  (A)"
+            } else {
+                "▶  Play  (Enter)"
+            };
+            let play = Rect::from_center_size(controls.center(), vec2(142., ctrl_h));
+            if ui.place(play, theme::primary(label)).clicked() {
+                actions.clicked = Some(center_index);
+            }
+            for (side, name, next) in [
+                (-1., "Previous game", target.saturating_sub(1)),
+                (1., "Next game", (target + 1).min(len - 1)),
+            ] {
+                let center = controls.center() + vec2(side * 99., 0.);
+                let rect = Rect::from_center_size(center, Vec2::splat(ctrl_h));
+                let enabled = target != next;
+                let response = ui.interact(
+                    rect,
+                    Id::new(name),
+                    if enabled {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
+                );
+                let visuals = ui.style().interact(&response);
+                response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
+                let stroke = if enabled {
+                    if response.hovered() || response.has_focus() {
+                        Stroke::new(1.25_f32, c.glow)
+                    } else {
+                        Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.45))
+                    }
+                } else {
+                    Stroke::new(1_f32, c.outline.gamma_multiply(0.35))
+                };
+                let fill = if enabled {
+                    visuals.weak_bg_fill
+                } else {
+                    c.surface_deep.gamma_multiply(0.75)
+                };
+                ui.painter()
+                    .rect(rect, 10, fill, stroke, StrokeKind::Inside);
+                if enabled {
+                    theme::paint_aero_sheen(ui.painter(), rect, 10., 18);
+                }
+                let ink = if enabled {
+                    PEARL
+                } else {
+                    c.muted.gamma_multiply(0.45)
+                };
+                let tip = center + vec2(side * 2.5, 0.);
+                ui.painter().line(
+                    vec![
+                        center - vec2(side * 2.5, 5.),
+                        tip,
+                        center - vec2(side * 2.5, -5.),
+                    ],
+                    Stroke::new(1.9_f32, ink),
+                );
+                if enabled && response.on_hover_text(name).clicked() {
+                    self.cursor.pos = next;
+                }
+            }
         });
 
         self.apply_game_actions(ui.ctx(), actions);
@@ -599,6 +723,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unusually_wide_and_tall_covers_keep_their_proportions() {
+        let stage = Rect::from_min_size(Pos2::ZERO, vec2(533., 360.));
+        let layout = cover_layout(stage.width(), stage.height());
+        for shape in [0.35, 0.75, 1., 1.8, 3.] {
+            let rect = CaseGeometry::new(stage, layout, 0., shape).bounds();
+            assert!((rect.aspect_ratio() - shape).abs() < 0.001);
+            assert!(stage.contains_rect(rect));
+        }
+    }
 
     #[test]
     fn cases_are_sized_by_height_within_limits() {
