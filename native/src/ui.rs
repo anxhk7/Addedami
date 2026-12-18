@@ -112,10 +112,8 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
 pub struct App {
     location: store::Location,
     logo: TextureHandle,
-    /// Console and store logos, by the name of their tab.
-    logos: HashMap<&'static str, logos::Logo>,
     /// The icons a page can have, by ID.
-    page_icons: HashMap<&'static str, logos::Logo>,
+    page_icons: HashMap<&'static str, logos::Icon>,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
     saving: Option<store::PendingSave>,
@@ -210,7 +208,6 @@ impl App {
         Self {
             location,
             logo: logos::wordmark(ctx),
-            logos: logos::load(ctx),
             page_icons: logos::page_icons(ctx),
             lib: Box::default(),
             scan: None,
@@ -579,6 +576,17 @@ impl App {
         self.carousel.snap();
     }
 
+    /// Source tabs in sidebar order: consoles, then Windows sources.
+    fn sources(&self) -> impl Iterator<Item = (&'static str, usize)> + '_ {
+        let tabs = |windows| {
+            self.counts
+                .iter()
+                .filter(move |&(&name, _)| on_windows(name) == windows)
+                .map(|(&name, &count)| (name, count))
+        };
+        tabs(false).chain(tabs(true))
+    }
+
     fn all_games_count(&self) -> usize {
         let programs = self.counts.get("Programs").copied().unwrap_or(0);
         self.counts.values().sum::<usize>() - programs + self.paged_games
@@ -658,13 +666,22 @@ impl App {
                 if !self.lib.pages.is_empty() {
                     ui.add_space(12.);
                 }
-                if !self.counts.is_empty() {
-                    pages::heading(ui, "SOURCES");
-                }
-                for (&name, &count) in &self.counts {
-                    let logo = self.logos.get(name);
+                let mut group = None;
+                for (name, count) in self.sources() {
+                    let heading = if on_windows(name) {
+                        "WINDOWS"
+                    } else {
+                        "CONSOLES"
+                    };
+                    if group != Some(heading) {
+                        if group.is_some() {
+                            ui.add_space(12.);
+                        }
+                        pages::heading(ui, heading);
+                        group = Some(heading);
+                    }
                     let active = self.filter == name;
-                    if nav(ui, name, logo, count, active, sidebar, reveal).clicked() {
+                    if nav(ui, name, None, count, active, sidebar, reveal).clicked() {
                         selected = Some(name.to_owned());
                     }
                 }
@@ -2344,10 +2361,18 @@ impl App {
     }
 }
 
+/// Whether a source tab holds Windows programs or store games, not emulated ones.
+fn on_windows(name: &str) -> bool {
+    catalog::WINDOWS
+        .systems
+        .iter()
+        .any(|&id| catalog::system_name(id) == name)
+}
+
 fn nav(
     ui: &mut Ui,
     name: &str,
-    logo: Option<&logos::Logo>,
+    icon: Option<&logos::Icon>,
     count: usize,
     active: bool,
     sidebar: bool,
@@ -2420,21 +2445,17 @@ fn nav(
     );
     let res = res.on_hover_cursor(CursorIcon::PointingHand);
     if name == "Hidden" {
-        let center = pos2(bounds.left() + logos::SYMBOL_SLOT * 0.5, bounds.center().y);
+        let center = pos2(bounds.left() + logos::ICON_SLOT * 0.5, bounds.center().y);
         let stroke = Stroke::new(1.5_f32, if active { c.glow } else { color });
         p.add(Shape::ellipse_stroke(center, vec2(7.2, 4.8), stroke));
         p.circle_filled(center, 1.8, if active { c.glow } else { color });
         p.line_segment([center - vec2(6.5, 6.8), center + vec2(6.5, 6.8)], stroke);
-        bounds.min.x += logos::SYMBOL_SLOT + 8.;
     }
-    if let Some(logo) = logo {
-        let icon_tint = if active && logo.symbol { c.glow } else { color };
-        let _ = logo.paint(p, bounds, icon_tint);
-        if !logo.symbol {
-            return res.on_hover_text(name);
-        }
-        bounds.min.x = bounds.left() + logos::SYMBOL_SLOT + 8.;
+    if let Some(icon) = icon {
+        icon.paint(p, bounds, if active { c.glow } else { color });
     }
+    // Tabs without an icon keep the column empty, so every name starts at one margin.
+    bounds.min.x += logos::ICON_SLOT + 8.;
     let (_, cut) = if active {
         header::title_semibold(p, bounds, name, PEARL, 14.5)
     } else {
