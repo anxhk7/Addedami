@@ -750,6 +750,26 @@ fn threads_can_open_a_new_or_old_library_at_once() {
 }
 
 #[test]
+fn a_change_waits_for_a_write_from_another_thread() {
+    let folder = tempdir().unwrap();
+    let path = folder.path().join("library.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    let tx = db.0.transaction().unwrap();
+    tx.query_row("SELECT COUNT(*) FROM kinds_off", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    let other = std::thread::spawn(move || {
+        let db = Store::open(&path).unwrap();
+        db.0.execute("INSERT INTO kinds_off VALUES ('nes')", [])
+    });
+    // Long enough for the other write to be waiting on this transaction.
+    std::thread::sleep(Duration::from_millis(200));
+    tx.execute("INSERT INTO kinds_off VALUES ('snes')", [])
+        .unwrap();
+    tx.commit().unwrap();
+    other.join().unwrap().unwrap();
+}
+
+#[test]
 fn v12_upgrade_adds_an_accent_that_a_backup_restores() {
     let dir = tempdir().unwrap();
     let root = dir.path();

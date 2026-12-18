@@ -571,6 +571,9 @@ impl Store {
 
     fn initialize(mut db: Connection, live: bool) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(2))?;
+        // A transaction that reads, then writes, fails at once with "database
+        // is locked" if another connection started writing in between.
+        db.set_transaction_behavior(TransactionBehavior::Immediate);
         let version = |db: &Connection| -> Result<i64> {
             let version = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
             if !(0..=VERSION).contains(&version) {
