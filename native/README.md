@@ -74,8 +74,8 @@ The Rust app saves its own changes in
   games you can unhide. **Reset game edits** restores the title, visibility
   and favorite status from the source and takes the game off its page.
   Renaming leaves the filename intact.
-- Consoles, Steam and Epic Games show their logo in the sidebar. Point at one to
-  see its name.
+- The sidebar lists sources in two groups: **Consoles** for emulated games,
+  and **Windows** for added programs and store games.
 - Make your own sidebar tabs with **+** beside **Pages**. Right-click a card
   and choose **Move to page** to put it on one, or **New page…** there to make
   a page for it. A game is on one page at a time and leaves its console's or

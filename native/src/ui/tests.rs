@@ -1,4 +1,4 @@
-use super::preview::{Preview, image_positions, key, logo_position, text_positions};
+use super::preview::{Preview, image_positions, key, text_positions};
 use super::*;
 use std::{fs, sync::Arc};
 
@@ -714,8 +714,7 @@ fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
     for size in [vec2(800., 540.), vec2(1180., 760.)] {
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
-        let mut names = text_positions(&frame, console);
-        names.push(logo_position(&ui, &frame, console));
+        let names = text_positions(&frame, console);
         let counts = text_positions(&frame, "10000");
         assert_eq!(counts.len(), 2);
         for count in counts {
@@ -735,19 +734,35 @@ fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
 }
 
 #[test]
-fn logos_stand_in_for_names_that_they_spell() {
+fn sources_list_consoles_apart_from_windows() {
     let mut ui = Preview::new();
-    ui.app.counts = [("Steam", 1), ("GOG", 1), ("Super Nintendo", 1)].into();
+    ui.app.counts = [
+        ("Steam", 1),
+        ("GOG", 1),
+        ("Super Nintendo", 1),
+        ("Nintendo 64", 1),
+    ]
+    .into();
     let size = vec2(1180., 760.);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
-    let snes = logo_position(&ui, &frame, "Super Nintendo");
-    assert!(text_positions(&frame, "Super Nintendo").is_empty());
-    let steam = logo_position(&ui, &frame, "Steam");
-    let name = text_positions(&frame, "Steam")[0];
-    assert!(steam.right() < name.left() && name.y_range().contains(steam.center().y));
-    let gog = text_positions(&frame, "GOG")[0];
-    assert_eq!((snes.left(), steam.left()), (gog.left(), gog.left()));
+    let at = |label| text_positions(&frame, label)[0];
+    let order = [
+        "  CONSOLES",
+        "Nintendo 64",
+        "Super Nintendo",
+        "  WINDOWS",
+        "GOG",
+        "Steam",
+    ];
+    for pair in order.windows(2) {
+        assert!(at(pair[0]).top() < at(pair[1]).top(), "{pair:?}");
+    }
+    let tabs: Vec<_> = ui.app.sources().map(|(name, _)| name).collect();
+    assert_eq!(tabs, ["Nintendo 64", "Super Nintendo", "GOG", "Steam"]);
+    for name in tabs {
+        assert_eq!(at(name).left(), at("All games").left(), "{name}");
+    }
 }
 
 fn bundled_pngs(folder: &str) -> usize {
@@ -756,21 +771,6 @@ fn bundled_pngs(folder: &str) -> usize {
     files
         .filter(|f| f.as_ref().unwrap().path().extension() == Some("png".as_ref()))
         .count()
-}
-
-#[test]
-fn every_bundled_logo_names_a_tab() {
-    let ui = Preview::new();
-    let names: Vec<_> = catalog::system_names().collect();
-    assert_eq!(ui.app.logos.len(), bundled_pngs("logos"));
-    for id in logos::BADGES.iter().chain(&logos::SYMBOLS) {
-        assert!(ui.app.logos.contains_key(catalog::system_name(id)), "{id}");
-    }
-    for (name, logo) in &ui.app.logos {
-        assert!(names.contains(name), "{name}");
-        let [width, height] = logo.texture.size();
-        assert!(width <= 354 && height <= 60, "{name}");
-    }
 }
 
 #[test]
@@ -1191,7 +1191,7 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
 
     let frame = ui.frame_at(vec2(1180., 760.), vec![]);
-    let gba = logo_position(&ui, &frame, "Game Boy Advance").center();
+    let gba = text_positions(&frame, "Game Boy Advance")[0].center();
     ui.click(vec2(1180., 760.), gba);
     assert_eq!(ui.app.filter, "Game Boy Advance");
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
@@ -1206,7 +1206,7 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     assert_eq!(ui.app.layout(), ViewLayout::Carousel);
 
     let frame = ui.frame_at(vec2(1180., 760.), vec![]);
-    let snes = logo_position(&ui, &frame, "Super Nintendo").center();
+    let snes = text_positions(&frame, "Super Nintendo")[0].center();
     ui.click(vec2(1180., 760.), snes);
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
 

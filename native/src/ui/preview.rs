@@ -80,12 +80,6 @@ pub(super) fn text_positions(frame: &FullOutput, label: &str) -> Vec<Rect> {
         .collect()
 }
 
-/// Where a console's logo is drawn.
-#[cfg(test)]
-pub(super) fn logo_position(ui: &Preview, frame: &FullOutput, name: &str) -> Rect {
-    image_positions(frame, ui.app.logos[name].texture.id())[0]
-}
-
 #[cfg(test)]
 pub(super) fn image_positions(frame: &FullOutput, image: TextureId) -> Vec<Rect> {
     let shapes = frame.shapes.iter();
