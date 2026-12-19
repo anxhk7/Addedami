@@ -585,7 +585,9 @@ impl Store {
             return Ok(Self(db));
         }
         // Another thread can create or upgrade the library first, so the version
-        // is read again once no one else can write.
+        // is read again once no one else can write. An upgrade keeps the lock
+        // while it saves a backup, which takes longer the larger the library.
+        db.busy_timeout(Duration::from_secs(60))?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = version(&tx)?;
         if version == 0
@@ -676,6 +678,7 @@ impl Store {
             tx.pragma_update(None, "user_version", VERSION)?;
         }
         tx.commit()?;
+        db.busy_timeout(Duration::from_secs(2))?;
         Ok(Self(db))
     }
 
