@@ -78,16 +78,10 @@ impl App {
                 ui.allocate_exact_size(vec2(width.max(0.), 36.), Sense::hover());
             let p = ui.painter();
             let size = if compact { 21. } else { 24.5 };
-            let mut name = bounds;
-            let logo = self.logos.get(self.filter.as_str());
-            if let Some(logo) = logo {
-                name.min.x = logo.paint(p, bounds, PEARL, size).right() + 10.;
+            if let Some(logo) = self.logos.get(self.filter.as_str()) {
+                logo.paint(p, bounds, PEARL, size);
                 heading.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &self.filter));
-            }
-            // Wordmarks spell the name already; symbols keep it beside them.
-            if logo.is_none_or(|logo| logo.symbol)
-                && title_semibold(p, name, &self.filter, PEARL, size).1
-            {
+            } else if title_semibold(p, bounds, &self.filter, PEARL, size).1 {
                 heading.on_hover_text(&self.filter);
             }
 
