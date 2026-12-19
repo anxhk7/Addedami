@@ -112,6 +112,8 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
 pub struct App {
     location: store::Location,
     logo: TextureHandle,
+    /// Console and store logos, by the name of their source.
+    logos: HashMap<&'static str, logos::Logo>,
     /// The icons a page can have, by ID.
     page_icons: HashMap<&'static str, logos::Icon>,
     lib: Box<Library>,
@@ -208,6 +210,7 @@ impl App {
         Self {
             location,
             logo: logos::wordmark(ctx),
+            logos: logos::load(ctx),
             page_icons: logos::page_icons(ctx),
             lib: Box::default(),
             scan: None,
@@ -2454,8 +2457,10 @@ fn nav(
     if let Some(icon) = icon {
         icon.paint(p, bounds, if active { c.glow } else { color });
     }
-    // Tabs without an icon keep the column empty, so every name starts at one margin.
-    bounds.min.x += logos::ICON_SLOT + 8.;
+    // Sources have no icon, so their names line up with their group's heading.
+    if icon.is_some() || name == "Hidden" {
+        bounds.min.x += logos::ICON_SLOT + 8.;
+    }
     let (_, cut) = if active {
         header::title_semibold(p, bounds, name, PEARL, 14.5)
     } else {

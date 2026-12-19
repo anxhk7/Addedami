@@ -714,22 +714,15 @@ fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
     for size in [vec2(800., 540.), vec2(1180., 760.)] {
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
-        let names = text_positions(&frame, console);
-        let counts = text_positions(&frame, "10000");
-        assert_eq!(counts.len(), 2);
-        for count in counts {
-            let name = names
-                .iter()
-                .find(|r| (r.center().y - count.center().y).abs() < 1. && r.left() < count.left())
-                .unwrap();
-            assert!(name.right() + 6. <= count.left());
-            if count.left() > 215. {
-                let input = ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect;
-                assert!(count.right() < input.left());
-                let clear = text_positions(&frame, "×")[0];
-                assert!(clear.left() > input.right() && clear.right() <= size.x);
-            }
-        }
+        let name = text_positions(&frame, console)[0];
+        // Only the sidebar counts: the header has its logo and no count.
+        let [count] = text_positions(&frame, "10000")[..] else {
+            panic!("one count");
+        };
+        assert!(name.right() + 6. <= count.left());
+        let input = ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect;
+        let clear = text_positions(&frame, "×")[0];
+        assert!(clear.left() > input.right() && clear.right() <= size.x);
     }
 }
 
@@ -760,8 +753,36 @@ fn sources_list_consoles_apart_from_windows() {
     }
     let tabs: Vec<_> = ui.app.sources().map(|(name, _)| name).collect();
     assert_eq!(tabs, ["Nintendo 64", "Super Nintendo", "GOG", "Steam"]);
+    // No empty icon column: names start where the icons above them do.
+    let icon = image_positions(&frame, ui.app.page_icons["library"].texture.id())[0];
     for name in tabs {
-        assert_eq!(at(name).left(), at("All games").left(), "{name}");
+        assert!((at(name).left() - icon.left()).abs() < 1., "{name}");
+    }
+}
+
+#[test]
+fn source_headers_show_the_logo_and_no_count() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    for (name, beside) in [("Super Nintendo", false), ("Steam", true), ("PC", true)] {
+        ui.app.counts = [(name, 3)].into();
+        ui.app.filter = name.into();
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        let names = text_positions(&frame, name);
+        // The sidebar's tab, then the header's name if the logo doesn't spell it.
+        assert_eq!(names.len(), 1 + usize::from(beside), "{name}");
+        let header = match ui.app.logos.get(name) {
+            Some(logo) => image_positions(&frame, logo.texture.id())[0],
+            None => names[1],
+        };
+        assert!(header.left() > names[0].right(), "{name}");
+        if beside && name != "PC" {
+            assert!(names[1].left() > header.right(), "{name}");
+            assert!(names[1].y_range().contains(header.center().y), "{name}");
+        }
+        let counts = text_positions(&frame, &ui.app.visible.len().to_string());
+        assert!(counts.iter().all(|r| r.right() < header.left()), "{name}");
     }
 }
 
@@ -771,6 +792,21 @@ fn bundled_pngs(folder: &str) -> usize {
     files
         .filter(|f| f.as_ref().unwrap().path().extension() == Some("png".as_ref()))
         .count()
+}
+
+#[test]
+fn every_bundled_logo_names_a_source() {
+    let ui = Preview::new();
+    let names: Vec<_> = catalog::system_names().collect();
+    assert_eq!(ui.app.logos.len(), bundled_pngs("logos"));
+    for id in logos::BADGES.iter().chain(&logos::SYMBOLS) {
+        assert!(ui.app.logos.contains_key(catalog::system_name(id)), "{id}");
+    }
+    for (name, logo) in &ui.app.logos {
+        assert!(names.contains(name), "{name}");
+        let [width, height] = logo.texture.size();
+        assert!(width <= 354 && height <= 60, "{name}");
+    }
 }
 
 #[test]
@@ -2606,7 +2642,10 @@ fn tab_names_fit_beside_the_select_chip() {
             Shape::Text(text) if text.galley.text() == name && text.pos.x > 215. => Some(text),
             _ => None,
         });
-        assert!(!title.unwrap().galley.elided, "{name}");
+        match title {
+            Some(title) => assert!(!title.galley.elided, "{name}"),
+            None => assert!(!ui.app.logos[name].symbol, "{name}"),
+        }
     }
 }
 
