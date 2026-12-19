@@ -18,9 +18,7 @@ const LOGOS: [(&str, &[u8]); 29] = images!["logos":
     "jaguar" "steam" "epic" "gog" "riot" "microsoft"
 ];
 /// Keep their own colors. The rest are white, to take the text color.
-pub(super) const BADGES: [&str; 5] = ["gba", "genesis", "steam", "epic", "microsoft"];
-/// Symbols that don't spell the name, so it stays beside them.
-pub(super) const SYMBOLS: [&str; 5] = ["ps1", "dreamcast", "steam", "epic", "microsoft"];
+pub(super) const BADGES: [&str; 4] = ["gba", "genesis", "epic", "microsoft"];
 
 /// By the ID in `store::PAGE_ICONS`.
 const PAGE_ICONS: [(&str, &[u8]); 8] = images!["page-icons":
@@ -37,19 +35,23 @@ pub(super) struct Icon {
 pub(super) struct Logo {
     pub(super) texture: TextureHandle,
     badge: bool,
-    pub(super) symbol: bool,
     height: f32,
     max_width: f32,
 }
 
-/// Height and width cap beside 1pt text, so bold compact marks (Wii, N64)
-/// don't overpower stacked or very wide ones (GameCube, GBA).
+/// Height and width cap per point of the title they stand in for, so bold
+/// compact marks (Wii, N64) don't overpower stacked or very wide ones
+/// (GameCube, GBA).
 fn optical_bounds(id: &str) -> (f32, f32) {
     let (height, width) = match id {
-        "ps1" | "dreamcast" | "steam" | "epic" | "microsoft" => (17., 21.),
+        "dreamcast" => (17., 21.),
+        // A tall badge whose "GAMES" is small.
+        "epic" => (20.5, 30.),
+        // Badge and lettering side by side, so it's wide.
+        "nes" => (21., 220.),
         "wii" => (14.5, 58.),
         "wiiu" => (15., 76.),
-        "nes" | "ps2" | "psp" | "xbox" | "jaguar" => (15.5, 96.),
+        "ps1" | "ps2" | "psp" | "xbox" | "jaguar" => (15.5, 96.),
         "n64" => (13.5, 102.),
         "ps3" | "xbox360" => (14.5, 114.),
         // Two lines, which need height to stay legible.
@@ -58,7 +60,7 @@ fn optical_bounds(id: &str) -> (f32, f32) {
         "gba" | "gbc" | "gb" | "nds" | "n3ds" | "saturn" => (16., 126.),
         _ => (18., 116.),
     };
-    // Tuned beside the sidebar's 14.5pt names.
+    // Tuned for 14.5pt.
     (height / 14.5, width / 14.5)
 }
 
@@ -71,7 +73,6 @@ pub(super) fn load(ctx: &Context) -> HashMap<&'static str, Logo> {
             let logo = Logo {
                 texture: texture(ctx, id, png),
                 badge: BADGES.contains(&id),
-                symbol: SYMBOLS.contains(&id),
                 height,
                 max_width,
             };
@@ -139,9 +140,9 @@ impl Icon {
 }
 
 impl Logo {
-    /// Draws the logo at the left of `bounds`, sized to sit beside `text_size`
-    /// text, and returns where it went.
-    pub(super) fn paint(&self, p: &Painter, bounds: Rect, color: Color32, text_size: f32) -> Rect {
+    /// Draws the logo at the left of `bounds`, sized to stand in for `text_size`
+    /// text.
+    pub(super) fn paint(&self, p: &Painter, bounds: Rect, color: Color32, text_size: f32) {
         let size = self.texture.size_vec2();
         let max_width = bounds.width().clamp(0., self.max_width * text_size);
         let scale = (self.height * text_size / size.y).min(max_width / size.x);
@@ -150,6 +151,5 @@ impl Logo {
         let tint = if self.badge { Color32::WHITE } else { color };
         let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
         p.image(self.texture.id(), rect, uv, tint);
-        rect
     }
 }

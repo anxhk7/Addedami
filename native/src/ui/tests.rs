@@ -761,26 +761,24 @@ fn sources_list_consoles_apart_from_windows() {
 }
 
 #[test]
-fn source_headers_show_the_logo_and_no_count() {
+fn source_headers_show_the_logo_alone_and_no_count() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
-    for (name, beside) in [("Super Nintendo", false), ("Steam", true), ("PC", true)] {
+    for name in ["Super Nintendo", "Steam", "Dreamcast", "PC"] {
         ui.app.counts = [(name, 3)].into();
         ui.app.filter = name.into();
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
         let names = text_positions(&frame, name);
-        // The sidebar's tab, then the header's name if the logo doesn't spell it.
-        assert_eq!(names.len(), 1 + usize::from(beside), "{name}");
+        // The sidebar's tab, and in the header either the logo alone or the name.
         let header = match ui.app.logos.get(name) {
-            Some(logo) => image_positions(&frame, logo.texture.id())[0],
+            Some(logo) => {
+                assert_eq!(names.len(), 1, "{name}");
+                image_positions(&frame, logo.texture.id())[0]
+            }
             None => names[1],
         };
         assert!(header.left() > names[0].right(), "{name}");
-        if beside && name != "PC" {
-            assert!(names[1].left() > header.right(), "{name}");
-            assert!(names[1].y_range().contains(header.center().y), "{name}");
-        }
         let counts = text_positions(&frame, &ui.app.visible.len().to_string());
         assert!(counts.iter().all(|r| r.right() < header.left()), "{name}");
     }
@@ -799,13 +797,13 @@ fn every_bundled_logo_names_a_source() {
     let ui = Preview::new();
     let names: Vec<_> = catalog::system_names().collect();
     assert_eq!(ui.app.logos.len(), bundled_pngs("logos"));
-    for id in logos::BADGES.iter().chain(&logos::SYMBOLS) {
+    for id in logos::BADGES {
         assert!(ui.app.logos.contains_key(catalog::system_name(id)), "{id}");
     }
     for (name, logo) in &ui.app.logos {
         assert!(names.contains(name), "{name}");
         let [width, height] = logo.texture.size();
-        assert!(width <= 354 && height <= 60, "{name}");
+        assert!(width <= 720 && height <= 60, "{name}");
     }
 }
 
@@ -2644,7 +2642,7 @@ fn tab_names_fit_beside_the_select_chip() {
         });
         match title {
             Some(title) => assert!(!title.galley.elided, "{name}"),
-            None => assert!(!ui.app.logos[name].symbol, "{name}"),
+            None => assert!(ui.app.logos.contains_key(name), "{name}"),
         }
     }
 }
