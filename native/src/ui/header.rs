@@ -1,8 +1,7 @@
 use super::*;
 use crate::store::{ViewLayout, ViewSort};
 
-// Fit the name in the space left by its count, including five-digit libraries.
-// Returns where it is and whether it was cut off.
+// Fit the name in `bounds`. Returns where it is and whether it was cut off.
 pub(super) fn title(
     p: &Painter,
     bounds: Rect,
@@ -78,34 +77,17 @@ impl App {
             let (bounds, heading) =
                 ui.allocate_exact_size(vec2(width.max(0.), 36.), Sense::hover());
             let p = ui.painter();
-            let c = colors();
-            let count =
-                p.layout_no_wrap(self.visible.len().to_string(), theme::semibold(13.), c.glow);
-            let badge = count.size() + vec2(16., 6.);
-            let (name, cut) = title_semibold(
-                p,
-                bounds.with_max_x(bounds.right() - badge.x - 10.),
-                &self.filter,
-                PEARL,
-                if compact { 21. } else { 24.5 },
-            );
-            let rect = theme::snap_rect(
-                p,
-                Align2::LEFT_CENTER.anchor_size(name.right_center() + vec2(10., 0.), badge),
-            );
-            p.rect(
-                rect,
-                badge.y * 0.5,
-                c.surface_deep,
-                Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.38)),
-                StrokeKind::Inside,
-            );
-            p.galley(
-                theme::snap_pos(p, rect.center() - count.size() * 0.5),
-                count,
-                c.glow,
-            );
-            if cut {
+            let size = if compact { 21. } else { 24.5 };
+            let mut name = bounds;
+            let logo = self.logos.get(self.filter.as_str());
+            if let Some(logo) = logo {
+                name.min.x = logo.paint(p, bounds, PEARL, size).right() + 10.;
+                heading.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &self.filter));
+            }
+            // Wordmarks spell the name already; symbols keep it beside them.
+            if logo.is_none_or(|logo| logo.symbol)
+                && title_semibold(p, name, &self.filter, PEARL, size).1
+            {
                 heading.on_hover_text(&self.filter);
             }
 

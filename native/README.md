@@ -75,7 +75,8 @@ The Rust app saves its own changes in
   and favorite status from the source and takes the game off its page.
   Renaming leaves the filename intact.
 - The sidebar lists sources in two groups: **Consoles** for emulated games,
-  and **Windows** for added programs and store games.
+  and **Windows** for added programs and store games. An open console's or
+  store's tab shows its logo at the top.
 - Make your own sidebar tabs with **+** beside **Pages**. Right-click a card
   and choose **Move to page** to put it on one, or **New page…** there to make
   a page for it. A game is on one page at a time and leaves its console's or
