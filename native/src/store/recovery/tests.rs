@@ -770,6 +770,21 @@ fn a_change_waits_for_a_write_from_another_thread() {
 }
 
 #[test]
+fn opening_waits_for_an_upgrade_that_takes_a_while() {
+    let folder = tempdir().unwrap();
+    let path = folder.path().join("library.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    db.0.execute_batch("DROP TABLE settings; PRAGMA user_version=12;")
+        .unwrap();
+    // Holds the lock as an upgrade does while it saves a large library's backup.
+    let tx = db.0.transaction().unwrap();
+    let other = std::thread::spawn(move || Store::open(&path).map(drop).map_err(|e| e.to_string()));
+    std::thread::sleep(Duration::from_millis(2500));
+    tx.commit().unwrap();
+    other.join().unwrap().unwrap();
+}
+
+#[test]
 fn v12_upgrade_adds_an_accent_that_a_backup_restores() {
     let dir = tempdir().unwrap();
     let root = dir.path();
