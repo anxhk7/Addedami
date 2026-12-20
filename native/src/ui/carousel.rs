@@ -22,9 +22,12 @@ const WHEEL_STEP: f32 = 60.0;
 const GLIDE_SECONDS: f32 = 0.065;
 /// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
 const STRIPS: usize = 8;
-/// Height reserved below the stage for the title, metadata pill, and play controls.
-const CAPTION_HEIGHT: f32 = 132.0;
-const COMPACT_CAPTION_HEIGHT: f32 = 104.0;
+/// Height reserved below the stage for the title, the source and the position track.
+const CAPTION_HEIGHT: f32 = 104.0;
+const COMPACT_CAPTION_HEIGHT: f32 = 84.0;
+/// Room under the caption for the keyboard and controller hints, kept for the
+/// mouse too so the carousel does not jump when the input changes.
+const HINT_ROOM: f32 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoverLayout {
@@ -183,6 +186,30 @@ pub fn wheel_frame(carried: f32, deltas: impl IntoIterator<Item = f32>) -> Wheel
     )
 }
 
+/// This frame's wheel turns in points, either axis, positive toward the next.
+pub(super) fn wheel_deltas(ui: &Ui) -> Vec<f32> {
+    ui.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|event| match event {
+                Event::MouseWheel { unit, delta, .. } => {
+                    let scale = match unit {
+                        MouseWheelUnit::Point => 1.0,
+                        MouseWheelUnit::Line | MouseWheelUnit::Page => WHEEL_STEP,
+                    };
+                    let axis = if delta.x.abs() > delta.y.abs() {
+                        delta.x
+                    } else {
+                        delta.y
+                    };
+                    Some(-axis * scale)
+                }
+                _ => None,
+            })
+            .collect()
+    })
+}
+
 #[derive(Clone, Copy)]
 struct CaseGeometry {
     stage_center_x: f32,
@@ -329,11 +356,12 @@ impl App {
 
         let avail = ui.available_size();
         let compact_caption = avail.y < 250.0;
-        let caption_height = if compact_caption {
-            COMPACT_CAPTION_HEIGHT
-        } else {
-            CAPTION_HEIGHT
-        };
+        let caption_height = HINT_ROOM
+            + if compact_caption {
+                COMPACT_CAPTION_HEIGHT
+            } else {
+                CAPTION_HEIGHT
+            };
         let min_stage = (avail.y - caption_height).clamp(72.0, 160.0);
         let stage_height = (avail.y - caption_height).clamp(min_stage, MAX_STAGE);
         let total_height = stage_height + caption_height;
@@ -378,27 +406,7 @@ impl App {
                     .is_some_and(|p| stage_rect.contains(p))
             })
         {
-            let deltas: Vec<f32> = ui.input(|i| {
-                i.events
-                    .iter()
-                    .filter_map(|event| match event {
-                        Event::MouseWheel { unit, delta, .. } => {
-                            let scale = match unit {
-                                MouseWheelUnit::Point => 1.0,
-                                MouseWheelUnit::Line | MouseWheelUnit::Page => WHEEL_STEP,
-                            };
-                            let axis = if delta.x.abs() > delta.y.abs() {
-                                delta.x
-                            } else {
-                                delta.y
-                            };
-                            Some(-axis * scale)
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            });
-            let step = wheel_frame(self.carousel.wheel, deltas);
+            let step = wheel_frame(self.carousel.wheel, wheel_deltas(ui));
             self.carousel.wheel = step.left;
             if step.steps != 0 {
                 self.cursor.pos = (self.cursor.pos as isize + step.steps as isize)
@@ -455,13 +463,12 @@ impl App {
         for slot in order {
             let index = self.visible[slot];
             let offset = slot as f32 - position;
-            let (cover_tex, icon_tex, chosen) = {
+            let (cover_tex, icon_tex) = {
                 let game = &self.lib.games[index];
                 let art = self.art.as_mut().and_then(|a| a.get(index, game));
                 (
                     art.and_then(|a| a.cover.clone()),
                     art.and_then(|a| a.icon.clone()),
-                    art.is_some_and(|a| a.chosen),
                 )
             };
             if slot == target {
@@ -549,7 +556,7 @@ impl App {
                     StrokeKind::Outside,
                 );
             }
-            let active_border = (is_center && self.cursor.area == Area::Grid)
+            let active_border = (is_center && self.cursor.area != Area::Bar)
                 || response.has_focus()
                 || (self.cursor.area == Area::Mouse && response.hovered());
             let stroke = if active_border {
@@ -582,13 +589,9 @@ impl App {
             } else if response.secondary_clicked() {
                 self.cursor.pos = slot;
             }
-            let has_problem = self
-                .art
-                .as_ref()
-                .is_some_and(|a| a.problem(index).is_some());
             if self.scan.is_none() {
                 response.context_menu(|ui| {
-                    self.game_context_menu(ui, index, chosen, has_problem, &mut actions);
+                    self.game_context_menu(ui, index, &mut actions);
                 });
             }
             if self.cursor.area == Area::Mouse && response.hovered() {
@@ -601,130 +604,81 @@ impl App {
 
         let center_index = self.visible[target];
         let title = self.lib.games[center_index].name.clone();
-        let gamepad = self.cursor.gamepad;
-        ui.add_space(if compact_caption { 4.0 } else { 10.0 });
+        // One platform's games need no source; a mix names each one.
+        let mixed = self.many_sources();
+        let source = catalog::system_name(self.lib.games[center_index].system);
+        let c = colors();
+        ui.add_space(if compact_caption { 4.0 } else { 12.0 });
         ui.vertical_centered(|ui| {
+            // Spacing is explicit so the caption matches the height reserved for it.
+            ui.spacing_mut().item_spacing.y = 0.;
             let mut job = egui::text::LayoutJob::simple_singleline(
-                title,
-                theme::semibold(if compact_caption { 18.5 } else { 21.5 }),
-                colors().text,
-            );
-            job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
-            job.wrap.max_rows = 1;
-            ui.label(job)
-                .on_hover_text(&self.lib.games[center_index].name);
-            let source = catalog::system_name(self.lib.games[center_index].system);
-            let count = format!("{} of {}", target + 1, len);
-            let p = ui.painter();
-            let c = colors();
-            let meta_size = if compact_caption { 12. } else { 13. };
-            let source = p.layout_no_wrap(
-                source.into(),
-                theme::semibold(meta_size),
-                c.text.gamma_multiply(0.9),
-            );
-            let count = p.layout_no_wrap(count, FontId::proportional(meta_size), c.muted);
-            let icon_width = if center_icon.is_some() { 24. } else { 0. };
-            let width = icon_width + source.size().x + 22. + count.size().x + 24.;
-            let pill_h = if compact_caption { 22. } else { 25. };
-            let (row, _) = ui.allocate_exact_size(vec2(width, pill_h), Sense::hover());
-            let pill = theme::snap_rect(ui.painter(), row);
-            ui.painter().rect(
-                pill,
-                pill_h * 0.5,
-                c.surface_deep.gamma_multiply(0.92),
-                Stroke::new(1_f32, c.outline.gamma_multiply(0.65)),
-                StrokeKind::Inside,
-            );
-            if let Some(texture) = &center_icon {
-                let slot =
-                    Rect::from_center_size(pill.left_center() + vec2(20., 0.), Vec2::splat(18.));
-                paint_icon(ui, texture, slot);
-            }
-            let start = pill.left_center() + vec2(12. + icon_width, 0.);
-            let separator = start + vec2(source.size().x + 11., 0.);
-            let p = ui.painter();
-            p.galley(
-                theme::snap_pos(p, start - vec2(0., source.size().y / 2.)),
-                source,
+                title.clone(),
+                theme::semibold(if compact_caption { 19. } else { 25. }),
                 c.text,
             );
-            p.circle_filled(separator, 1.5, c.glow.gamma_multiply(0.65));
-            p.galley(
-                theme::snap_pos(p, separator + vec2(11., -count.size().y / 2.)),
-                count,
-                c.muted,
-            );
-            ui.add_space(if compact_caption { 2. } else { 6. });
-            let ctrl_h = if compact_caption { 32. } else { 36. };
-            let (controls, _) = ui.allocate_exact_size(vec2(236., ctrl_h), Sense::hover());
-            let label = if gamepad {
-                "▶  Play  (A)"
-            } else {
-                "▶  Play  (Enter)"
-            };
-            let play = Rect::from_center_size(controls.center(), vec2(142., ctrl_h));
-            if ui.place(play, theme::primary(label)).clicked() {
-                actions.clicked = Some(center_index);
-            }
-            for (side, name, next) in [
-                (-1., "Previous game", target.saturating_sub(1)),
-                (1., "Next game", (target + 1).min(len - 1)),
-            ] {
-                let center = controls.center() + vec2(side * 99., 0.);
-                let rect = Rect::from_center_size(center, Vec2::splat(ctrl_h));
-                let enabled = target != next;
-                let response = ui.interact(
-                    rect,
-                    Id::new(name),
-                    if enabled {
-                        Sense::click()
-                    } else {
-                        Sense::hover()
-                    },
-                );
-                let visuals = ui.style().interact(&response);
-                response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
-                let stroke = if enabled {
-                    if response.hovered() || response.has_focus() {
-                        Stroke::new(1.25_f32, c.glow)
-                    } else {
-                        Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.45))
-                    }
-                } else {
-                    Stroke::new(1_f32, c.outline.gamma_multiply(0.35))
-                };
-                let fill = if enabled {
-                    visuals.weak_bg_fill
-                } else {
-                    c.surface_deep.gamma_multiply(0.75)
-                };
+            job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 720.0);
+            job.wrap.max_rows = 1;
+            ui.label(job).on_hover_text(&title);
+            let (row, _) = ui.allocate_exact_size(vec2(avail.x, 18.), Sense::hover());
+            if mixed {
+                let p = ui.painter();
+                let text = p.layout_no_wrap(source.into(), theme::semibold(12.5), c.muted);
+                let icon = if center_icon.is_some() { 20. } else { 0. };
+                let left = row.center().x - (icon + text.size().x) / 2.;
+                if let Some(texture) = &center_icon {
+                    let slot =
+                        Rect::from_center_size(pos2(left + 8., row.center().y), Vec2::splat(15.));
+                    paint_icon(ui, texture, slot);
+                }
+                let at = pos2(left + icon, row.center().y - text.size().y / 2.);
                 ui.painter()
-                    .rect(rect, 10, fill, stroke, StrokeKind::Inside);
-                if enabled {
-                    theme::paint_aero_sheen(ui.painter(), rect, 10., 18);
-                }
-                let ink = if enabled {
-                    c.text
-                } else {
-                    c.muted.gamma_multiply(0.45)
-                };
-                let tip = center + vec2(side * 2.5, 0.);
-                ui.painter().line(
-                    vec![
-                        center - vec2(side * 2.5, 5.),
-                        tip,
-                        center - vec2(side * 2.5, -5.),
-                    ],
-                    Stroke::new(1.9_f32, ink),
-                );
-                if enabled && response.on_hover_text(name).clicked() {
-                    self.cursor.pos = next;
-                }
+                    .galley(theme::snap_pos(ui.painter(), at), text, c.muted);
             }
+            ui.add_space(if compact_caption { 4. } else { 10. });
+            self.position_indicator(ui, target, len, avail.x);
         });
 
         self.apply_game_actions(ui.ctx(), actions);
+    }
+
+    /// A slim track filled up to the selected game, with its place and the
+    /// count beside it. Clicking or dragging along it jumps through the games.
+    fn position_indicator(&mut self, ui: &mut Ui, target: usize, len: usize, width: f32) {
+        let c = colors();
+        let count = format!("{} / {}", target + 1, len);
+        let label = ui
+            .painter()
+            .layout_no_wrap(count, FontId::proportional(13.5), c.muted);
+        let track_width = (width * 0.36).clamp(120., 420.);
+        let size = vec2(track_width + 16. + label.size().x, 22.);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let track = Rect::from_min_size(rect.left_center() - vec2(0., 2.), vec2(track_width, 4.));
+        let response = ui
+            .interact(
+                track.expand2(vec2(6., 9.)),
+                Id::new("carousel position"),
+                Sense::click_and_drag(),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, true, "Game"));
+        let last = len.saturating_sub(1).max(1) as f32;
+        if let Some(pointer) = response.interact_pointer_pos()
+            && (response.clicked() || response.dragged())
+        {
+            let t = ((pointer.x - track.left()) / track.width()).clamp(0., 1.);
+            self.cursor.pos = (t * last).round() as usize;
+        }
+        let t = if len > 1 { target as f32 / last } else { 1. };
+        let p = ui.painter();
+        p.rect_filled(track, 2, c.outline.gamma_multiply(0.6));
+        let filled = track.with_max_x(track.left() + track.width() * t);
+        p.rect_filled(filled, 2, c.glow);
+        let knob = pos2(filled.right(), track.center().y);
+        let lit = response.hovered() || response.dragged();
+        p.circle_filled(knob, if lit { 7. } else { 6. }, c.glow);
+        let at = pos2(track.right() + 16., rect.center().y - label.size().y / 2.);
+        p.galley(theme::snap_pos(p, at), label, c.muted);
     }
 }
 

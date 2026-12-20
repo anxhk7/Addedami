@@ -84,12 +84,32 @@ pub enum Appearance {
     System,
 }
 
+/// How large covers are in Grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CoverSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl CoverSize {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Small => "Small",
+            Self::Medium => "Medium",
+            Self::Large => "Large",
+        }
+    }
+}
+
 /// What can be chosen for each view, or for the whole app.
 pub enum ViewChoice {
     Layout(ViewLayout),
     Sort(ViewSort),
     Accent([u8; 3]),
     Appearance(Appearance),
+    CoverSize(CoverSize),
 }
 
 pub const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
@@ -446,6 +466,7 @@ impl ViewSaver {
                                 ViewChoice::Appearance(appearance) => {
                                     db.save_appearance(appearance)
                                 }
+                                ViewChoice::CoverSize(size) => db.save_cover_size(size),
                             };
                             if let Err(err) = saved {
                                 let _ = report.send(err.to_string());
@@ -499,6 +520,12 @@ pub fn saved_accent(location: &Location) -> [u8; 3] {
 pub fn saved_appearance(location: &Location) -> Appearance {
     let path = location.root().map(|root| root.join("library.sqlite3"));
     path.and_then(|path| Store::reader(&path).ok()?.appearance().ok()?)
+        .unwrap_or_default()
+}
+
+pub fn saved_cover_size(location: &Location) -> CoverSize {
+    let path = location.root().map(|root| root.join("library.sqlite3"));
+    path.and_then(|path| Store::reader(&path).ok()?.cover_size().ok())
         .unwrap_or_default()
 }
 
@@ -1058,6 +1085,40 @@ impl Store {
         } else {
             self.0
                 .execute("DELETE FROM settings WHERE id='appearance'", [])?;
+        }
+        Ok(())
+    }
+
+    pub fn cover_size(&self) -> Result<CoverSize> {
+        let saved: Option<String> = self
+            .0
+            .query_row(
+                "SELECT value FROM settings WHERE id='cover_size'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(match saved.as_deref() {
+            Some("small") => CoverSize::Small,
+            Some("large") => CoverSize::Large,
+            _ => CoverSize::Medium,
+        })
+    }
+
+    pub fn save_cover_size(&self, size: CoverSize) -> Result<()> {
+        let value = match size {
+            CoverSize::Small => Some("small"),
+            CoverSize::Medium => None,
+            CoverSize::Large => Some("large"),
+        };
+        if let Some(value) = value {
+            self.0.execute(
+                "INSERT OR REPLACE INTO settings VALUES ('cover_size',?)",
+                [value],
+            )?;
+        } else {
+            self.0
+                .execute("DELETE FROM settings WHERE id='cover_size'", [])?;
         }
         Ok(())
     }

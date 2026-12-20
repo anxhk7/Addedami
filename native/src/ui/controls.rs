@@ -113,39 +113,6 @@ impl App {
         }
     }
 
-    fn switch_view(&mut self, action: Action) {
-        use Action::*;
-        let views: Vec<_> = VIEWS
-            .into_iter()
-            .chain(self.lib.pages.iter().map(|page| page.name.as_str()))
-            .chain(self.sources().map(|(name, _)| name))
-            .collect();
-        let at = views
-            .iter()
-            .position(|&view| view == self.filter)
-            .unwrap_or(0);
-        let last = views.len() - 1;
-        let target = match action {
-            Up => at.saturating_sub(1),
-            Down => (at + 1).min(last),
-            First => 0,
-            Last => last,
-            // Shoulder buttons skip Favorites and Hidden. Both remain
-            // available through the sidebar even when they are empty.
-            Next if at == last || last < 3 => 0,
-            Next => (at + 1).max(3),
-            Previous if at == 0 && last >= 3 => last,
-            Previous if at <= 3 => 0,
-            Previous => at - 1,
-            _ => return,
-        };
-        if at != target {
-            self.filter = views[target].to_owned();
-            self.filter_games();
-        }
-        self.cursor.reveal_filter = true;
-    }
-
     pub(super) fn navigate(&mut self, ctx: &Context) {
         use Action::*;
         let Some(action) = self.input.pending.take() else {
@@ -158,7 +125,7 @@ impl App {
             return;
         }
         if self.input.arrange {
-            if self.confirm.is_none() && self.cursor.area != Area::Sidebar {
+            if self.confirm.is_none() && self.cursor.area != Area::Bar {
                 self.arrange_step(ctx, action);
             }
             return;
@@ -179,44 +146,66 @@ impl App {
             }
             return;
         }
-        if action == ToggleLayout {
-            self.toggle_layout();
-            return;
-        }
-        if matches!(action, Next | Previous) {
-            self.switch_view(action);
-            self.cursor.grid();
-            return;
+        match action {
+            ToggleLayout => return self.toggle_layout(),
+            Menu => {
+                self.open_menu = true;
+                return;
+            }
+            Search => {
+                ctx.memory_mut(|m| m.request_focus(Id::new(SEARCH)));
+                return;
+            }
+            Next | Previous => {
+                self.step_platform(if action == Next { 1 } else { -1 });
+                if self.cursor.area == Area::Bar {
+                    self.cursor.bar(self.platform_stop());
+                } else {
+                    self.cursor.grid();
+                }
+                return;
+            }
+            _ => {}
         }
         if action == Back {
-            if self.cursor.area != Area::Sidebar && self.selection.take().is_some() {
+            if self.cursor.area != Area::Bar && self.selection.take().is_some() {
                 return;
             }
             if !self.query.is_empty() {
                 self.query.clear();
                 self.filter_games();
                 self.cursor.grid();
-            } else if self.cursor.area == Area::Sidebar {
-                self.filter = "All games".into();
-                self.filter_games();
+            } else if self.cursor.area == Area::Bar {
                 self.cursor.grid();
             } else {
-                self.cursor.sidebar();
+                self.cursor.bar(self.platform_stop());
             }
             return;
         }
-        if self.cursor.area == Area::Sidebar {
+        if self.cursor.area == Area::Bar {
             match action {
-                Right | Accept => self.cursor.grid(),
-                _ => self.switch_view(action),
+                Accept => {
+                    let stop = self.stop(self.cursor.stop);
+                    self.activate(ctx, stop);
+                }
+                Up if !self.visible.is_empty() => self.cursor.grid(),
+                Left | Right | First | Last => {
+                    self.cursor.step_bar(action, self.stops());
+                }
+                _ => {}
             }
             return;
         }
-        let active_game = self.cursor.area == Area::Grid
-            || (self.cursor.area == Area::Mouse && self.layout() == store::ViewLayout::Carousel);
+        let carousel = self.layout() == store::ViewLayout::Carousel;
+        if matches!(action, PageUp | PageDown) {
+            self.cursor.page(action, self.visible.len(), carousel);
+            return;
+        }
+        let active_game =
+            self.cursor.area == Area::Grid || (self.cursor.area == Area::Mouse && carousel);
         if active_game && matches!(action, Accept | Favorite | Details) {
             let Some(&index) = self.visible.get(self.cursor.pos) else {
-                self.cursor.sidebar();
+                self.cursor.bar(self.platform_stop());
                 return;
             };
             if self.selection.is_some() {
@@ -243,15 +232,20 @@ impl App {
             }
             return;
         }
-        if self.layout() == store::ViewLayout::Carousel {
+        if carousel {
             self.cursor.step_carousel(action, self.visible.len());
         } else {
             self.cursor.step(action, self.visible.len());
         }
+        if self.cursor.area == Area::Bar {
+            self.cursor.bar(self.platform_stop());
+        }
     }
 
-    pub(super) fn hints(&self, ui: &mut Ui) {
-        let sidebar = self.cursor.area == Area::Sidebar;
+    /// What the keys and buttons do here, over the library's lower right
+    /// corner while the keyboard or a controller is in use.
+    pub(super) fn hints(&self, ui: &Ui) {
+        let in_bar = self.cursor.area == Area::Bar;
         let gamepad = self.cursor.gamepad;
         let key = |keyboard, pad| if gamepad { pad } else { keyboard };
         let other_layout = if self.layout() == store::ViewLayout::Carousel {
@@ -259,105 +253,99 @@ impl App {
         } else {
             "Carousel"
         };
-        ui.horizontal_wrapped(|ui| {
-            // Keep a shortcut with its description when the hint bar wraps.
-            ui.spacing_mut().item_spacing = vec2(12., 5.);
-            let mut hint = |button: &str, description: &str| {
-                let c = colors();
-                let key = ui
-                    .painter()
-                    .layout_no_wrap(button.into(), theme::semibold(11.5), c.glow);
-                let label = ui.painter().layout_no_wrap(
-                    description.into(),
-                    FontId::proportional(13.),
-                    c.muted,
-                );
-                let key_width = key.size().x + 14.;
-                let size = vec2(key_width + 6. + label.size().x, 23.);
-                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                let badge =
-                    theme::snap_rect(ui.painter(), rect.with_max_x(rect.left() + key_width));
-                let p = ui.painter();
-                // Tactile keycap with subtle bottom depth lip and top specular edge.
-                p.rect_filled(
-                    badge.translate(vec2(0., 1.5)),
-                    6,
-                    Color32::from_black_alpha(110),
-                );
-                p.rect(
-                    badge,
-                    6,
-                    c.surface,
-                    Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.42)),
-                    StrokeKind::Inside,
-                );
-                p.hline(
-                    (badge.left() + 4.)..=(badge.right() - 4.),
-                    badge.top() + 1.,
-                    Stroke::new(1_f32, Color32::from_white_alpha(36)),
-                );
-                p.galley(
-                    theme::snap_pos(p, badge.center() - key.size() / 2.),
-                    key,
-                    c.glow,
-                );
-                p.galley(
-                    theme::snap_pos(p, badge.right_center() + vec2(6., -label.size().y / 2.)),
-                    label,
-                    c.muted,
-                );
-            };
-            if sidebar {
-                hint(key("↑ ↓", "D-pad"), "Browse");
-                hint(key("Enter", "A"), "Games");
-                if !self.lib.recovery_needed {
-                    hint(key("V", "View"), other_layout);
-                }
-                hint(
-                    key("Esc", "B"),
-                    if self.query.is_empty() {
-                        "All games"
-                    } else {
-                        "Clear search"
+        let mut hints = vec![];
+        if in_bar {
+            hints.push((key("Enter", "A"), "Open"));
+            hints.push((key("Esc", "B"), "Games"));
+        } else {
+            if let Some(&index) = self.visible.get(self.cursor.pos) {
+                hints.push((
+                    key("Enter", "A"),
+                    match &self.selection {
+                        None => "Play",
+                        Some(s) if s.ticked.contains(&index) => "Deselect",
+                        Some(_) => "Select",
                     },
-                );
-            } else {
-                if let Some(&index) = self.visible.get(self.cursor.pos) {
-                    hint(
-                        key("Enter", "A"),
-                        match &self.selection {
-                            None => "Play",
-                            Some(s) if s.ticked.contains(&index) => "Deselect",
-                            Some(_) => "Select",
-                        },
-                    );
-                    if self.selection.is_none() {
-                        hint(key("I", "Y"), "Details");
-                        let favorite = self.lib.games[index].favorite;
-                        hint(
-                            key("F", "X"),
-                            if favorite { "Unfavorite" } else { "Favorite" },
-                        );
-                    }
+                ));
+                if self.selection.is_none() {
+                    let favorite = self.lib.games[index].favorite;
+                    hints.push((
+                        key("F", "X"),
+                        if favorite { "Unfavorite" } else { "Favorite" },
+                    ));
                 }
-                if !self.lib.recovery_needed {
-                    hint(key("V", "View"), other_layout);
-                }
-                if !gamepad && self.own_order() && self.visible.len() > 1 {
-                    hint("Alt + arrows", "Move");
-                }
-                hint(key("PgUp/PgDn", "LB / RB"), "Tabs");
-                hint(
-                    key("Esc", "B"),
-                    if self.selection.is_some() {
-                        "Stop selecting"
-                    } else if self.query.is_empty() {
-                        "Sidebar"
-                    } else {
-                        "Clear search"
-                    },
-                );
             }
-        });
+            hints.push((key("Ctrl+F", "Y"), "Search"));
+            hints.push((key("M", "Menu"), "Options"));
+            if !self.lib.recovery_needed {
+                hints.push((key("V", "View"), other_layout));
+            }
+            if !gamepad && self.own_order() && self.visible.len() > 1 {
+                hints.push(("Alt + arrows", "Move"));
+            }
+            hints.push((
+                key("Esc", "B"),
+                if self.selection.is_some() {
+                    "Stop selecting"
+                } else if self.query.is_empty() {
+                    "Platforms"
+                } else {
+                    "Clear search"
+                },
+            ));
+        }
+        let c = colors();
+        egui::Area::new(Id::new("hints"))
+            .order(Order::Foreground)
+            .interactable(false)
+            .anchor(Align2::RIGHT_BOTTOM, vec2(-24., -(bar::BAR_HEIGHT + 10.)))
+            .show(ui.ctx(), |ui| {
+                Frame::new()
+                    .fill(c.panel.gamma_multiply(0.94))
+                    .stroke(Stroke::new(1_f32, c.outline.gamma_multiply(0.6)))
+                    .corner_radius(10)
+                    .inner_margin(Margin::symmetric(12, 7))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(12., 0.);
+                            for (button, description) in hints {
+                                hint(ui, button, description);
+                            }
+                        });
+                    });
+            });
     }
+}
+
+/// A key or button and what it does.
+fn hint(ui: &mut Ui, button: &str, description: &str) {
+    let c = colors();
+    let key = ui
+        .painter()
+        .layout_no_wrap(button.into(), theme::semibold(11.5), c.glow);
+    let label = ui
+        .painter()
+        .layout_no_wrap(description.into(), FontId::proportional(13.), c.muted);
+    let key_width = key.size().x + 14.;
+    let size = vec2(key_width + 6. + label.size().x, 23.);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let badge = theme::snap_rect(ui.painter(), rect.with_max_x(rect.left() + key_width));
+    let p = ui.painter();
+    p.rect(
+        badge,
+        6,
+        c.surface,
+        Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.42)),
+        StrokeKind::Inside,
+    );
+    p.galley(
+        theme::snap_pos(p, badge.center() - key.size() / 2.),
+        key,
+        c.glow,
+    );
+    p.galley(
+        theme::snap_pos(p, badge.right_center() + vec2(6., -label.size().y / 2.)),
+        label,
+        c.muted,
+    );
 }

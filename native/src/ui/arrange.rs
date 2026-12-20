@@ -120,6 +120,7 @@ impl App {
         size: Vec2,
         pitch: Vec2,
     ) {
+        let mixed = self.many_sources();
         let Some(carry) = &mut self.carry else {
             return;
         };
@@ -143,7 +144,7 @@ impl App {
                 let layer = LayerId::new(Order::Foreground, Id::new("carried card"));
                 ui.scope_builder(UiBuilder::new().layer_id(layer).max_rect(rect), |ui| {
                     ui.set_clip_rect(ui.ctx().content_rect());
-                    paint_card(ui, rect, carry.index, game, art, false, false, None);
+                    paint_card(ui, rect, carry.index, game, art, false, false, None, mixed);
                     let poster = rect.with_max_y(rect.bottom() - CARD_TEXT);
                     let art_rect = theme::snap_rect(ui.painter(), card_art_rect(poster, game, art));
                     ui.painter().rect_stroke(
@@ -209,9 +210,10 @@ impl App {
     fn save_order(&mut self, ctx: &Context) {
         let games = self.visible.iter().map(|&i| &self.lib.games[i]);
         let shown = games.map(|game| library::key(&game.saved_as())).collect();
-        let old = self.lib.view_orders.get(&self.filter);
+        let view = self.scope.view();
+        let old = self.lib.view_orders.get(view);
         let order = library::rearranged(old.map_or(&[], Vec::as_slice), shown);
-        self.set_order(ctx, self.filter.clone(), order);
+        self.set_order(ctx, view.to_owned(), order);
     }
 
     pub(super) fn set_order(&mut self, ctx: &Context, view: String, order: Vec<String>) {

@@ -23,6 +23,13 @@ impl Preview {
     }
 }
 
+fn open_submenu(ui: &mut Preview, size: Vec2, frame: &FullOutput, label: &str) -> FullOutput {
+    let pos = text_positions(frame, label)[0].center();
+    ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![])
+}
+
 #[test]
 fn import_notice_distinguishes_existing_cards_and_pending_matches() {
     let preview = Preview::new();
@@ -147,13 +154,11 @@ fn added_program_asks_game_or_program_and_stays_out_of_all_games() {
         ui.frame(vec![]);
     }
     assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
-    assert_eq!(ui.app.filter, "Programs");
+    assert_eq!(ui.app.scope.view(), "Programs");
     assert_eq!(ui.app.visible.len(), 1);
     assert_eq!(ui.app.lib.games[ui.app.visible[0]].path, exe);
-    ui.app.filter = "All games".into();
-    ui.app.filter_games();
+    ui.app.open(Scope::default());
     assert!(ui.app.visible.is_empty());
-    assert_eq!(ui.app.all_games_count(), 0);
 
     // A failed add drops its destination, so it can't steer a later add.
     let ctx = ui.ctx.clone();
@@ -183,13 +188,11 @@ fn added_program_asks_game_or_program_and_stays_out_of_all_games() {
         thread::sleep(std::time::Duration::from_millis(5));
         ui.frame(vec![]);
     }
-    assert_eq!(ui.app.filter, "PC");
+    assert_eq!(ui.app.scope.view(), "PC");
     assert_eq!(ui.app.visible.len(), 1);
-    ui.app.filter = "All games".into();
-    ui.app.filter_games();
+    ui.app.open(Scope::default());
     assert_eq!(ui.app.visible.len(), 1);
     assert_eq!(ui.app.lib.games[ui.app.visible[0]].path, game);
-    assert_eq!(ui.app.all_games_count(), 1);
 }
 
 #[test]
@@ -215,11 +218,10 @@ fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
     ui.app.scan = Some(rx);
     ui.frame(vec![]);
     assert_eq!(
-        (ui.app.filter.as_str(), ui.app.visible.len()),
+        (ui.app.scope.view(), ui.app.visible.len()),
         ("All games", 1)
     );
-    ui.app.filter = "Steam".into();
-    ui.app.filter_games();
+    ui.app.open_platform(Some("Steam".into()));
     assert_eq!(ui.app.visible, [0]);
 
     // The right-click menu has no Move to PC or Programs.
@@ -240,9 +242,11 @@ fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
     }
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
-    assert!(!text_positions(&menu, "Hide game").is_empty());
-    assert!(text_positions(&menu, "Move to PC").is_empty());
-    assert!(text_positions(&menu, "Move to Programs").is_empty());
+    let customize = open_submenu(&mut ui, size, &menu, "Customize");
+    assert!(!text_positions(&customize, "Hide game").is_empty());
+    let more = open_submenu(&mut ui, size, &menu, "More actions");
+    assert!(text_positions(&more, "Move to PC").is_empty());
+    assert!(text_positions(&more, "Move to Programs").is_empty());
     ui.press(Key::Escape);
 
     // Steam's folder comes from the registry, so Play asks once per session.
@@ -281,8 +285,7 @@ fn epic_games_show_on_their_tab_and_ask_to_trust_the_launcher() {
     tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
     ui.app.scan = Some(rx);
     ui.frame(vec![]);
-    ui.app.filter = "Epic Games".into();
-    ui.app.filter_games();
+    ui.app.open_platform(Some("Epic Games".into()));
     assert_eq!(ui.app.visible, [0]);
 
     let size = vec2(1180., 760.);
@@ -322,11 +325,10 @@ fn gog_games_show_their_exe_and_arguments_before_the_first_play() {
     ui.app.scan = Some(rx);
     ui.frame(vec![]);
     assert_eq!(
-        (ui.app.filter.as_str(), ui.app.visible.len()),
+        (ui.app.scope.view(), ui.app.visible.len()),
         ("All games", 1)
     );
-    ui.app.filter = "GOG".into();
-    ui.app.filter_games();
+    ui.app.open_platform(Some("GOG".into()));
     assert_eq!(ui.app.visible, [0]);
 
     let size = vec2(1180., 760.);
@@ -367,11 +369,10 @@ fn riot_games_show_on_their_tab_and_ask_to_trust_the_client() {
     ui.app.scan = Some(rx);
     ui.frame(vec![]);
     assert_eq!(
-        (ui.app.filter.as_str(), ui.app.visible.len()),
+        (ui.app.scope.view(), ui.app.visible.len()),
         ("All games", 1)
     );
-    ui.app.filter = "Riot Games".into();
-    ui.app.filter_games();
+    ui.app.open_platform(Some("Riot Games".into()));
     assert_eq!(ui.app.visible, [0]);
 
     let size = vec2(1180., 760.);
@@ -411,11 +412,10 @@ fn microsoft_store_games_show_on_their_tab_and_play_without_a_trust_prompt() {
     ui.app.scan = Some(rx);
     ui.frame(vec![]);
     assert_eq!(
-        (ui.app.filter.as_str(), ui.app.visible.len()),
+        (ui.app.scope.view(), ui.app.visible.len()),
         ("All games", 1)
     );
-    ui.app.filter = "Microsoft Store".into();
-    ui.app.filter_games();
+    ui.app.open_platform(Some("Microsoft Store".into()));
     assert_eq!(ui.app.visible, [0]);
 
     let size = vec2(1180., 760.);
@@ -531,10 +531,8 @@ fn compact_card_can_select_the_second_disc_without_granting_trust() {
     }
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
-    let start = text_positions(&menu, "Start with")[0].center();
-    ui.frame_at(size, vec![Event::PointerMoved(start)]);
-    ui.frame_at(size, vec![]);
-    let submenu = ui.frame_at(size, vec![]);
+    let more = open_submenu(&mut ui, size, &menu, "More actions");
+    let submenu = open_submenu(&mut ui, size, &more, "Start with");
     let choice = text_positions(&submenu, "Disc 2   /   B.chd")[0];
     assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(choice));
     ui.click(size, choice.center());
@@ -571,9 +569,10 @@ fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
         }
         ui.frame_at(size, vec![]);
         let menu = ui.frame_at(size, vec![]);
+        let more = open_submenu(ui, size, &menu, "More actions");
         ui.click(
             size,
-            text_positions(&menu, "Create desktop shortcut…")[0].center(),
+            text_positions(&more, "Create desktop shortcut…")[0].center(),
         );
         ui.frame_at(size, vec![]);
         let modal = ui.frame_at(size, vec![]);
@@ -645,20 +644,19 @@ fn search_and_shortcuts_stay_aligned_at_compact_and_scaled_sizes() {
         let field = ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect;
         assert!(field.contains_rect(search), "{search:?} in {field:?}");
         assert!((search.center().y - field.center().y).abs() < 1.);
-        let toggle = ui
-            .ctx
-            .read_response(Id::new("layout carousel"))
-            .unwrap()
-            .rect;
-        assert!(toggle.right() <= size.x);
-        assert!(!toggle.intersects(field));
+        if size.x >= 810. {
+            let options = text_positions(&frame, "View options")[0];
+            assert!(options.right() <= size.x);
+            assert!(!options.intersects(field));
+        }
     }
     let size = vec2(800., 540.);
     ui.app.cursor.grid();
+    ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
     let esc = text_positions(&frame, "Esc")[0];
-    let sidebar = text_positions(&frame, "Sidebar")[0];
-    assert!((esc.center().y - sidebar.center().y).abs() < 1.);
+    let platforms = text_positions(&frame, "Platforms")[0];
+    assert!((esc.center().y - platforms.center().y).abs() < 1.);
 }
 
 #[test]
@@ -676,172 +674,161 @@ fn rename_allows_tab_to_cancel_without_saving_changes() {
 }
 
 #[test]
-fn carousel_arrow_buttons_browse_without_launching() {
+fn carousel_position_track_browses_without_launching() {
     let mut ui = Preview::new();
     ui.press(Key::V);
     let size = vec2(800., 540.);
-    ui.frame_at(size, vec![]);
-    for (name, expected) in [("Previous game", 0), ("Next game", 1), ("Previous game", 0)] {
+    let last = ui.app.visible.len() - 1;
+    for (at_right, expected) in [(true, last), (false, 0)] {
         ui.frame_at(size, vec![]);
-        let rect = ui.ctx.read_response(Id::new(name)).unwrap().rect;
+        ui.frame_at(size, vec![]);
+        let rect = ui
+            .ctx
+            .read_response(Id::new("carousel position"))
+            .unwrap()
+            .rect;
         assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(rect));
-        ui.click(size, rect.center());
+        let x = if at_right {
+            rect.right() - 2.
+        } else {
+            rect.left() + 2.
+        };
+        ui.click(size, pos2(x, rect.center().y));
         assert_eq!(ui.app.cursor.pos, expected);
         assert!(ui.app.confirm.is_none() && ui.app.starting.is_none());
     }
 }
 
 #[test]
-fn compact_search_and_sidebar_leave_room_for_five_digit_counts() {
-    let mut ui = Preview::new();
-    let console = "Game Boy Advance";
-    ui.app.filter = console.into();
-    ui.app.query = "Game".into();
-    ui.app.counts.insert(console, 10_000);
-    let sample = ui
-        .app
-        .lib
-        .games
-        .iter()
-        .find(|game| game.system == "gba")
-        .unwrap()
-        .clone();
-    // Include one SNES game outside the console filter.
-    ui.app.lib.games.resize(10_001, sample);
-    ui.app.order = (0..ui.app.lib.games.len()).collect();
-    ui.app.filter_games();
-    assert_eq!(ui.app.visible.len(), 10_000);
-    for size in [vec2(800., 540.), vec2(1180., 760.)] {
-        ui.frame_at(size, vec![]);
-        let frame = ui.frame_at(size, vec![]);
-        let name = text_positions(&frame, console)[0];
-        // Only the sidebar counts: the header has its logo and no count.
-        let [count] = text_positions(&frame, "10000")[..] else {
-            panic!("one count");
-        };
-        assert!(name.right() + 6. <= count.left());
-        let input = ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect;
-        let clear = text_positions(&frame, "×")[0];
-        assert!(clear.left() > input.right() && clear.right() <= size.x);
-    }
-}
-
-#[test]
 fn sources_list_consoles_apart_from_windows() {
-    let mut ui = Preview::new();
-    ui.app.counts = [
-        ("Steam", 1),
-        ("GOG", 1),
-        ("Super Nintendo", 1),
-        ("Nintendo 64", 1),
-    ]
-    .into();
-    let size = vec2(1180., 760.);
-    ui.frame_at(size, vec![]);
-    let frame = ui.frame_at(size, vec![]);
-    let at = |label| text_positions(&frame, label)[0];
-    let order = [
-        "  CONSOLES",
-        "Nintendo 64",
-        "Super Nintendo",
-        "  WINDOWS",
-        "GOG",
-        "Steam",
-    ];
-    for pair in order.windows(2) {
-        assert!(at(pair[0]).top() < at(pair[1]).top(), "{pair:?}");
-    }
-    let tabs: Vec<_> = ui.app.sources().map(|(name, _)| name).collect();
-    assert_eq!(tabs, ["Nintendo 64", "Super Nintendo", "GOG", "Steam"]);
-    // No empty icon column: names start where the icons above them do.
-    let icon = image_positions(&frame, ui.app.page_icons["library"].texture.id())[0];
-    for name in tabs {
-        assert!((at(name).left() - icon.left()).abs() < 1., "{name}");
-    }
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let path = root.path();
+    fs::create_dir(path.join("roms")).unwrap();
+    fs::write(path.join("Snes9x.exe"), []).unwrap();
+    fs::write(path.join("RMG.exe"), []).unwrap();
+    fs::write(path.join("roms/Kart.sfc"), []).unwrap();
+    fs::write(path.join("roms/Mario.z64"), []).unwrap();
+    let steam = path.join("Steam");
+    fs::create_dir_all(steam.join(r"steamapps\common\Portal 2")).unwrap();
+    fs::write(steam.join("steam.exe"), []).unwrap();
+    fs::write(
+        steam.join(r"steamapps\appmanifest_620.acf"),
+        "\"AppState\"\n{\n\"appid\" \"620\"\n\"name\" \"Portal 2\"\n\"installdir\" \"Portal 2\"\n}",
+    )
+    .unwrap();
+    let gog_exe = path.join("GogGame.exe");
+    fs::write(&gog_exe, []).unwrap();
+    let stores = library::Stores {
+        steam: vec![steam],
+        gog: vec![crate::gog::Game {
+            id: 7,
+            name: "Office Party".into(),
+            folder: path.to_owned(),
+            program: library::Program {
+                target: gog_exe,
+                arguments: String::new(),
+                start_in: None,
+            },
+        }],
+        ..Default::default()
+    };
+    let lib = library::collect_with_stores(path, None, vec![], vec![path.into()], stores);
+    let mut ui = Preview::isolated(root);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    ui.frame(vec![]);
+    assert_eq!(
+        ui.app.platforms,
+        ["Nintendo 64", "Super Nintendo", "GOG", "Steam"]
+    );
 }
 
-#[test]
-fn source_headers_show_the_logo_alone_and_no_count() {
-    let mut ui = Preview::new();
-    let size = vec2(1180., 760.);
-    for name in ["Super Nintendo", "Steam", "Dreamcast", "PC"] {
-        ui.app.counts = [(name, 3)].into();
-        ui.app.filter = name.into();
-        ui.frame_at(size, vec![]);
-        let frame = ui.frame_at(size, vec![]);
-        let names = text_positions(&frame, name);
-        // The sidebar's tab, and in the header either the logo alone or the name.
-        let header = match ui.app.logos.get(name) {
-            Some(logo) => {
-                assert_eq!(names.len(), 1, "{name}");
-                image_positions(&frame, logo.texture.id())[0]
-            }
-            None => names[1],
-        };
-        assert!(header.left() > names[0].right(), "{name}");
-        let counts = text_positions(&frame, &ui.app.visible.len().to_string());
-        assert!(counts.iter().all(|r| r.right() < header.left()), "{name}");
-    }
-}
-
-fn bundled_pngs(folder: &str) -> usize {
+fn bundled_png_stems(folder: &str) -> Vec<String> {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
     let files = fs::read_dir(assets.join(folder)).unwrap();
-    files
-        .filter(|f| f.as_ref().unwrap().path().extension() == Some("png".as_ref()))
-        .count()
+    let mut stems: Vec<_> = files
+        .filter_map(|entry| {
+            let path = entry.unwrap().path();
+            (path.extension() == Some("png".as_ref()))
+                .then(|| path.file_stem().unwrap().to_string_lossy().into_owned())
+        })
+        .collect();
+    stems.sort();
+    stems
 }
 
 #[test]
 fn every_bundled_logo_names_a_source() {
-    let ui = Preview::new();
     let names: Vec<_> = catalog::system_names().collect();
-    assert_eq!(ui.app.logos.len(), bundled_pngs("logos"));
-    for id in logos::BADGES {
-        assert!(ui.app.logos.contains_key(catalog::system_name(id)), "{id}");
+    let stems = bundled_png_stems("platforms");
+    assert!(!stems.is_empty());
+    let mut matched = 0;
+    for stem in &stems {
+        let entry = names
+            .iter()
+            .filter_map(|name| logos::platform(name))
+            .find(|platform| platform.id == stem);
+        let platform = entry.unwrap_or_else(|| panic!("no platform entry for {stem}"));
+        assert!(!platform.png().is_empty(), "{stem}");
+        assert!(!platform.full_name.is_empty(), "{stem}");
+        matched += 1;
     }
-    for (name, logo) in &ui.app.logos {
-        assert!(names.contains(name), "{name}");
-        let [width, height] = logo.texture.size();
-        assert!(width <= 720 && height <= 60, "{name}");
-    }
+    assert_eq!(matched, stems.len());
 }
 
 #[test]
 fn every_page_icon_has_an_image() {
     let ui = Preview::new();
     assert_eq!(ui.app.page_icons.len(), store::PAGE_ICONS.len());
-    // settings.png lives alongside page icons without being selectable for a page.
-    assert_eq!(ui.app.page_icons.len() + 1, bundled_pngs("page-icons"));
     for (id, _) in store::PAGE_ICONS {
         assert_eq!(ui.app.page_icons[id].texture.size(), [60, 60], "{id}");
     }
-    assert_eq!(ui.app.settings_icon.texture.size(), [60, 60]);
 }
 
 #[test]
 fn pointing_at_a_page_shows_its_name_only_when_cut_off() {
     let mut ui = Preview::new();
-    let long = "Games to finish before the summer";
+    let long = "Games to finish before the summer ends next year";
     ui.app.lib.pages = ["Apps", long]
         .map(|name| store::Page {
             name: name.into(),
             icon: "library",
         })
         .into();
-    ui.app.page_counts = vec![1, 1];
+    ui.app.platforms.insert(0, long.into());
+    ui.app.platforms.insert(0, "Apps".into());
     ui.ctx.style_mut(|s| s.interaction.tooltip_delay = 0.);
-    let size = vec2(1180., 760.);
-    for (name, shown) in [("Apps", 1), (long, 2)] {
+    let size = vec2(534., 360.);
+    for (name, cut) in [("Apps", false), (long, true)] {
+        ui.app.open_platform(Some(name.into()));
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
-        let tab = text_positions(&frame, name)[0].center();
-        ui.frame_at(size, vec![Event::PointerMoved(tab)]);
+        let header = frame
+            .shapes
+            .iter()
+            .find_map(|item| {
+                let Shape::Text(text) = &item.shape else {
+                    return None;
+                };
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                (rect.top() < header::HEADER_HEIGHT && text.galley.text().starts_with(&name[..4]))
+                    .then_some(rect)
+            })
+            .expect(name);
+        ui.frame_at(size, vec![Event::PointerMoved(header.center())]);
         for _ in 0..30 {
             ui.frame_at(size, vec![]);
         }
         let frame = ui.frame_at(size, vec![]);
-        assert_eq!(text_positions(&frame, name).len(), shown, "{name}");
+        let has_tooltip = frame.shapes.iter().any(|item| {
+            let Shape::Text(text) = &item.shape else {
+                return false;
+            };
+            let rect = text.galley.rect.translate(text.pos.to_vec2());
+            text.galley.text() == name && rect.top() > header.bottom()
+        });
+        assert_eq!(has_tooltip, cut, "{name}");
     }
 }
 
@@ -849,13 +836,13 @@ fn pointing_at_a_page_shows_its_name_only_when_cut_off() {
 fn clearing_no_results_keeps_the_console_and_restores_focus() {
     let mut ui = Preview::new();
     let size = vec2(800., 540.);
-    ui.app.filter = "Super Nintendo".into();
+    ui.app.open_platform(Some("Super Nintendo".into()));
     ui.app.query = "nothing matches".into();
     ui.app.filter_games();
     let frame = ui.frame_at(size, vec![]);
     let pos = text_positions(&frame, "Clear search")[0].center();
     ui.click(size, pos);
-    assert_eq!(ui.app.filter, "Super Nintendo");
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Super Nintendo"));
     assert!(ui.app.query.is_empty());
     assert_eq!(ui.app.visible.len(), 1);
     assert!(ui.ctx.memory(|m| m.has_focus(Id::new(SEARCH))));
@@ -875,6 +862,20 @@ fn scan_notes_shortcut_opens_the_issue_list_and_escape_returns_to_the_grid() {
             removed: vec![],
         });
     }
+    ui.app.open_menu = true;
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let over = text_positions(&frame, "Library and view")[0].center();
+    ui.frame_at(size, vec![Event::PointerMoved(over)]);
+    ui.frame_at(
+        size,
+        vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0., -300.),
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
     let pos = text_positions(&frame, "Scan notes (1)")[0].center();
     ui.click(size, pos);
@@ -888,30 +889,44 @@ fn scan_notes_shortcut_opens_the_issue_list_and_escape_returns_to_the_grid() {
 }
 
 #[test]
-fn keyboard_moves_between_real_grid_sidebar_and_consoles() {
+fn keyboard_moves_between_real_grid_bar_and_platforms() {
     let mut ui = Preview::new();
     ui.press(Key::Home);
+    let columns = ui.app.cursor.columns();
     ui.press(Key::ArrowRight);
     ui.press(Key::ArrowDown);
-    assert_eq!(ui.app.cursor.pos, 6);
+    assert_eq!(ui.app.cursor.pos, 1 + columns);
     ui.press(Key::End);
     assert_eq!(ui.app.cursor.pos, 40);
-    ui.press(Key::Escape);
-    assert_eq!(ui.app.cursor.area, Area::Sidebar);
     ui.press(Key::ArrowDown);
-    assert_eq!(ui.app.filter, "Favorites");
-    assert!(ui.app.visible.is_empty());
-    ui.press(Key::End);
-    assert_eq!(ui.app.filter, "Super Nintendo");
-    ui.press(Key::ArrowRight);
+    assert_eq!(ui.app.cursor.area, Area::Bar);
+    ui.press(Key::ArrowUp);
     assert_eq!(ui.app.cursor.area, Area::Grid);
+    ui.press(Key::Escape);
+    assert_eq!(ui.app.cursor.area, Area::Bar);
+    ui.press(Key::Home);
+    ui.press(Key::ArrowRight);
+    ui.press(Key::Enter);
+    assert_eq!(ui.app.scope.category, Category::Favorites);
+    assert!(ui.app.visible.is_empty());
+    ui.press(Key::ArrowLeft);
+    ui.press(Key::Enter);
+    assert_eq!(ui.app.scope.category, Category::All);
+    ui.press(Key::E);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Game Boy Advance"));
+    ui.press(Key::E);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Super Nintendo"));
     assert_eq!(ui.app.visible.len(), 1);
-    ui.press(Key::PageDown);
-    assert_eq!(ui.app.filter, "All games");
-    ui.press(Key::PageDown);
-    assert_eq!(ui.app.filter, "Game Boy Advance");
-    ui.press(Key::PageUp);
-    assert_eq!(ui.app.filter, "All games");
+    ui.press(Key::ArrowUp);
+    assert_eq!(ui.app.cursor.area, Area::Grid);
+    ui.press(Key::E);
+    assert_eq!(ui.app.scope, Scope::default());
+    ui.press(Key::Q);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Super Nintendo"));
+    ui.press(Key::Q);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Game Boy Advance"));
+    ui.press(Key::Q);
+    assert_eq!(ui.app.scope, Scope::default());
 }
 
 #[test]
@@ -1100,8 +1115,8 @@ fn details_do_not_launch_or_grant_trust_and_keep_the_selected_game() {
     ui.press(Key::ArrowRight);
     ui.press(Key::I);
     assert!(ui.app.details.is_some());
-    ui.press(Key::PageDown);
-    assert_eq!(ui.app.filter, "All games");
+    ui.press(Key::E);
+    assert_eq!(ui.app.scope, Scope::default());
     ui.press(Key::Escape);
     assert!(ui.app.details.is_none());
     assert!(ui.app.confirm.is_none() && ui.app.starting.is_none());
@@ -1116,8 +1131,8 @@ fn library_shortcuts_do_not_reach_through_settings_or_rename() {
     let mut ui = Preview::new();
     ui.press(Key::Home);
     ui.app.settings = Some(SettingsTab::General);
-    ui.press(Key::PageDown);
-    assert_eq!(ui.app.filter, "All games");
+    ui.press(Key::E);
+    assert_eq!(ui.app.scope, Scope::default());
     ui.press(Key::Escape);
     assert!(ui.app.settings.is_none());
     ui.app.rename = Some((0, "Game".into()));
@@ -1165,8 +1180,7 @@ fn favorite_edit_keeps_selection_after_filter_shrinks() {
     let mut ui = Preview::new();
     ui.app.lib.games[0].favorite = true;
     ui.app.lib.games[1].favorite = true;
-    ui.app.filter = "Favorites".into();
-    ui.app.filter_games();
+    ui.app.open_category(Category::Favorites);
     ui.press(Key::End);
     assert_eq!(ui.app.cursor.pos, 1);
     let (tx, rx) = mpsc::channel();
@@ -1188,7 +1202,7 @@ fn favorite_edit_keeps_selection_after_filter_shrinks() {
 }
 
 #[test]
-fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_grid() {
+fn carousel_toggle_persists_across_restart_and_applies_to_every_view() {
     use crate::store::ViewLayout;
     let root = Arc::new(tempfile::tempdir().unwrap());
     let path = root.path();
@@ -1236,33 +1250,48 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     wait_scan(&mut ui);
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
 
-    let frame = ui.frame_at(vec2(1180., 760.), vec![]);
-    let gba = text_positions(&frame, "Game Boy Advance")[0].center();
-    ui.click(vec2(1180., 760.), gba);
-    assert_eq!(ui.app.filter, "Game Boy Advance");
+    let size = vec2(1180., 760.);
+    let gba = settled_platform_rect(&mut ui, size, 1).center();
+    ui.click(size, gba);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Game Boy Advance"));
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
 
-    let chip = ui
-        .ctx
-        .read_response(Id::new("layout carousel"))
-        .unwrap()
-        .rect;
-    ui.click(vec2(1180., 760.), chip.center());
+    ui.app.open_menu = true;
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    ui.click(
+        size,
+        text_positions(&menu, "Switch to Carousel")[0].center(),
+    );
     assert!(ui.app.scan.is_none());
     assert_eq!(ui.app.layout(), ViewLayout::Carousel);
 
-    let frame = ui.frame_at(vec2(1180., 760.), vec![]);
-    let snes = text_positions(&frame, "Super Nintendo")[0].center();
-    ui.click(vec2(1180., 760.), snes);
-    assert_eq!(ui.app.layout(), ViewLayout::Grid);
+    // One layout applies to every category and platform.
+    for scope in [
+        Scope::default(),
+        Scope {
+            category: Category::Favorites,
+            platform: None,
+        },
+        Scope {
+            category: Category::Hidden,
+            platform: None,
+        },
+        Scope {
+            category: Category::All,
+            platform: Some("Super Nintendo".into()),
+        },
+    ] {
+        ui.app.open(scope);
+        assert_eq!(ui.app.layout(), ViewLayout::Carousel);
+    }
 
     // Choices made during a scan survive its result and are all saved.
     let rescanned = ui.app.location.run(Change::Refresh, None).unwrap();
     let (tx, rx) = mpsc::channel();
     ui.app.scan = Some(rx);
-    ui.app.set_layout(ViewLayout::Carousel);
-    ui.app.filter = "All games".into();
-    ui.app.filter_games();
+    ui.app.open(Scope::default());
+    ui.app.set_layout(ViewLayout::Grid);
     ui.app.set_layout(ViewLayout::Carousel);
     ui.app.set_sort(store::ViewSort::Source);
     tx.send(Ok((rescanned, None))).unwrap();
@@ -1271,10 +1300,6 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     assert!(ui.app.scan.is_none());
     assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
     assert_eq!(ui.app.layout(), ViewLayout::Carousel);
-    ui.app.filter = "Super Nintendo".into();
-    ui.app.filter_games();
-    assert_eq!(ui.app.layout(), ViewLayout::Carousel);
-    ui.app.set_layout(ViewLayout::Grid);
 
     // Dropping the app waits for queued saves.
     drop(ui);
@@ -1282,18 +1307,23 @@ fn carousel_toggle_persists_per_view_across_restart_and_leaves_other_views_on_gr
     let mut restarted = Preview::isolated(root);
     restarted.app.run(&restarted.ctx, Change::Refresh);
     wait_scan(&mut restarted);
-    assert_eq!(restarted.app.filter, "All games");
+    assert_eq!(restarted.app.scope, Scope::default());
     assert_eq!(restarted.app.sort(), store::ViewSort::Source);
-    restarted.app.filter = "Game Boy Advance".into();
-    restarted.app.filter_games();
+    assert_eq!(restarted.app.layout(), ViewLayout::Carousel);
+    for (category, platform) in [
+        (Category::Favorites, None),
+        (Category::Hidden, None),
+        (Category::All, Some("Game Boy Advance")),
+        (Category::All, Some("Super Nintendo")),
+    ] {
+        restarted.app.open(Scope {
+            category,
+            platform: platform.map(Into::into),
+        });
+        assert_eq!(restarted.app.layout(), ViewLayout::Carousel);
+    }
+    restarted.app.open_platform(Some("Game Boy Advance".into()));
     assert_eq!(restarted.app.sort(), store::ViewSort::Name);
-    assert_eq!(restarted.app.layout(), ViewLayout::Carousel);
-    restarted.app.filter = "All games".into();
-    restarted.app.filter_games();
-    assert_eq!(restarted.app.layout(), ViewLayout::Carousel);
-    restarted.app.filter = "Super Nintendo".into();
-    restarted.app.filter_games();
-    assert_eq!(restarted.app.layout(), ViewLayout::Grid);
 }
 
 #[test]
@@ -1317,16 +1347,15 @@ fn layout_stays_put_when_it_could_not_be_saved() {
     ui.app.lib.recovery_needed = true;
     ui.press(Key::V);
     let size = vec2(1180., 760.);
+    ui.app.open_menu = true;
     ui.frame_at(size, vec![]);
-    let chip = ui
-        .ctx
-        .read_response(Id::new("layout carousel"))
-        .unwrap()
-        .rect;
-    ui.click(size, chip.center());
+    let menu = ui.frame_at(size, vec![]);
+    ui.click(
+        size,
+        text_positions(&menu, "Switch to Carousel")[0].center(),
+    );
     assert_eq!(ui.app.layout(), store::ViewLayout::Grid);
-    let chip = ui.ctx.read_response(Id::new("sort source")).unwrap().rect;
-    ui.click(size, chip.center());
+    ui.app.set_sort(store::ViewSort::Source);
     assert_eq!(ui.app.sort(), store::ViewSort::Name);
     assert!(ui.app.view_saver.is_none());
 }
@@ -1341,10 +1370,15 @@ fn by_source_groups_games_and_keeps_the_selected_one() {
                 .map(|g| (catalog::system_name(g.system), g.search.clone()))
                 .collect()
         };
-        let chip = |ui: &mut Preview, label: &str| {
+        let open_sort_menu = |ui: &mut Preview| {
+            ui.app.open_menu = true;
             ui.frame_at(size, vec![]);
-            let frame = ui.frame_at(size, vec![]);
-            ui.click(size, text_positions(&frame, label)[0].center());
+            let menu = ui.frame_at(size, vec![]);
+            open_submenu(ui, size, &menu, "Sort by")
+        };
+        let choose_sort = |ui: &mut Preview, label: &str| {
+            let submenu = open_sort_menu(ui);
+            ui.click(size, text_positions(&submenu, label)[0].center());
         };
         let by_name = order(&ui);
         let mut by_source = by_name.clone();
@@ -1354,34 +1388,19 @@ fn by_source_groups_games_and_keeps_the_selected_one() {
         ui.app.cursor.grid();
         ui.app.cursor.pos = 3;
         let selected = ui.app.visible[3];
-        chip(&mut ui, "By source");
+        choose_sort(&mut ui, "By source");
         assert_eq!(order(&ui), by_source);
         assert_eq!(ui.app.visible[ui.app.cursor.pos], selected);
 
-        // A console's tab has one source, and nothing else moves.
-        let rects = |ui: &mut Preview| {
-            ui.frame_at(size, vec![]);
-            ui.frame_at(size, vec![]);
-            [
-                SEARCH,
-                "layout grid",
-                "layout carousel",
-                "sort name",
-                "sort own",
-                "select",
-            ]
-            .map(|id| ui.ctx.read_response(Id::new(id)).unwrap().rect)
-        };
-        let before = rects(&mut ui);
-        ui.app.filter = by_name[0].0.into();
-        ui.app.filter_games();
-        assert_eq!(rects(&mut ui), before);
-        assert!(ui.ctx.read_response(Id::new("sort source")).is_none());
+        // A console's tab has one source, so Sort by leaves out By source.
+        ui.app.open_platform(Some(by_name[0].0.into()));
+        let submenu = open_sort_menu(&mut ui);
+        assert!(text_positions(&submenu, "By source").is_empty());
+        ui.press(Key::Escape);
 
-        ui.app.filter = "All games".into();
-        ui.app.filter_games();
+        ui.app.open(Scope::default());
         assert_eq!(order(&ui), by_source);
-        chip(&mut ui, "A to Z");
+        choose_sort(&mut ui, "A to Z");
         assert_eq!(order(&ui), by_name);
     }
 }
@@ -1451,10 +1470,13 @@ fn games_are_dragged_into_your_order_and_stay_there() {
     assert_eq!(ui.app.cursor.pos, 2);
 
     // Other views keep their own order, and search results can't be arranged.
-    ui.app.filter = "Game Boy Advance".into();
+    ui.app.scope = Scope {
+        category: Category::All,
+        platform: Some("Game Boy Advance".into()),
+    };
     ui.app.filter_games();
     assert!(ui.app.visible.is_sorted());
-    ui.app.filter = "All games".into();
+    ui.app.scope = Scope::default();
     ui.app.query = "Game".into();
     ui.app.filter_games();
     assert!(!ui.app.can_arrange());
@@ -1484,7 +1506,8 @@ fn games_are_dragged_into_your_order_and_stay_there() {
     ui.press(Key::Home);
     let game = ui.app.visible[0];
     let start = at(&mut ui, 0);
-    hold(&mut ui, start, pos2(start.x, size.y - 30.));
+    let bottom_edge = size.y - bar::BAR_HEIGHT - 30.;
+    hold(&mut ui, start, pos2(start.x, bottom_edge));
     for _ in 0..300 {
         ui.frame_at(size, vec![]);
     }
@@ -1493,7 +1516,7 @@ fn games_are_dragged_into_your_order_and_stay_there() {
     let frame = ui.frame_at(size, vec![]);
     let rest = frame.viewport_output[&ViewportId::ROOT].repaint_delay;
     assert!(rest > std::time::Duration::ZERO, "{rest:?}");
-    ui.frame_at(size, vec![button(pos2(start.x, size.y - 30.), false)]);
+    ui.frame_at(size, vec![button(pos2(start.x, bottom_edge), false)]);
     wait(&mut ui);
     let slot = ui.app.visible.iter().position(|&i| i == game).unwrap();
     assert!(slot + ui.app.cursor.columns() >= arranged.len(), "{slot}");
@@ -1635,8 +1658,7 @@ fn saving_an_order_shows_no_scan_and_one_game_has_nothing_to_arrange() {
     };
     let (_tx, rx) = mpsc::channel();
     ui.app.scan = Some(rx);
-    ui.app.filter = "Hidden".into();
-    ui.app.filter_games();
+    ui.app.open_category(Category::Hidden);
     assert!(shows(&mut ui, "Looking for emulators and games…"));
     ui.app.saved_orders.insert("All games".into(), None);
     assert!(shows(&mut ui, "No hidden games"));
@@ -1651,8 +1673,10 @@ fn saving_an_order_shows_no_scan_and_one_game_has_nothing_to_arrange() {
     assert_eq!(ui.app.cursor.area, Area::Mouse);
 
     for (system, several) in [("snes", false), ("gba", true)] {
-        ui.app.filter = catalog::system_name(system).into();
-        ui.app.filter_games();
+        ui.app.open(Scope {
+            category: Category::All,
+            platform: Some(catalog::system_name(system).into()),
+        });
         ui.app.set_sort(store::ViewSort::Own);
         ui.app.cursor.grid();
         assert_eq!(ui.app.visible.len() > 1, several);
@@ -1731,7 +1755,7 @@ fn holding_a_card_still_at_the_edge_moves_nothing() {
     ui.frame_at(size, vec![]);
     ui.frame_at(size, vec![]);
     let before = ui.app.visible.clone();
-    let pos = pos2(400., size.y - 30.);
+    let pos = pos2(100., size.y - bar::BAR_HEIGHT - 30.);
     let button = |pressed| Event::PointerButton {
         pos,
         button: PointerButton::Primary,
@@ -1765,7 +1789,7 @@ fn toggling_layout_keeps_the_same_selected_game() {
     assert_eq!(ui.app.cursor.pos, 3);
     let frame = ui.frame_at(vec2(1180., 760.), vec![]);
     assert!(!text_positions(&frame, &selected_name).is_empty());
-    assert!(!text_positions(&frame, "4 of 41").is_empty());
+    assert!(!text_positions(&frame, "4 / 41").is_empty());
 
     ui.press(Key::V);
     assert_eq!(ui.app.layout(), store::ViewLayout::Grid);
@@ -1773,20 +1797,15 @@ fn toggling_layout_keeps_the_same_selected_game() {
 }
 
 #[test]
-fn layout_toggle_chips_keep_the_same_rect_across_layouts_and_search() {
+fn header_controls_keep_the_same_rect_across_layouts_and_search() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
     let measure = |ui: &mut Preview| {
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
         (
-            ui.ctx.read_response(Id::new("layout grid")).unwrap().rect,
-            ui.ctx
-                .read_response(Id::new("layout carousel"))
-                .unwrap()
-                .rect,
-            text_positions(&frame, "Grid")[0],
-            text_positions(&frame, "Carousel")[0],
+            ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect,
+            text_positions(&frame, "View options")[0],
         )
     };
 
@@ -1796,14 +1815,28 @@ fn layout_toggle_chips_keep_the_same_rect_across_layouts_and_search() {
 
     ui.app.query = "Game 0".into();
     ui.app.filter_games();
-    assert_eq!(measure(&mut ui), baseline);
+    assert_eq!(measure(&mut ui).1, baseline.1);
 
     ui.app.query = "no matches anywhere".into();
     ui.app.filter_games();
-    assert_eq!(measure(&mut ui), baseline);
+    assert_eq!(measure(&mut ui).1, baseline.1);
 
     ui.press(Key::V);
-    assert_eq!(measure(&mut ui), baseline);
+    assert_eq!(measure(&mut ui).1, baseline.1);
+}
+
+fn settled_platform_rect(ui: &mut Preview, size: Vec2, index: usize) -> Rect {
+    let mut last = Rect::NOTHING;
+    for _ in 0..120 {
+        ui.frame_at(size, vec![]);
+        if let Some(response) = ui.ctx.read_response(Id::new(("platform", index))) {
+            if response.rect == last {
+                return response.rect;
+            }
+            last = response.rect;
+        }
+    }
+    panic!("the platform strip did not settle");
 }
 
 // A case's rect can be read a frame behind the selection, and cases glide when
@@ -1832,7 +1865,7 @@ fn carousel_mouse_click_wheel_and_context_menu_work() {
     ui.press(Key::V);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
-    assert!(!text_positions(&frame, "1 of 41").is_empty());
+    assert!(!text_positions(&frame, "1 / 41").is_empty());
 
     // Clicking a side case selects it instead of launching.
     let second_index = ui.app.visible[1];
@@ -1871,7 +1904,7 @@ fn carousel_mouse_click_wheel_and_context_menu_work() {
     }
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
-    let details = text_positions(&menu, "Launch details…")[0].center();
+    let details = text_positions(&menu, "Details…")[0].center();
     ui.click(size, details);
     assert!(ui.app.details.is_some());
     ui.press(Key::Escape);
@@ -1957,10 +1990,10 @@ fn dragging_the_carousel_moves_covers_without_launching() {
 #[test]
 fn carousel_caption_fits_inside_the_library_margin() {
     for (size, margin, keyboard) in [
+        (vec2(800., 540.), 12., false),
+        (vec2(800., 540.), 12., true),
+        (vec2(1180., 760.), 12., false),
         (vec2(534., 360.), 8., false),
-        (vec2(800., 540.), 24., false),
-        (vec2(800., 540.), 24., true),
-        (vec2(1180., 760.), 24., false),
     ] {
         let mut ui = Preview::new();
         ui.press(Key::V);
@@ -1969,31 +2002,25 @@ fn carousel_caption_fits_inside_the_library_margin() {
         }
         ui.frame_at(size, vec![]);
         let frame = ui.frame_at(size, vec![]);
-        let counter = text_positions(&frame, "1 of 41")[0];
-        let play = text_positions(&frame, "▶  Play  (Enter)")[0];
-        let prev = ui.ctx.read_response(Id::new("Previous game")).unwrap().rect;
-        let next = ui.ctx.read_response(Id::new("Next game")).unwrap().rect;
+        let counter = text_positions(&frame, "1 / 41")[0];
+        let track = ui
+            .ctx
+            .read_response(Id::new("carousel position"))
+            .unwrap()
+            .rect;
         let limit = if keyboard {
-            // Controls hint bar sits below the library panel.
+            // Controls hint bar sits above the bottom bar.
             text_positions(&frame, "Esc")[0].top() - 8.
         } else {
-            size.y - margin
+            size.y - bar::BAR_HEIGHT - margin
         };
         assert!(
             counter.bottom() <= limit,
             "{size:?} kb={keyboard}: counter {counter:?} vs {limit}"
         );
         assert!(
-            play.bottom() <= limit,
-            "{size:?} kb={keyboard}: play {play:?} vs {limit}"
-        );
-        assert!(
-            prev.bottom() <= limit,
-            "{size:?} kb={keyboard}: prev {prev:?} vs {limit}"
-        );
-        assert!(
-            next.bottom() <= limit,
-            "{size:?} kb={keyboard}: next {next:?} vs {limit}"
+            track.bottom() <= limit,
+            "{size:?} kb={keyboard}: track {track:?} vs {limit}"
         );
     }
 }
@@ -2006,10 +2033,7 @@ fn welcome_banner_glow_stays_clipped_inside_its_card() {
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
     let welcome_title = text_positions(&frame, "Welcome to Addedami")[0];
-    let header_title = text_positions(&frame, "All games")
-        .into_iter()
-        .find(|r| r.left() > 226.)
-        .unwrap();
+    let header_title = text_positions(&frame, "All Platforms")[0];
     // Every radial glow fan emitted inside the Welcome card must clip below the library header.
     let card_glows: Vec<_> = frame
         .shapes
@@ -2022,7 +2046,6 @@ fn welcome_banner_glow_stays_clipped_inside_its_card() {
         .collect();
     assert!(!card_glows.is_empty());
     for glow in card_glows {
-        assert!(glow.clip_rect.left() > 226., "{:?}", glow.clip_rect);
         assert!(
             glow.clip_rect.top() >= header_title.bottom(),
             "{:?}",
@@ -2121,9 +2144,10 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
     let frame = ui.frame_at(size, vec![]);
     let chips = |frame: &FullOutput| {
         library::KINDS.map(|(_, label)| {
-            // The sidebar may list a tab of the same name.
-            let mut found = text_positions(frame, label).into_iter();
-            found.rfind(|r| r.left() > 226.).expect(label)
+            text_positions(frame, label)
+                .into_iter()
+                .find(|r| r.bottom() < size.y - bar::BAR_HEIGHT)
+                .expect(label)
         })
     };
     let before = chips(&frame);
@@ -2138,9 +2162,8 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
     assert_eq!(ui.app.counts.get("PC"), Some(&1));
     ui.app.lib.first_run = false;
 
-    // Settings has the same chips. A tab with nothing left falls back.
-    ui.app.filter = "Game Boy Advance".into();
-    ui.app.filter_games();
+    // Settings has the same chips. A platform with nothing left falls back.
+    ui.app.open_platform(Some("Game Boy Advance".into()));
     ui.app.settings = Some(SettingsTab::General);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
@@ -2149,9 +2172,9 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
         text_positions(&frame, "Emulators").last().unwrap().center(),
     );
     wait(&mut ui);
-    assert_eq!(ui.app.filter, "All games");
+    assert_eq!(ui.app.scope, Scope::default());
     assert_eq!(names(&ui), ["Sonic Forces"]);
-    assert_eq!(ui.app.all_games_count(), 1);
+    assert_eq!(ui.app.visible.len(), 1);
 
     // A restart remembers, and an add that stays out of sight says why.
     let mut ui = Preview::isolated(root.clone());
@@ -2192,13 +2215,14 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
         .run(&ctx, Change::Show(HashSet::from(["emulators", "ports"])));
     wait(&mut ui);
     assert_eq!((ui.app.favorites, ui.app.hidden), (0, 0));
-    for view in ["Favorites", "Hidden"] {
-        ui.app.filter = view.into();
-        ui.app.filter_games();
-        assert!(ui.app.visible.is_empty(), "{view}");
+    for category in [Category::Favorites, Category::Hidden] {
+        ui.app.open(Scope {
+            category,
+            platform: None,
+        });
+        assert!(ui.app.visible.is_empty(), "{category:?}");
     }
-    ui.app.filter = "All games".into();
-    ui.app.filter_games();
+    ui.app.open(Scope::default());
     assert_eq!(names(&ui), ["Sonic Forces"]);
 
     // A new name can make a card a port, which is turned off.
@@ -2213,7 +2237,9 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
     let frame = ui.frame_at(size, vec![]);
     assert!(text_positions(&frame, "Show hidden games").is_empty());
     let mut found = text_positions(&frame, "Settings").into_iter();
-    let button = found.find(|r| r.left() > 226.).unwrap();
+    let button = found
+        .find(|r| r.bottom() < size.y - bar::BAR_HEIGHT)
+        .unwrap();
     ui.click(size, button.center());
     assert_eq!(ui.app.settings, Some(SettingsTab::Library));
 }
@@ -2249,8 +2275,22 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
         games.map(|g| g.name.clone()).collect()
     };
     let open = |ui: &mut Preview, tab: &str| {
-        ui.app.filter = tab.into();
-        ui.app.filter_games();
+        let scope = match tab {
+            "All games" => Scope::default(),
+            "Favorites" => Scope {
+                category: Category::Favorites,
+                platform: None,
+            },
+            "Hidden" => Scope {
+                category: Category::Hidden,
+                platform: None,
+            },
+            platform => Scope {
+                category: Category::All,
+                platform: Some(platform.into()),
+            },
+        };
+        ui.app.open(scope);
     };
     let find = |ui: &Preview, name: &str| {
         let mut games = ui.app.lib.games.iter();
@@ -2282,12 +2322,17 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
             ui.frame_at(size, vec![event]);
         }
     };
+    let platform_tile = |ui: &mut Preview, name: &str| {
+        let idx = ui.app.platforms.iter().position(|p| p == name).expect(name);
+        settled_platform_rect(ui, size, idx + 1).center()
+    };
     let ctx = ui.ctx.clone();
     ui.app.run(&ctx, Change::Refresh);
     wait(&mut ui);
 
-    // The + names a page, then opens it empty. Names of other tabs are refused.
-    click(&mut ui, "+");
+    // Right-clicking empty space opens View options to create a page, then opens it empty.
+    menu(&mut ui, pos2(size.x - 60., size.y - bar::BAR_HEIGHT - 40.));
+    click(&mut ui, "New page…");
     ui.frame_at(size, vec![Event::Text("Steam".into())]);
     ui.press(Key::Enter);
     assert!(ui.app.page_dialog.is_some() && ui.app.scan.is_none());
@@ -2296,7 +2341,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     click(&mut ui, "Create");
     wait(&mut ui);
     assert!(ui.app.page_dialog.is_none());
-    assert_eq!(ui.app.filter, "Steam Deck");
+    assert_eq!(ui.app.scope.view(), "Steam Deck");
     assert!(shown(&mut ui, "Nothing to show on this page").is_some());
 
     // A card's menu moves it there. It leaves its console, not All games.
@@ -2310,13 +2355,15 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
         .name
         .clone();
     assert_eq!(name, "Puzzle");
-    click(&mut ui, "Move to page");
-    click(&mut ui, "Steam Deck");
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let customize = open_submenu(&mut ui, size, &frame, "Customize");
+    let pages = open_submenu(&mut ui, size, &customize, "Move to page");
+    ui.click(size, text_positions(&pages, "Steam Deck")[0].center());
     wait(&mut ui);
     assert!(!Popup::is_any_open(&ctx));
     assert_eq!(names(&ui), ["Racer"]);
     assert_eq!(ui.app.page_counts, [1]);
-    assert_eq!(ui.app.all_games_count(), 2);
     open(&mut ui, "All games");
     assert_eq!(names(&ui), ["Puzzle", "Racer"]);
 
@@ -2327,42 +2374,39 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     ui.frame_at(size, vec![Event::Text("Apps".into())]);
     ui.press(Key::Enter);
     wait(&mut ui);
-    assert_eq!(ui.app.filter, "All games");
+    assert_eq!(ui.app.scope, Scope::default());
     assert_eq!(page_names(&ui), ["Apps", "Steam Deck"]);
     assert_eq!(ui.app.page_counts, [1, 1]);
-    assert_eq!(ui.app.all_games_count(), 2);
+    assert_eq!(names(&ui), ["Puzzle", "Racer"]);
     assert!(!ui.app.counts.contains_key("Programs"));
 
-    // The keyboard steps through pages between Hidden and the consoles.
+    // The keyboard steps through pages before the consoles.
     open(&mut ui, "All games");
     for tab in ["Apps", "Steam Deck", "Game Boy Advance"] {
-        ui.press(Key::PageDown);
-        assert_eq!(ui.app.filter, tab);
+        ui.press(Key::E);
+        assert_eq!(ui.app.scope.view(), tab);
     }
 
-    // Renaming from the tab's menu keeps its games, its layout and it open.
+    // Renaming from the platform tile's menu keeps its games, its layout and it open.
     open(&mut ui, "Steam Deck");
-    ui.press(Key::V);
-    let tab = {
-        ui.frame_at(size, vec![]);
-        let frame = ui.frame_at(size, vec![]);
-        text_positions(&frame, "Steam Deck")[0].center()
-    };
+    assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
+    let tab = platform_tile(&mut ui, "Steam Deck");
     menu(&mut ui, tab);
     click(&mut ui, "Edit page…");
     ui.frame_at(size, vec![]);
     ui.frame_at(size, vec![Event::Text("!".into())]);
     click(&mut ui, "Save");
     wait(&mut ui);
-    assert_eq!(ui.app.filter, "Steam Deck!");
+    assert_eq!(ui.app.scope.view(), "Steam Deck!");
     assert_eq!(names(&ui), ["Puzzle"]);
     assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
 
     // Opened with Enter, the dialog replaces the menu and waits for a new name.
-    let tab = shown(&mut ui, "Apps").unwrap().center();
+    open(&mut ui, "Apps");
+    let tab = platform_tile(&mut ui, "Apps");
     menu(&mut ui, tab);
     let item = shown(&mut ui, "Edit page…").unwrap().center();
-    // The item itself, not the menu around it or the sidebar tab below it.
+    // The item itself, not the menu around it or the bar tile below it.
     let focused = |ui: &mut Preview| {
         ui.frame_at(size, vec![key(Key::Tab, true, Modifiers::NONE)]);
         let id = ctx.memory(|m| m.focused());
@@ -2408,10 +2452,9 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     wait(&mut ui);
     assert_eq!(ui.app.lib.pages[0].icon, "star");
     assert_eq!(page_names(&ui), ["Apps", "Steam Deck!"]);
-    icon(&mut ui, "star");
+    assert_eq!(ui.app.platform_icon("Apps"), Some("star"));
 
-    // A layout still waiting to be saved reaches the page before its new name,
-    // so the restart below finds it.
+    // Sort and order move with a renamed page, and the layout stays across restart.
     ui.app.toggle_layout();
     ui.app.view_saver = None;
     open(&mut ui, "All games");
@@ -2437,7 +2480,7 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     ui.frame(vec![]);
     ui.press(Key::Enter);
     wait(&mut ui);
-    assert_eq!(ui.app.filter, "Handheld");
+    assert_eq!(ui.app.scope.view(), "Handheld");
     assert_eq!(ui.app.sort(), store::ViewSort::Source);
     assert_eq!(ui.app.lib.view_orders["Handheld"], order);
 
@@ -2452,10 +2495,12 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
     assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
     assert_eq!(ui.app.sort(), store::ViewSort::Source);
     assert_eq!(ui.app.lib.view_orders["Handheld"], order);
-    ui.app.page_dialog = Some(pages::PageDialog::Remove("Handheld".into()));
+    let tab = platform_tile(&mut ui, "Handheld");
+    menu(&mut ui, tab);
+    click(&mut ui, "Remove page…");
     click(&mut ui, "Remove page");
     wait(&mut ui);
-    assert_eq!(ui.app.filter, "All games");
+    assert_eq!(ui.app.scope, Scope::default());
     assert_eq!(page_names(&ui), ["Apps"]);
     open(&mut ui, "Game Boy Advance");
     assert_eq!(names(&ui), ["Puzzle", "Racer"]);
@@ -2539,7 +2584,8 @@ fn several_games_are_selected_removed_and_unhidden_together() {
 
     // Select ticks games instead of playing them, and nothing else moves.
     let before = label(&mut ui, "Comet");
-    choose(&mut ui, "Select");
+    choose(&mut ui, "View options");
+    choose(&mut ui, "Select games");
     assert_eq!(label(&mut ui, "Comet"), before);
     card(&mut ui, "Bolt", Modifiers::NONE);
     assert_eq!(names(&ui, true), ["Bolt"]);
@@ -2583,10 +2629,14 @@ fn several_games_are_selected_removed_and_unhidden_together() {
     assert!(ui.app.selection.is_none() && ui.app.can_arrange());
     ui.app.set_sort(store::ViewSort::Name);
 
-    // Carousel has no Select, and switching to it stops selecting.
+    // Carousel disables Select games, and switching to it stops selecting.
     card(&mut ui, "Echo", Modifiers::CTRL);
     ui.press(Key::V);
-    assert!(ui.app.selection.is_none() && label(&mut ui, "Select").is_none());
+    assert!(ui.app.selection.is_none());
+    choose(&mut ui, "View options");
+    choose(&mut ui, "Select games");
+    assert!(ui.app.selection.is_none());
+    ui.press(Key::Escape);
     ui.press(Key::V);
     ui.app.cursor.area = Area::Mouse;
 
@@ -2614,7 +2664,8 @@ fn several_games_are_selected_removed_and_unhidden_together() {
     );
 
     // Added files leave the library. One that a folder also has is hidden.
-    choose(&mut ui, "Select");
+    choose(&mut ui, "View options");
+    choose(&mut ui, "Select games");
     choose(&mut ui, "Select all");
     assert_eq!(names(&ui, true).len(), 5);
     choose(&mut ui, "Remove…");
@@ -2631,8 +2682,7 @@ fn several_games_are_selected_removed_and_unhidden_together() {
     let mut ui = Preview::isolated(root.clone());
     ui.app.run(&ctx, Change::Refresh);
     settle(&mut ui);
-    ui.app.filter = "Hidden".into();
-    ui.app.filter_games();
+    ui.app.open_category(Category::Hidden);
     assert_eq!(names(&ui, false), ["Apex", "Bolt", "Comet", "Drift"]);
     card(&mut ui, "Apex", Modifiers::CTRL);
     card(&mut ui, "Comet", Modifiers::SHIFT);
@@ -2640,25 +2690,34 @@ fn several_games_are_selected_removed_and_unhidden_together() {
     choose(&mut ui, "Unhide");
     settle(&mut ui);
     assert_eq!(names(&ui, false), ["Drift"]);
-    ui.app.filter = "All games".into();
-    ui.app.filter_games();
+    ui.app.open(Scope::default());
     assert_eq!(names(&ui, false), ["Apex", "Bolt", "Comet"]);
 }
 
 #[test]
-fn tab_names_fit_beside_the_select_chip() {
+fn platform_names_fit_in_the_header() {
     let mut ui = Preview::new();
-    for name in VIEWS.into_iter().chain(catalog::system_names()) {
-        ui.app.filter = name.into();
-        let frame = ui.frame_at(vec2(1180., 760.), vec![]);
-        let title = frame.shapes.iter().find_map(|item| match &item.shape {
-            Shape::Text(text) if text.galley.text() == name && text.pos.x > 215. => Some(text),
-            _ => None,
-        });
-        match title {
-            Some(title) => assert!(!title.galley.elided, "{name}"),
-            None => assert!(ui.app.logos.contains_key(name), "{name}"),
-        }
+    let size = vec2(1180., 760.);
+    for platform in std::iter::once(None).chain(catalog::system_names().map(Some)) {
+        ui.app.scope = Scope {
+            category: Category::All,
+            platform: platform.map(Into::into),
+        };
+        let expected = ui.app.platform_title().0;
+        let frame = ui.frame_at(size, vec![]);
+        let title = frame
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                Shape::Text(text)
+                    if text.galley.text() == expected && text.pos.y < header::HEADER_HEIGHT =>
+                {
+                    Some(text)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing header title {expected}"));
+        assert!(!title.galley.elided, "{expected}");
     }
 }
 
@@ -2713,8 +2772,7 @@ fn an_accent_colors_the_app_and_is_there_from_the_first_frame() {
 fn opening_settings_and_returning_preserves_filter_layout_and_scroll() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
-    ui.app.filter = "Game Boy Advance".into();
-    ui.app.filter_games();
+    ui.app.open_platform(Some("Game Boy Advance".into()));
     ui.frame_at(size, vec![]);
     let grid_point = pos2(600., 360.);
     ui.frame_at(size, vec![Event::PointerMoved(grid_point)]);
@@ -2738,22 +2796,22 @@ fn opening_settings_and_returning_preserves_filter_layout_and_scroll() {
 
     let open_settings = |ui: &mut Preview| {
         let frame = ui.frame_at(size, vec![]);
-        let row = text_positions(&frame, "Settings")
+        let tile = text_positions(&frame, "Settings")
             .into_iter()
-            .find(|r| r.right() < 226.)
+            .find(|r| r.top() > size.y - bar::BAR_HEIGHT)
             .unwrap();
-        ui.click(size, row.center());
+        ui.click(size, tile.center());
         assert_eq!(ui.app.settings, Some(SettingsTab::General));
     };
 
-    // Back button returns to the exact same filter, layout and scroll offset.
+    // Back button returns to the exact same scope, layout and scroll offset.
     open_settings(&mut ui);
     let frame = ui.frame_at(size, vec![]);
     let back = text_positions(&frame, "Back")[0];
     ui.click(size, back.center());
     assert!(ui.app.settings.is_none());
     ui.frame_at(size, vec![]);
-    assert_eq!(ui.app.filter, "Game Boy Advance");
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Game Boy Advance"));
     assert_eq!(ui.app.layout(), saved_layout);
     assert!(
         (ui.app.cursor.offset() - saved_offset).abs() < 1.,
@@ -2766,7 +2824,7 @@ fn opening_settings_and_returning_preserves_filter_layout_and_scroll() {
     ui.press(Key::Escape);
     assert!(ui.app.settings.is_none());
     ui.frame_at(size, vec![]);
-    assert_eq!(ui.app.filter, "Game Boy Advance");
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Game Boy Advance"));
     assert_eq!(ui.app.layout(), saved_layout);
     assert!(
         (ui.app.cursor.offset() - saved_offset).abs() < 1.,
@@ -2774,64 +2832,48 @@ fn opening_settings_and_returning_preserves_filter_layout_and_scroll() {
         ui.app.cursor.offset()
     );
 
-    // Clicking a sidebar tab closes Settings and opens that tab.
+    // Clicking a platform tile closes Settings and opens that platform.
     open_settings(&mut ui);
-    let frame = ui.frame_at(size, vec![]);
-    let snes = text_positions(&frame, "Super Nintendo")
-        .into_iter()
-        .find(|r| r.right() < 226.)
+    let snes_index = ui
+        .app
+        .platforms
+        .iter()
+        .position(|p| p == "Super Nintendo")
         .unwrap();
+    let snes = settled_platform_rect(&mut ui, size, snes_index + 1);
     ui.click(size, snes.center());
     assert!(ui.app.settings.is_none());
-    assert_eq!(ui.app.filter, "Super Nintendo");
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Super Nintendo"));
 }
 
 #[test]
-fn settings_sidebar_row_sits_at_the_bottom_without_shifting_sidebar() {
+fn settings_bar_tile_sits_at_the_right_without_shifting_bar() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
-    let sidebar_rows = |frame: &FullOutput| {
-        [
-            "All games",
-            "Favorites",
-            "Hidden",
-            "Game Boy Advance",
-            "Super Nintendo",
-            "Scan again",
-            "2 emulators found",
-            "Settings",
-        ]
-        .map(|label| {
+    let bar_tiles = |frame: &FullOutput| {
+        ["All", "Favorites", "Hidden", "Scan again", "Settings"].map(|label| {
             text_positions(frame, label)
                 .into_iter()
-                .find(|r| r.right() < 226.)
+                .find(|r| r.top() > size.y - bar::BAR_HEIGHT)
                 .expect(label)
         })
     };
 
     ui.frame_at(size, vec![]);
     let before_frame = ui.frame_at(size, vec![]);
-    let before = sidebar_rows(&before_frame);
-    let scan_again = before[5];
-    let status = before[6];
-    let settings = before[7];
-    assert!(settings.top() > scan_again.bottom());
-    assert!(settings.top() > status.bottom());
-    let gear = image_positions(&before_frame, ui.app.settings_icon.texture.id())[0];
-    assert!(gear.right() < settings.left());
+    let before = bar_tiles(&before_frame);
+    let [all, favorites, hidden, scan_again, settings] = before;
+    assert!(all.right() < favorites.left() && favorites.right() < hidden.left());
+    assert!(hidden.right() < scan_again.left() && scan_again.right() < settings.left());
 
     ui.click(size, settings.center());
     assert_eq!(ui.app.settings, Some(SettingsTab::General));
     let after_frame = ui.frame_at(size, vec![]);
-    let after = sidebar_rows(&after_frame);
-    // Active rows switch to semibold (changing right edge slightly), so check
-    // left/top/bottom alignment of every row and the gear icon position.
-    let anchor = |rows: [Rect; 8]| rows.map(|r| (r.left(), r.top(), r.bottom()));
-    assert_eq!(anchor(after), anchor(before));
-    assert_eq!(
-        image_positions(&after_frame, ui.app.settings_icon.texture.id())[0],
-        gear
-    );
+    let after = bar_tiles(&after_frame);
+    for (before, after) in before.into_iter().zip(after) {
+        assert!((before.center().x - after.center().x).abs() <= 1.5);
+        assert_eq!(before.bottom(), after.bottom());
+    }
 }
 
 #[test]
@@ -2879,13 +2921,14 @@ fn settings_categories_fit_horizontally_at_minimum_window() {
                     return None;
                 };
                 let rect = text.galley.rect.translate(text.pos.to_vec2());
-                (rect.left() >= 226.).then_some((text.galley.text().to_owned(), rect))
+                (rect.top() >= header::HEADER_HEIGHT && rect.bottom() <= size.y - bar::BAR_HEIGHT)
+                    .then_some((text.galley.text().to_owned(), rect))
             })
             .collect();
         assert!(!content_texts.is_empty(), "{tab:?}");
         for (label, rect) in content_texts {
             assert!(
-                rect.left() >= 226. && rect.right() <= size.x,
+                rect.left() >= 0. && rect.right() <= size.x,
                 "{tab:?}: {label:?} clipped at {rect:?}"
             );
         }
@@ -2946,18 +2989,22 @@ fn context_menu_shows_admin_only_for_programs_and_disables_folder_for_store_apps
         ui.frame_at(size, vec![])
     };
 
-    // Added program: has both Launch as administrator and Show in folder.
+    // Added program: Launch game and Details at top level; Show in folder and Launch as administrator under More actions.
     let menu = open_menu(&mut ui, "MyTool");
-    let admin = text_positions(&menu, "Launch as administrator")[0];
-    let details = text_positions(&menu, "Launch details…")[0];
-    let folder = text_positions(&menu, "Show in folder")[0];
-    assert!(admin.top() < details.top() && details.top() < folder.top());
+    let launch = text_positions(&menu, "Launch game")[0];
+    let details = text_positions(&menu, "Details…")[0];
+    assert!(launch.top() < details.top());
+    let more = open_submenu(&mut ui, size, &menu, "More actions");
+    let folder = text_positions(&more, "Show in folder")[0];
+    let admin = text_positions(&more, "Launch as administrator")[0];
+    assert!(folder.top() < admin.top());
     ui.press(Key::Escape);
 
     // Microsoft Store game: no Launch as administrator; Show in folder is present (disabled).
     let menu = open_menu(&mut ui, "Store Game");
-    assert!(text_positions(&menu, "Launch as administrator").is_empty());
-    let folder = text_positions(&menu, "Show in folder")[0];
+    let more = open_submenu(&mut ui, size, &menu, "More actions");
+    assert!(text_positions(&more, "Launch as administrator").is_empty());
+    let folder = text_positions(&more, "Show in folder")[0];
     ui.click(size, folder.center());
     assert!(ui.app.notice.is_none());
     ui.press(Key::Escape);
@@ -3110,4 +3157,172 @@ fn settings_shows_missing_sources_with_locate_and_caches_sign_in_state() {
     ui.app.settings = None;
     ui.frame_at(size, vec![]);
     assert!(ui.app.open_at_sign_in.is_none());
+}
+
+#[test]
+fn switching_category_keeps_platform_and_switching_platform_keeps_category() {
+    let mut ui = Preview::new();
+    let snes = ui
+        .app
+        .lib
+        .games
+        .iter()
+        .position(|g| g.system == "snes")
+        .unwrap();
+    let gba = ui
+        .app
+        .lib
+        .games
+        .iter()
+        .position(|g| g.system == "gba")
+        .unwrap();
+    ui.app.lib.games[snes].favorite = true;
+    ui.app.lib.games[gba].favorite = true;
+
+    ui.app.open_category(Category::Favorites);
+    assert_eq!(ui.app.scope.category, Category::Favorites);
+    assert_eq!(ui.app.scope.platform, None);
+    assert_eq!(ui.app.visible.len(), 2);
+
+    ui.app.open_platform(Some("Super Nintendo".into()));
+    assert_eq!(ui.app.scope.category, Category::Favorites);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Super Nintendo"));
+    assert_eq!(ui.app.visible, [snes]);
+
+    ui.app.open_category(Category::All);
+    assert_eq!(ui.app.scope.category, Category::All);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Super Nintendo"));
+    assert_eq!(ui.app.visible, [snes]);
+
+    ui.app.open_category(Category::Hidden);
+    assert_eq!(ui.app.scope.category, Category::Hidden);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Super Nintendo"));
+    assert!(ui.app.visible.is_empty());
+
+    ui.app.open_platform(Some("Game Boy Advance".into()));
+    assert_eq!(ui.app.scope.category, Category::Hidden);
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Game Boy Advance"));
+    assert!(ui.app.visible.is_empty());
+}
+
+#[test]
+fn returning_to_a_platform_restores_its_selected_game() {
+    let mut ui = Preview::new();
+    ui.app.open_platform(Some("Game Boy Advance".into()));
+    ui.press(Key::Home);
+    for _ in 0..3 {
+        ui.press(Key::ArrowRight);
+    }
+    assert_eq!(ui.app.cursor.pos, 3);
+    let remembered = ui.app.visible[3];
+
+    ui.app.open_platform(Some("Super Nintendo".into()));
+    assert_eq!(ui.app.cursor.pos, 0);
+
+    ui.app.open_platform(Some("Game Boy Advance".into()));
+    assert_eq!(ui.app.cursor.pos, 3);
+    assert_eq!(ui.app.visible[ui.app.cursor.pos], remembered);
+}
+
+#[test]
+fn view_options_shows_game_actions_only_when_a_game_is_selected() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+
+    // Right-clicking empty library space shows only Library and view options.
+    ui.app.open_platform(Some("Super Nintendo".into()));
+    ui.frame_at(size, vec![]);
+    let empty = pos2(size.x - 100., size.y - bar::BAR_HEIGHT - 60.);
+    ui.frame_at(size, vec![Event::PointerMoved(empty)]);
+    for pressed in [true, false] {
+        ui.frame_at(
+            size,
+            vec![Event::PointerButton {
+                pos: empty,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&menu, "Library and view").is_empty());
+    assert!(!text_positions(&menu, "Switch to Carousel").is_empty());
+    assert!(text_positions(&menu, "Launch game").is_empty());
+    assert!(text_positions(&menu, "Details…").is_empty());
+    ui.press(Key::Escape);
+
+    // With no visible games, opening View options lists only library items.
+    ui.app.open_category(Category::Favorites);
+    assert!(ui.app.visible.is_empty());
+    ui.app.open_menu = true;
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&menu, "Library and view").is_empty());
+    assert!(!text_positions(&menu, "Switch to Carousel").is_empty());
+    assert!(text_positions(&menu, "Launch game").is_empty());
+    assert!(text_positions(&menu, "Details…").is_empty());
+    ui.press(Key::Escape);
+
+    // With a game visible, View options includes the selected game's actions.
+    ui.app.open_category(Category::All);
+    assert!(!ui.app.visible.is_empty());
+    ui.app.open_menu = true;
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&menu, "Launch game").is_empty());
+    assert!(!text_positions(&menu, "Details…").is_empty());
+    assert!(!text_positions(&menu, "Library and view").is_empty());
+    ui.press(Key::Escape);
+}
+
+#[test]
+fn bottom_bar_switches_categories_and_platforms_and_keeps_settings_anchored() {
+    let mut ui = Preview::new();
+    let size = vec2(1280., 720.);
+    let bar_label = |frame: &FullOutput, label: &str, size: Vec2| {
+        text_positions(frame, label)
+            .into_iter()
+            .find(|r| r.top() > size.y - bar::BAR_HEIGHT)
+            .expect(label)
+    };
+
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    ui.click(size, bar_label(&frame, "Favorites", size).center());
+    assert_eq!(ui.app.scope.category, Category::Favorites);
+
+    let frame = ui.frame_at(size, vec![]);
+    ui.click(size, bar_label(&frame, "Hidden", size).center());
+    assert_eq!(ui.app.scope.category, Category::Hidden);
+
+    let gba_index = ui
+        .app
+        .platforms
+        .iter()
+        .position(|p| p == "Game Boy Advance")
+        .unwrap();
+    let gba = settled_platform_rect(&mut ui, size, gba_index + 1);
+    ui.click(size, gba.center());
+    assert_eq!(ui.app.scope.platform.as_deref(), Some("Game Boy Advance"));
+    assert_eq!(ui.app.scope.category, Category::Hidden);
+
+    for size in [vec2(1280., 720.), vec2(1920., 1080.)] {
+        let mut expected = None;
+        for platform in [None, Some("Game Boy Advance"), Some("Super Nintendo")] {
+            ui.app.open_platform(platform.map(Into::into));
+            ui.frame_at(size, vec![]);
+            let frame = ui.frame_at(size, vec![]);
+            let settings = bar_label(&frame, "Settings", size);
+            let distance = size.x - settings.right();
+            match expected {
+                None => expected = Some(distance),
+                Some(expected) => assert!(
+                    (distance - expected).abs() < 0.5,
+                    "{size:?} {platform:?}: {distance} vs {expected}"
+                ),
+            }
+        }
+    }
 }

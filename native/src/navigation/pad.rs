@@ -7,6 +7,10 @@ use std::{
 };
 use windows_sys::Win32::UI::Input::XboxController::*;
 
+// XInput leaves these button bits unused, so a pulled trigger can count as one.
+const LEFT_TRIGGER: u16 = 0x0400;
+const RIGHT_TRIGGER: u16 = 0x0800;
+
 pub(super) struct Controller {
     focus: Sender<bool>,
     focused_since: Option<Instant>,
@@ -102,6 +106,13 @@ impl Slot {
     fn sample(&mut self, pad: XINPUT_GAMEPAD, now: Instant) -> Option<Action> {
         use Action::*;
         let mut held = pad.wButtons;
+        let pulled = |trigger: u8| trigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD as u8;
+        if pulled(pad.bLeftTrigger) {
+            held |= LEFT_TRIGGER;
+        }
+        if pulled(pad.bRightTrigger) {
+            held |= RIGHT_TRIGGER;
+        }
         let (x, y) = (pad.sThumbLX as i32, pad.sThumbLY as i32);
         if held & DIRECTIONS == 0 && x.abs().max(y.abs()) >= 16384 {
             held |= if x.abs() > y.abs() {
@@ -153,8 +164,11 @@ impl Slot {
             (XINPUT_GAMEPAD_DPAD_RIGHT, Right),
             (XINPUT_GAMEPAD_A, Accept),
             (XINPUT_GAMEPAD_X, Favorite),
-            (XINPUT_GAMEPAD_Y, Details),
+            (XINPUT_GAMEPAD_Y, Search),
+            (XINPUT_GAMEPAD_START, Menu),
             (XINPUT_GAMEPAD_BACK, ToggleLayout),
+            (LEFT_TRIGGER, PageUp),
+            (RIGHT_TRIGGER, PageDown),
         ];
         buttons
             .into_iter()
@@ -175,7 +189,8 @@ mod tests {
             (XINPUT_GAMEPAD_LEFT_SHOULDER, Previous),
             (XINPUT_GAMEPAD_RIGHT_SHOULDER, Next),
             (XINPUT_GAMEPAD_X, Favorite),
-            (XINPUT_GAMEPAD_Y, Details),
+            (XINPUT_GAMEPAD_Y, Search),
+            (XINPUT_GAMEPAD_START, Menu),
             (XINPUT_GAMEPAD_BACK, ToggleLayout),
         ] {
             let mut slot = Slot::default();
@@ -188,6 +203,24 @@ mod tests {
             assert_eq!(slot.sample(pad, start), Some(action));
             assert_eq!(slot.sample(pad, start + Duration::from_secs(1)), None);
         }
+    }
+
+    #[test]
+    fn a_pulled_trigger_pages_once_past_its_dead_zone() {
+        let mut slot = Slot::default();
+        let start = Instant::now();
+        slot.sample(Default::default(), start);
+        let mut pad = XINPUT_GAMEPAD {
+            bLeftTrigger: 20,
+            ..Default::default()
+        };
+        assert_eq!(slot.sample(pad, start), None);
+        pad.bLeftTrigger = 255;
+        assert_eq!(slot.sample(pad, start), Some(PageUp));
+        assert_eq!(slot.sample(pad, start + Duration::from_secs(1)), None);
+        pad.bLeftTrigger = 0;
+        pad.bRightTrigger = 200;
+        assert_eq!(slot.sample(pad, start), Some(PageDown));
     }
 
     #[test]

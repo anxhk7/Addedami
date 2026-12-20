@@ -147,7 +147,7 @@ impl App {
         // A custom color changes all the while it is dragged.
         if self.saved_accent != self.accent && !ui.input(|i| i.pointer.any_down()) {
             self.saved_accent = self.accent;
-            self.save_choice(store::ViewChoice::Accent(self.accent));
+            self.save_choice(VIEWS[0], store::ViewChoice::Accent(self.accent));
         }
         if let Some(action) = action {
             self.run(ui.ctx(), action);
@@ -270,7 +270,7 @@ impl App {
         let appearance_changed = appearance != self.appearance;
         if appearance_changed {
             self.appearance = appearance;
-            self.save_choice(store::ViewChoice::Appearance(appearance));
+            self.save_choice(VIEWS[0], store::ViewChoice::Appearance(appearance));
         }
         if appearance_changed || accent != self.accent {
             self.accent = accent;

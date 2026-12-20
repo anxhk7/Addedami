@@ -8,12 +8,14 @@ use crate::{
 };
 use eframe::egui::{self, *};
 mod arrange;
+mod bar;
 mod carousel;
 mod controls;
 mod covers;
 mod header;
 mod launch;
 mod logos;
+mod menu;
 mod pacing;
 mod pages;
 mod preview;
@@ -21,14 +23,16 @@ pub use preview::check_migration;
 #[cfg(test)]
 mod profile;
 mod recovery;
+mod scope;
 mod select;
 mod settings;
 #[cfg(test)]
 mod tests;
 mod theme;
+use scope::{Category, Scope};
 use settings::SettingsTab;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
@@ -126,19 +130,28 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
 pub struct App {
     location: store::Location,
     pacer: pacing::Pacer,
-    logo: TextureHandle,
-    /// Console and store logos, by the name of their source.
-    logos: HashMap<&'static str, logos::Logo>,
+    /// The wordmark, platform logos and page icons, scaled for the display.
+    marks: logos::Marks,
     /// The icons a page can have, by ID.
     page_icons: HashMap<&'static str, logos::Icon>,
-    settings_icon: logos::Icon,
+    cover_size: store::CoverSize,
+    /// Open View options on the next frame, from Menu or M.
+    open_menu: bool,
+    /// Focus View options' first item, as it was opened without the mouse.
+    focus_menu: bool,
+    /// Wheel travel over the platform carousel not yet a whole step.
+    platform_wheel: f32,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
     saving: Option<store::PendingSave>,
     art: Option<Thumbnails>,
     query: String,
-    /// The open tab, by name.
-    filter: String,
+    /// The open category and platform.
+    scope: Scope,
+    /// The game each scope had selected when it was left, to return to.
+    positions: HashMap<Scope, PathBuf>,
+    /// Pages, then sources with games, in the order the platform carousel shows them.
+    platforms: Vec<String>,
     counts: BTreeMap<&'static str, usize>,
     /// Cards on each of the library's `pages`.
     page_counts: Vec<usize>,
@@ -233,20 +246,25 @@ impl App {
         theme::install_fonts(ctx);
         theme::apply(ctx, accent, appearance);
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
+        let cover_size = store::saved_cover_size(&location);
         let (bg_notices_tx, bg_notices_rx) = mpsc::channel();
         Self {
             location,
             pacer: pacing::Pacer::default(),
-            logo: logos::wordmark(ctx),
-            logos: logos::load(ctx),
+            marks: logos::Marks::default(),
             page_icons: logos::page_icons(ctx),
-            settings_icon: logos::settings_icon(ctx),
+            cover_size,
+            open_menu: false,
+            focus_menu: false,
+            platform_wheel: 0.,
             lib: Box::default(),
             scan: None,
             saving: None,
             art: None,
             query: String::new(),
-            filter: "All games".into(),
+            scope: Scope::default(),
+            positions: HashMap::new(),
+            platforms: vec![],
             counts: BTreeMap::new(),
             page_counts: vec![],
             paged_games: 0,
@@ -295,10 +313,12 @@ impl App {
         }
     }
 
+    // One layout for the whole library, saved under All games so saved
+    // libraries need no new table.
     pub(super) fn layout(&self) -> store::ViewLayout {
         self.lib
             .view_layouts
-            .get(&self.filter)
+            .get(VIEWS[0])
             .copied()
             .unwrap_or_default()
     }
@@ -309,12 +329,12 @@ impl App {
         }
         match layout {
             store::ViewLayout::Grid => {
-                self.lib.view_layouts.remove(&self.filter);
+                self.lib.view_layouts.remove(VIEWS[0]);
             }
             store::ViewLayout::Carousel => {
                 self.lib
                     .view_layouts
-                    .insert(self.filter.clone(), store::ViewLayout::Carousel);
+                    .insert(VIEWS[0].into(), store::ViewLayout::Carousel);
             }
         }
         self.selection = None;
@@ -322,24 +342,64 @@ impl App {
         self.fling = 0.;
         self.swipe = None;
         self.cursor.reveal = true;
-        self.save_choice(store::ViewChoice::Layout(layout));
+        self.save_choice(VIEWS[0], store::ViewChoice::Layout(layout));
     }
 
-    fn save_choice(&mut self, choice: store::ViewChoice) {
+    fn save_choice(&mut self, view: &str, choice: store::ViewChoice) {
         self.view_saver
             .get_or_insert_with(|| store::ViewSaver::new(self.location.clone()))
-            .save(&self.filter, choice);
+            .save(view, choice);
     }
 
     /// A console's or store's tab has only its own games.
     pub(super) fn many_sources(&self) -> bool {
-        VIEWS.contains(&self.filter.as_str())
-            || self.lib.pages.iter().any(|page| page.name == self.filter)
+        self.scope
+            .platform
+            .as_ref()
+            .is_none_or(|platform| self.lib.pages.iter().any(|page| page.name == *platform))
     }
 
     pub(super) fn sort(&self) -> store::ViewSort {
-        let saved = self.lib.view_sorts.get(&self.filter);
+        let saved = self.lib.view_sorts.get(self.scope.view());
         saved.copied().unwrap_or_default()
+    }
+
+    /// Opens a category and platform, back at the game last selected there.
+    pub(super) fn open(&mut self, scope: Scope) {
+        if let Some(&index) = self.visible.get(self.cursor.pos) {
+            let game = self.lib.games[index].saved_as();
+            self.positions.insert(self.scope.clone(), game);
+        }
+        self.settings = None;
+        self.scope = scope;
+        self.filter_games();
+        if let Some(game) = self.positions.get(&self.scope)
+            && let Some(pos) = self
+                .visible
+                .iter()
+                .position(|&i| self.lib.games[i].saved_as() == *game)
+        {
+            self.cursor.pos = pos;
+            self.reset_scroll = false;
+        }
+        self.cursor.reveal_platform = true;
+    }
+
+    pub(super) fn open_category(&mut self, category: Category) {
+        let platform = self.scope.platform.clone();
+        self.open(Scope { category, platform });
+    }
+
+    pub(super) fn open_platform(&mut self, platform: Option<String>) {
+        let category = self.scope.category;
+        self.open(Scope { category, platform });
+    }
+
+    /// LB and RB: the platform before or after the open one.
+    pub(super) fn step_platform(&mut self, step: isize) {
+        let platforms: Vec<_> = self.platforms.iter().map(String::as_str).collect();
+        let platform = scope::step_platform(&platforms, self.scope.platform.as_deref(), step);
+        self.open_platform(platform);
     }
 
     pub(super) fn set_sort(&mut self, sort: store::ViewSort) {
@@ -348,14 +408,15 @@ impl App {
         }
         match sort {
             store::ViewSort::Name => {
-                self.lib.view_sorts.remove(&self.filter);
+                self.lib.view_sorts.remove(self.scope.view());
             }
             _ => {
-                self.lib.view_sorts.insert(self.filter.clone(), sort);
+                self.lib.view_sorts.insert(self.scope.view().into(), sort);
             }
         }
         self.filter_in_place();
-        self.save_choice(store::ViewChoice::Sort(sort));
+        let view = self.scope.view().to_owned();
+        self.save_choice(&view, store::ViewChoice::Sort(sort));
     }
 
     pub(super) fn toggle_layout(&mut self) {
@@ -444,14 +505,18 @@ impl App {
                                 self.notice = Some(import_notice(&self.lib, &lib, report));
                                 self.settings = None;
                                 self.query.clear();
-                                self.filter = add_view.unwrap_or("All games").into();
+                                self.scope = Scope {
+                                    platform: add_view.map(Into::into),
+                                    ..Scope::default()
+                                };
                             } else if lib.restored {
                                 self.backups = None;
                                 self.restore = None;
                                 self.trusted.clear();
                                 self.trusted_args.clear();
                                 self.query.clear();
-                                self.filter = "All games".into();
+                                self.scope = Scope::default();
+                                self.positions.clear();
                                 self.settings = None;
                                 self.notice = Some("Library restored.".into());
                                 self.accent = store::saved_accent(&self.location);
@@ -528,9 +593,14 @@ impl App {
                     self.favorites = 0;
                     self.page_counts = vec![0; self.lib.pages.len()];
                     self.paged_games = 0;
+                    // Sources with only hidden games still get a platform, for Hidden.
+                    let mut sources = BTreeSet::new();
                     for game in &self.lib.games {
                         if !self.lib.shows(game) {
                             continue;
+                        }
+                        if self.lib.page(game).is_none() {
+                            sources.insert(catalog::system_name(game.system));
                         }
                         if game.hidden {
                             self.hidden += 1;
@@ -547,11 +617,15 @@ impl App {
                             .entry(catalog::system_name(game.system))
                             .or_default() += 1;
                     }
-                    if !VIEWS.contains(&self.filter.as_str())
-                        && !self.counts.contains_key(self.filter.as_str())
-                        && !self.lib.pages.iter().any(|page| page.name == self.filter)
+                    let (windows, consoles): (Vec<&str>, Vec<&str>) =
+                        sources.into_iter().partition(|name| on_windows(name));
+                    self.platforms = (self.lib.pages.iter().map(|page| page.name.clone()))
+                        .chain(consoles.into_iter().chain(windows).map(String::from))
+                        .collect();
+                    if let Some(platform) = &self.scope.platform
+                        && !self.platforms.contains(platform)
                     {
-                        self.filter = "All games".into();
+                        self.scope.platform = None;
                     }
                     self.filter_games();
                     if let Some(path) = selected {
@@ -655,23 +729,24 @@ impl App {
         self.visible.clear();
         for &i in &self.order {
             let game = &self.lib.games[i];
-            if game.hidden != (self.filter == "Hidden") || !self.lib.shows(game) {
+            if !self.lib.shows(game) {
                 continue;
             }
-            let matches = match self.filter.as_str() {
-                "All games" => game.system != "programs",
-                "Hidden" => true,
-                "Favorites" => game.favorite,
-                tab => match self.lib.page(game) {
-                    Some(page) => self.lib.pages[page].name == tab,
-                    None => catalog::system_name(game.system) == tab,
-                },
+            let card = scope::Card {
+                hidden: game.hidden,
+                favorite: game.favorite,
+                program: game.system == "programs",
+                page: self
+                    .lib
+                    .page(game)
+                    .map(|page| self.lib.pages[page].name.as_str()),
+                source: catalog::system_name(game.system),
             };
-            if matches && game.search.contains(&query) {
+            if self.scope.shows(&card) && game.search.contains(&query) {
                 self.visible.push(i);
             }
         }
-        self.lib.arrange(&self.filter, &mut self.visible);
+        self.lib.arrange(self.scope.view(), &mut self.visible);
         self.keep_ticks_in_view();
         self.reset_scroll = true;
         self.cursor.pos = 0;
@@ -679,209 +754,14 @@ impl App {
         self.carousel.snap();
     }
 
-    /// Source tabs in sidebar order: consoles, then Windows sources.
-    fn sources(&self) -> impl Iterator<Item = (&'static str, usize)> + '_ {
-        let tabs = |windows| {
-            self.counts
-                .iter()
-                .filter(move |&(&name, _)| on_windows(name) == windows)
-                .map(|(&name, &count)| (name, count))
-        };
-        tabs(false).chain(tabs(true))
-    }
-
-    fn all_games_count(&self) -> usize {
-        let programs = self.counts.get("Programs").copied().unwrap_or(0);
-        self.counts.values().sum::<usize>() - programs + self.paged_games
-    }
-
-    fn sidebar(&mut self, ui: &mut Ui) {
-        let c = colors();
-        let panel_rect = ui.max_rect().expand(16.);
-        theme::paint_vertical_gradient(ui.painter(), panel_rect, c.panel_top, c.panel_bottom);
-        // Subtle vertical glass edge separating sidebar from the main library stage.
-        ui.painter().vline(
-            panel_rect.right() - 0.5,
-            panel_rect.y_range(),
-            Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.35)),
-        );
-        // Subtle luminous ambient glow behind the Addedami wordmark.
-        theme::paint_radial_glow(
-            ui.painter(),
-            pos2(panel_rect.center().x, panel_rect.top() + 34.),
-            120.,
-            56.,
-            c.ambient.gamma_multiply(0.24),
-        );
-
-        ui.add_space(6.);
-        let logo_size = vec2(147., 31.);
-        let (logo_rect, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-        let snapped = theme::snap_rect(
-            ui.painter(),
-            Align2::LEFT_CENTER.anchor_size(logo_rect.left_center() + vec2(4., 0.), logo_size),
-        );
-        ui.painter().image(
-            self.logo.id(),
-            snapped,
-            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-            c.text,
-        );
-        ui.add_space(12.);
-        let mut selected = None;
-        let in_library = self.settings.is_none();
-        let sidebar = in_library && self.cursor.area == Area::Sidebar;
-        let reveal = std::mem::take(&mut self.cursor.reveal_filter);
-        for (name, count, icon) in [
-            ("All games", self.all_games_count(), "library"),
-            ("Favorites", self.favorites, "star"),
-            ("Hidden", self.hidden, ""),
-        ] {
-            if nav(
-                ui,
-                name,
-                self.page_icons.get(icon),
-                count,
-                in_library && self.filter == name,
-                sidebar,
-                false,
-            )
-            .clicked()
-            {
-                selected = Some(name.to_owned());
-            }
-        }
-        ui.add_space(12.);
-        self.pages_heading(ui);
-        ScrollArea::vertical()
-            .max_height(
-                (ui.available_height()
-                    - if self.lib.issues.is_empty() {
-                        124.
-                    } else {
-                        152.
-                    })
-                .max(55.),
-            )
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - theme::SCROLL_GUTTER);
-                selected = self.page_tabs(ui, reveal).or(selected.take());
-                if !self.lib.pages.is_empty() {
-                    ui.add_space(12.);
-                }
-                let mut group = None;
-                for (name, count) in self.sources() {
-                    let heading = if on_windows(name) {
-                        "WINDOWS"
-                    } else {
-                        "CONSOLES"
-                    };
-                    if group != Some(heading) {
-                        if group.is_some() {
-                            ui.add_space(12.);
-                        }
-                        pages::heading(ui, heading);
-                        group = Some(heading);
-                    }
-                    let active = in_library && self.filter == name;
-                    if nav(ui, name, None, count, active, sidebar, reveal).clicked() {
-                        selected = Some(name.to_owned());
-                    }
-                }
-            });
-        if let Some(selected) = selected {
-            self.settings = None;
-            if selected != self.filter {
-                self.cursor.area = Area::Mouse;
-                self.filter = selected;
-                self.filter_games();
-            }
-        }
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            if nav(
-                ui,
-                "Settings",
-                Some(&self.settings_icon),
-                None,
-                self.settings.is_some(),
-                false,
-                false,
-            )
-            .clicked()
-            {
-                self.settings.get_or_insert(SettingsTab::General);
-            }
-            let status = if self.scan.is_some() && self.saved_orders.is_empty() {
-                "Scanning folders…".into()
-            } else {
-                format!(
-                    "{} {} found",
-                    self.lib.installs.len(),
-                    if self.lib.installs.len() == 1 {
-                        "emulator"
-                    } else {
-                        "emulators"
-                    },
-                )
-            };
-            ui.horizontal(|ui| {
-                ui.add_space(4.);
-                ui.label(
-                    RichText::new(status)
-                        .size(12.)
-                        .color(c.muted.gamma_multiply(0.85)),
-                )
-                .on_hover_text(format!(
-                    "Last scan took {} ms",
-                    self.lib.elapsed.as_millis()
-                ));
-            });
-            let w = ui.available_width();
-            if ui
-                .add_enabled_ui(self.scan.is_none(), |ui| {
-                    ui.add_sized(
-                        [w, 33.],
-                        Button::new(RichText::new("Scan again").font(theme::semibold(13.5)))
-                            .fill(c.surface_deep)
-                            .stroke(Stroke::new(1_f32, c.outline.gamma_multiply(0.85)))
-                            .corner_radius(8),
-                    )
-                })
-                .inner
-                .clicked()
-            {
-                self.run(ui.ctx(), Change::Refresh);
-            }
-            if !self.lib.issues.is_empty()
-                && ui
-                    .add_sized(
-                        [w, 23.],
-                        Button::new(
-                            RichText::new(format!("Scan notes ({})", self.lib.issues.len()))
-                                .font(theme::semibold(12.5))
-                                .color(c.glow),
-                        )
-                        .frame(false),
-                    )
-                    .clicked()
-            {
-                self.open_scan_notes(ui.ctx());
-            }
-            // Subtle glass divider above footer actions.
-            let (sep, _) = ui.allocate_exact_size(vec2(w, 6.), Sense::hover());
-            ui.painter().hline(
-                sep.x_range(),
-                sep.center().y,
-                Stroke::new(1_f32, c.outline.gamma_multiply(0.45)),
-            );
-        });
-    }
-
     fn library(&mut self, ui: &mut Ui) {
-        self.library_header(ui);
-        ui.add_space(12.);
+        // Right-clicking empty space opens View options for the library alone.
+        if self.scan.is_none() {
+            let mut actions = GameActions::default();
+            ui.interact(ui.max_rect(), Id::new("library background"), Sense::click())
+                .context_menu(|ui| self.options_menu(ui, None, &mut actions));
+            self.apply_game_actions(ui.ctx(), actions);
+        }
         self.library_status(ui);
         if let Some(startup) = &self.starting {
             ui.horizontal(|ui| {
@@ -943,10 +823,10 @@ impl App {
                     ui.label(RichText::new("Looking for emulators and games…").font(theme::semibold(15.)));
                 } else if !self.query.trim().is_empty() {
                     ui.heading("No matching games");
-                    ui.colored_label(
-                        c.muted,
-                        format!("Try another title in {}.", self.filter),
-                    );
+                    ui.colored_label(c.muted, match &self.scope.platform {
+                        Some(platform) => format!("Try another title on {platform}."),
+                        None => "Try another title.".into(),
+                    });
                     ui.add_space(6.);
                     if ui.add(theme::primary("Clear search")).clicked() {
                         self.clear_search(ui.ctx());
@@ -986,25 +866,29 @@ impl App {
                         self.settings = Some(SettingsTab::Library);
                     }
                 } else {
-                    // Hidden would be empty too, so lead to the chips instead.
-                    let turned_off =
-                        self.filter == "All games" && self.hidden == 0 && !self.lib.off.is_empty();
-                    let (title, tip) = match self.filter.as_str() {
-                        "Favorites" => (
-                            "No favorites yet",
-                            "Right-click a game or press F to add it here.",
-                        ),
-                        "Hidden" => ("No hidden games", "Games you hide will appear here."),
-                        page if self.lib.pages.iter().any(|p| p.name == page) => (
-                            "Nothing to show on this page",
-                            "Right-click a game and choose Move to page.",
-                        ),
-                        _ if turned_off => ("No visible games", "Enable a source in Settings."),
-                        _ if !self.lib.off.is_empty() => (
-                            "No visible games",
-                            "Check Hidden or enable a source in Settings.",
-                        ),
-                        _ => ("No visible games", "Check Hidden or add a games folder."),
+                    // Hidden would be empty too, so lead to Settings instead.
+                    let everything = self.scope == Scope::default();
+                    let turned_off = everything && self.hidden == 0 && !self.lib.off.is_empty();
+                    let page = self.scope.platform.as_ref().is_some_and(|name| {
+                        self.lib.pages.iter().any(|page| page.name == *name)
+                    });
+                    let title = match (self.scope.category, &self.scope.platform) {
+                        (Category::Favorites, None) => "No favorites yet".into(),
+                        (Category::Favorites, Some(platform)) => format!("No {platform} favorites"),
+                        (Category::Hidden, None) => "No hidden games".into(),
+                        (Category::Hidden, Some(platform)) => format!("No hidden {platform} games"),
+                        (Category::All, _) if page => "Nothing to show on this page".into(),
+                        (Category::All, _) => "No visible games".into(),
+                    };
+                    let tip = match self.scope.category {
+                        Category::Favorites => "Right-click a game or press F to add it here.",
+                        Category::Hidden => "Games you hide will appear here.",
+                        Category::All if page => "Right-click a game and choose Move to page.",
+                        Category::All if turned_off => "Enable a source in Settings.",
+                        Category::All if !self.lib.off.is_empty() => {
+                            "Check Hidden or enable a source in Settings."
+                        }
+                        Category::All => "Check Hidden or add a games folder.",
                     };
                     ui.heading(title);
                     ui.colored_label(c.muted, tip);
@@ -1014,21 +898,14 @@ impl App {
                             self.settings = Some(SettingsTab::Library);
                         }
                     } else if ui
-                        .button(if self.filter == "All games" {
-                            "Show hidden games"
-                        } else {
-                            "Show all games"
-                        })
+                        .button(if everything { "Show hidden games" } else { "Show all games" })
                         .clicked()
                     {
-                        self.filter = if self.filter == "All games" {
-                            "Hidden"
-                        } else {
-                            "All games"
-                        }
-                        .into();
                         self.query.clear();
-                        self.filter_games();
+                        self.open(Scope {
+                            category: if everything { Category::Hidden } else { Category::All },
+                            platform: None,
+                        });
                     }
                 }
             });
@@ -1043,7 +920,9 @@ impl App {
         // Keep row heights stable while images arrive. A single console can
         // use its usual box shape without disturbing the mixed library grid.
         let (pitch, ratio) = match self.lib.games[self.visible[0]].system {
-            system if self.filter != catalog::system_name(system) => (172., 1.33),
+            system if self.scope.platform.as_deref() != Some(catalog::system_name(system)) => {
+                (172., 1.33)
+            }
             "snes" | "n64" => (265., 0.72),
             "ps1" | "dreamcast" | "nds" | "n3ds" | "gb" | "gbc" | "gba" => (215., 1.0),
             // Steam's and Microsoft's posters are 2:3, GOG Galaxy's 342x482.
@@ -1053,6 +932,12 @@ impl App {
             "riot" => (265., 0.67),
             _ => (172., 1.33),
         };
+        let pitch = pitch
+            * match self.cover_size {
+                store::CoverSize::Small => 0.8,
+                store::CoverSize::Medium => 1.,
+                store::CoverSize::Large => 1.3,
+            };
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
         let w = (width + gap) / columns as f32 - gap;
         let h = (w * ratio).round() + CARD_TEXT;
@@ -1076,6 +961,7 @@ impl App {
             scroll = scroll.vertical_scroll_offset(offset);
         }
         let can_arrange = self.can_arrange();
+        let mixed = self.many_sources();
         let sense = if can_arrange {
             Sense::click_and_drag()
         } else {
@@ -1112,10 +998,9 @@ impl App {
                         );
                         continue;
                     }
-                    let (chosen, has_problem, response) = {
+                    let response = {
                         let game = &self.lib.games[index];
                         let art = self.art.as_mut().and_then(|a| a.get(index, game));
-                        let chosen = art.is_some_and(|images| images.chosen);
                         let response = ui
                             .interact(card, ui.id().with(index), sense)
                             .on_hover_cursor(CursorIcon::PointingHand);
@@ -1124,8 +1009,11 @@ impl App {
                         });
                         let mouse = self.cursor.area == Area::Mouse && self.carry.is_none();
                         let ticks = self.selection.as_ref();
-                        let selected = self.cursor.area == Area::Grid
-                            && row * columns + col == self.cursor.pos;
+                        // The selected game keeps its outline under the mouse too, so View
+                        // options always shows whose actions it lists. It dims while the bar
+                        // has the keyboard.
+                        let at_cursor = row * columns + col == self.cursor.pos;
+                        let selected = at_cursor && self.cursor.area != Area::Bar;
                         paint_card(
                             ui,
                             card,
@@ -1133,14 +1021,11 @@ impl App {
                             game,
                             art,
                             selected,
-                            (mouse && response.hovered()) || response.has_focus(),
+                            (mouse && response.hovered()) || response.has_focus() || at_cursor,
                             ticks.map(|s| s.ticked.contains(&index)),
+                            mixed,
                         );
-                        let has_problem = self
-                            .art
-                            .as_ref()
-                            .is_some_and(|art| art.problem(index).is_some());
-                        (chosen, has_problem, response)
+                        response
                     };
                     if can_arrange {
                         self.lift(ui, &response, row * columns + col, index);
@@ -1162,7 +1047,7 @@ impl App {
                     }
                     if self.scan.is_none() {
                         response.context_menu(|ui| {
-                            self.game_context_menu(ui, index, chosen, has_problem, &mut actions);
+                            self.game_context_menu(ui, index, &mut actions);
                         });
                     }
                     if self.cursor.area == Area::Mouse && response.hovered() && self.carry.is_none()
@@ -1175,157 +1060,6 @@ impl App {
         self.cursor.scrolled(result.state.offset.y);
         self.carry_card(ui, result.inner_rect, columns, vec2(w, h), pitch);
         self.apply_game_actions(ui.ctx(), actions);
-    }
-
-    pub(super) fn game_context_menu(
-        &mut self,
-        ui: &mut Ui,
-        index: usize,
-        chosen: bool,
-        has_problem: bool,
-        actions: &mut GameActions,
-    ) {
-        theme::menu(ui);
-        let game = &self.lib.games[index];
-        let install = game.install().map(|install| &self.lib.installs[install]);
-        if let Some(install) = install {
-            launch::start_menu(ui, game, install, |disc| {
-                actions.start_with = Some((index, disc));
-            });
-        }
-        if game.program().is_some() && ui.button("Launch as administrator").clicked() {
-            actions.run_as_admin = Some(index);
-            ui.close();
-            return;
-        }
-        if ui.button("Launch details…").clicked() {
-            actions.inspect = Some(index);
-            ui.close();
-            return;
-        }
-        if ui
-            .add_enabled(game.system != "microsoft", Button::new("Show in folder"))
-            .on_disabled_hover_text("Windows keeps Store games' files out of sight.")
-            .clicked()
-        {
-            actions.show_in_folder = Some(index);
-            ui.close();
-            return;
-        }
-        let Some(install) = install else {
-            if game.program().is_none() {
-                return self.cover_and_edit_menu(ui, index, chosen, has_problem, actions);
-            }
-            let to_pc = game.system != "pc";
-            if ui
-                .add_enabled(
-                    !self.lib.recovery_needed,
-                    Button::new(if to_pc {
-                        "Move to PC"
-                    } else {
-                        "Move to Programs"
-                    }),
-                )
-                .clicked()
-            {
-                actions.change = Some(Change::ProgramKind(game.path.clone(), to_pc));
-                ui.close();
-                return;
-            }
-            return self.cover_and_edit_menu(ui, index, chosen, has_problem, actions);
-        };
-        if ui
-            .add_enabled(!self.lib.recovery_needed, Button::new("Launch settings…"))
-            .clicked()
-        {
-            self.launch_editor = Some((index, game.launch.clone()));
-            ui.close();
-            return;
-        }
-        let direct = game.archive.as_ref().is_none_or(|m| m.direct(install.emu));
-        if ui
-            .add_enabled(
-                self.shortcut.is_none() && direct,
-                Button::new("Create desktop shortcut…"),
-            )
-            .on_disabled_hover_text("Play from Addedami to extract this ROM.")
-            .clicked()
-        {
-            self.shortcut = Some(launch::Shortcut::Confirm(index));
-            ui.close();
-            return;
-        }
-        if ui.button("Choose console & emulator…").clicked() {
-            self.matching = Some(MatchDialog::Game(index));
-            ui.close();
-            return;
-        }
-        self.cover_and_edit_menu(ui, index, chosen, has_problem, actions);
-    }
-
-    fn cover_and_edit_menu(
-        &mut self,
-        ui: &mut Ui,
-        index: usize,
-        chosen: bool,
-        has_problem: bool,
-        actions: &mut GameActions,
-    ) {
-        let game = &self.lib.games[index];
-        ui.separator();
-        if has_problem && ui.button("Retry cover download").clicked() {
-            actions.retry = Some(index);
-            ui.close();
-            return;
-        }
-        if ui.button("Choose cover…").clicked() {
-            actions.choose_cover = Some(index);
-            ui.close();
-            return;
-        }
-        if chosen && ui.button("Reset cover").clicked() {
-            actions.change = Some(Change::Cover(index, game.saved_as(), None));
-            ui.close();
-            return;
-        }
-        ui.separator();
-        if let Some(edits) = self.page_menu(ui, index) {
-            let path = self.lib.games[index].saved_as();
-            actions.change = Some(Change::Edit(index, path, edits));
-            ui.close();
-            return;
-        }
-        let game = &self.lib.games[index];
-        let mut edits = game.edits.clone();
-        if ui
-            .button(if game.favorite {
-                "Remove from favorites"
-            } else {
-                "Add to favorites"
-            })
-            .clicked()
-        {
-            edits.favorite = Some(!game.favorite);
-        } else if ui.button("Rename…").clicked() {
-            self.rename = Some((index, game.name.clone()));
-            ui.close();
-            return;
-        } else if ui
-            .button(if game.hidden {
-                "Unhide game"
-            } else {
-                "Hide game"
-            })
-            .clicked()
-        {
-            edits.hidden = Some(!game.hidden);
-        } else if ui.button("Reset game edits").clicked() {
-            edits = Edits::default();
-        } else {
-            return;
-        }
-        actions.change = Some(Change::Edit(index, game.saved_as(), edits));
-        ui.close();
     }
 
     pub(super) fn game_hover_ui(&self, ui: &mut Ui, index: usize) {
@@ -1931,6 +1665,26 @@ impl App {
         }
     }
 
+    /// One backdrop behind the header, library and bar, lit faintly in the
+    /// open platform's color.
+    fn backdrop(&mut self, ctx: &Context) {
+        let c = colors();
+        let screen = ctx.content_rect();
+        let p = ctx.layer_painter(LayerId::background());
+        theme::paint_vertical_gradient(&p, screen, c.canvas_top, c.canvas_bottom);
+        let tint = match self.platform_mark(self.scope.platform.as_deref()) {
+            Some(bar::Mark::Platform(platform)) => logos::brand_or(&platform, c.ambient),
+            _ => c.ambient,
+        };
+        theme::paint_radial_glow(
+            &p,
+            pos2(screen.center().x, screen.top() + header::HEADER_HEIGHT),
+            screen.width() * 0.62,
+            screen.height() * 0.5,
+            tint.gamma_multiply(0.16),
+        );
+    }
+
     fn draw(&mut self, ctx: &Context) {
         theme::sync(ctx);
         // Windows can turn animations on or off while the app is open.
@@ -1956,38 +1710,36 @@ impl App {
         if self.settings.is_none() {
             self.open_at_sign_in = None;
         }
-        SidePanel::left("navigation")
-            .exact_width(226.)
+        self.backdrop(ctx);
+        TopBottomPanel::bottom("bar")
+            .exact_height(bar::BAR_HEIGHT)
             .resizable(false)
-            .frame(Frame::new().fill(colors().panel).inner_margin(16))
-            .show(ctx, |ui| self.sidebar(ui));
+            .frame(
+                Frame::new()
+                    .fill(colors().panel_bottom.gamma_multiply(0.6))
+                    .inner_margin(Margin::symmetric(16, 0)),
+            )
+            .show(ctx, |ui| self.bottom_bar(ui));
         if self.settings.is_none() {
-            if self.cursor.area != Area::Mouse {
-                TopBottomPanel::bottom("controls")
-                    .frame(
-                        Frame::new()
-                            .fill(colors().panel_bottom)
-                            .stroke(Stroke::new(1_f32, colors().outline.gamma_multiply(0.45)))
-                            .inner_margin(Margin::symmetric(24, 9)),
-                    )
-                    .show(ctx, |ui| self.hints(ui));
-            }
             self.selection_bar(ctx);
         }
+        TopBottomPanel::top("header")
+            .exact_height(header::HEADER_HEIGHT)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::new().inner_margin(Margin::symmetric(24, 0)))
+            .show(ctx, |ui| self.header(ui));
         CentralPanel::default()
-            .frame(Frame::new().fill(colors().canvas).inner_margin(24))
+            .frame(Frame::new().inner_margin(Margin {
+                left: 24,
+                right: 24,
+                top: 6,
+                bottom: 12,
+            }))
             .show(ctx, |ui| {
-                let c = colors();
-                let bg = ui.max_rect().expand(24.);
-                theme::paint_vertical_gradient(ui.painter(), bg, c.canvas_top, c.canvas_bottom);
-                // Restrained XMB / Aero twilight ambient glow behind the upper gallery.
-                theme::paint_radial_glow(
-                    ui.painter(),
-                    pos2(bg.left() + bg.width() * 0.42, bg.top() + 80.),
-                    bg.width() * 0.58,
-                    bg.height() * 0.48,
-                    c.ambient.gamma_multiply(0.18),
-                );
+                if self.settings.is_none() && self.cursor.area != Area::Mouse {
+                    self.hints(ui);
+                }
                 if let Some(tab) = self.settings {
                     self.settings_page(ui, tab);
                 } else {
@@ -2131,105 +1883,6 @@ fn on_windows(name: &str) -> bool {
         .systems
         .iter()
         .any(|&id| catalog::system_name(id) == name)
-}
-
-fn nav(
-    ui: &mut Ui,
-    name: &str,
-    icon: Option<&logos::Icon>,
-    count: impl Into<Option<usize>>,
-    active: bool,
-    sidebar: bool,
-    reveal: bool,
-) -> Response {
-    let (r, res) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::click());
-    res.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, active, name));
-    let p = ui.painter();
-    let c = colors();
-    let hovered = res.hovered() || res.has_focus();
-    let color = if active || hovered {
-        c.text
-    } else {
-        c.text.gamma_multiply(0.92)
-    };
-
-    if active {
-        p.rect(
-            r,
-            9,
-            c.selected,
-            Stroke::new(1_f32, c.glow.gamma_multiply(0.65)),
-            StrokeKind::Inside,
-        );
-        theme::paint_aero_sheen(p, r, 9., 22);
-        // Crisp GameCube / PS3 XMB-inspired luminous left accent bar.
-        let bar = Rect::from_min_size(
-            pos2(r.left() + 3., r.top() + 7.),
-            vec2(3., r.height() - 14.),
-        );
-        p.rect_filled(bar, 1.5, c.glow);
-    } else if hovered {
-        p.rect(
-            r,
-            9,
-            c.surface.gamma_multiply(0.85),
-            Stroke::new(1_f32, c.outline.gamma_multiply(0.75)),
-            StrokeKind::Inside,
-        );
-    }
-    if active && reveal {
-        res.scroll_to_me(None);
-    }
-    if (active && sidebar) || res.has_focus() {
-        p.rect_stroke(
-            r.expand(2.),
-            10,
-            Stroke::new(1.5_f32, c.glow),
-            StrokeKind::Inside,
-        );
-    }
-    let right = if let Some(count) = count.into() {
-        let badge = p.text(
-            r.right_center() - vec2(10., 0.),
-            Align2::RIGHT_CENTER,
-            count,
-            if active {
-                theme::semibold(12.5)
-            } else {
-                FontId::proportional(12.5)
-            },
-            if active {
-                c.glow
-            } else {
-                c.muted.gamma_multiply(0.85)
-            },
-        );
-        badge.left() - 8.
-    } else {
-        r.right() - 10.
-    };
-    let mut bounds = Rect::from_min_max(pos2(r.left() + 13., r.top()), pos2(right, r.bottom()));
-    let res = res.on_hover_cursor(CursorIcon::PointingHand);
-    if name == "Hidden" {
-        let center = pos2(bounds.left() + logos::ICON_SLOT * 0.5, bounds.center().y);
-        let stroke = Stroke::new(1.5_f32, if active { c.glow } else { color });
-        p.add(Shape::ellipse_stroke(center, vec2(7.2, 4.8), stroke));
-        p.circle_filled(center, 1.8, if active { c.glow } else { color });
-        p.line_segment([center - vec2(6.5, 6.8), center + vec2(6.5, 6.8)], stroke);
-    }
-    if let Some(icon) = icon {
-        icon.paint(p, bounds, if active { c.glow } else { color });
-    }
-    // Sources have no icon, so their names line up with their group's heading.
-    if icon.is_some() || name == "Hidden" {
-        bounds.min.x += logos::ICON_SLOT + 8.;
-    }
-    let (_, cut) = if active {
-        header::title_semibold(p, bounds, name, c.text, 14.5)
-    } else {
-        header::title(p, bounds, name, color, 14.5)
-    };
-    if cut { res.on_hover_text(name) } else { res }
 }
 
 #[derive(Default)]
@@ -2430,6 +2083,7 @@ fn paint_card(
     selected: bool,
     pointed: bool,
     ticked: Option<bool>,
+    mixed: bool,
 ) {
     let p = ui.painter();
     let c = colors();
@@ -2447,26 +2101,7 @@ fn paint_card(
     let snapped_min = theme::snap_pos(p, base_art_rect.min + vec2(0., -4. * lift_t));
     let art_rect = Rect::from_min_size(snapped_min, snapped_size);
 
-    // Grounded shelf contact shadow + delicate luminous glass shelf reflection lip.
     theme::paint_soft_shadow(p, art_rect, 8., lift_t);
-    let shelf_y = poster.bottom() + 2.;
-    p.hline(
-        (art_rect.left() + 4.)..=(art_rect.right() - 4.),
-        shelf_y + 1.,
-        Stroke::new(2_f32, Color32::from_black_alpha(72)),
-    );
-    p.hline(
-        (art_rect.left() + 6.)..=(art_rect.right() - 6.),
-        shelf_y,
-        Stroke::new(
-            1_f32,
-            if lift_t > 0.01 {
-                c.glow.gamma_multiply(0.28 + 0.48 * lift_t)
-            } else {
-                c.glass_edge.gamma_multiply(0.28)
-            },
-        ),
-    );
 
     if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
         Image::new(texture).corner_radius(7).paint_at(ui, art_rect);
@@ -2488,69 +2123,34 @@ fn paint_card(
 
     paint_badges(p, art_rect, game);
 
-    if lift_t > 0.01 || ticked == Some(true) {
-        let strength = if ticked == Some(true) { 1.0 } else { lift_t };
+    // Selected: a clear accent outline with a gap, as in a console menu.
+    // Pointed at: a fainter one. Ticked games keep the selected look.
+    let ring = if selected || ticked == Some(true) {
+        1.
+    } else {
+        lift_t * 0.45
+    };
+    if ring > 0.01 {
         p.rect_stroke(
-            art_rect.expand(2.5),
-            9.5,
-            Stroke::new(4_f32, c.glow.gamma_multiply(0.22 * strength)),
+            art_rect.expand(3.),
+            10,
+            Stroke::new(3_f32, c.glow.gamma_multiply(ring)),
             StrokeKind::Outside,
         );
-        p.rect_stroke(
-            art_rect,
-            7.5,
-            Stroke::new(
-                if selected { 2.5_f32 } else { 2.0_f32 },
-                c.glow.gamma_multiply(0.45 + 0.55 * strength),
-            ),
-            StrokeKind::Inside,
-        );
     }
-
-    let action_center = theme::snap_pos(
-        p,
-        pos2(
+    if let Some(ticked) = ticked {
+        let corner = pos2(
             (art_rect.right() - 24.).max(art_rect.center().x),
             (art_rect.bottom() - 24.).max(art_rect.center().y),
-        ),
-    );
-    if let Some(ticked) = ticked {
-        select::paint_tick(p, action_center, ticked);
-    } else if lift_t > 0.02 {
-        let r = 15.5 + 1.5 * lift_t;
-        p.circle_filled(
-            action_center + vec2(0., 2.),
-            r + 1.5,
-            Color32::from_black_alpha((115. * lift_t) as u8),
         );
-        p.circle(
-            action_center,
-            r,
-            c.glow.gamma_multiply(lift_t),
-            Stroke::new(1_f32, Color32::from_white_alpha((150. * lift_t) as u8)),
-        );
-        // Glossy Aero upper highlight arc on the Play orb.
-        p.circle_filled(
-            action_center - vec2(0., r * 0.38),
-            r * 0.45,
-            Color32::from_white_alpha((64. * lift_t) as u8),
-        );
-        p.add(Shape::convex_polygon(
-            vec![
-                action_center + vec2(-3.5, -6.5),
-                action_center + vec2(7.5, 0.),
-                action_center + vec2(-3.5, 6.5),
-            ],
-            c.canvas.gamma_multiply(lift_t),
-            Stroke::NONE,
-        ));
+        select::paint_tick(p, theme::snap_pos(p, corner), ticked);
     }
 
-    // Crisp aligned caption right below the shared shelf baseline.
-    let text = theme::snap_pos(p, poster.left_bottom() + vec2(2., 10.));
-    // The icon's slot is kept while it loads so names never wrap anew.
-    let width = rect.width() - 28.;
-    if let Some(texture) = icon {
+    // The name, centered under the cover. Where platforms mix, the source's
+    // icon sits at the right; its slot is kept while it loads so names never
+    // wrap anew.
+    let width = rect.width() - if mixed { 44. } else { 8. };
+    if mixed && let Some(texture) = icon {
         let center = poster.right_bottom() + vec2(-10., 19.);
         paint_icon(
             ui,
@@ -2558,13 +2158,12 @@ fn paint_card(
             Rect::from_center_size(center, Vec2::splat(18.)),
         );
     }
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        game.name.clone(),
-        theme::semibold(14.),
-        if hover { c.glow } else { c.text },
-    );
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(game.name.clone(), theme::semibold(14.), c.text);
     job.wrap.max_width = width.max(0.);
     job.wrap.max_rows = 2;
     job.break_on_newline = true;
+    job.halign = Align::Center;
+    let text = theme::snap_pos(p, pos2(art_rect.center().x, poster.bottom() + 10.));
     p.galley(text, p.layout_job(job), c.text);
 }

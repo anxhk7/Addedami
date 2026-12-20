@@ -1,5 +1,7 @@
 use super::*;
-use crate::store::{ViewLayout, ViewSort};
+
+/// Height of the header over the library and Settings.
+pub(super) const HEADER_HEIGHT: f32 = 84.;
 
 // Fit the name in `bounds`. Returns where it is and whether it was cut off.
 pub(super) fn title(
@@ -53,59 +55,68 @@ impl App {
         ctx.memory_mut(|m| m.request_focus(Id::new(SEARCH)));
     }
 
-    pub(super) fn library_header(&mut self, ui: &mut Ui) {
+    /// The wordmark and the open platform, centered, with search at the left
+    /// and View options at the right. Shared by both layouts and Settings.
+    pub(super) fn header(&mut self, ui: &mut Ui) {
         let can_search = self.confirm.is_none() && !self.obstructed(ui.ctx());
-        let available = ui.available_width();
-        let compact = available < 680.;
-        let narrow = available < 470.;
-        let toggle_width = 126.;
-        let search_width = if compact { 168. } else { 220. };
-        // The chips and a long name need this much to share a row.
-        let stacked = available < 900.;
-        // By source is last and keeps its room, so no chip moves between tabs.
-        let sort_width = 224.;
-        let select_width = 64.;
-        ui.horizontal(|ui| {
-            let gap = ui.spacing().item_spacing.x;
-            let mut width = available - search_width - gap;
-            if !narrow {
-                width -= toggle_width + gap;
-            }
-            if !stacked {
-                width -= sort_width + select_width + 2. * gap;
-            }
-            let (bounds, heading) =
-                ui.allocate_exact_size(vec2(width.max(0.), 36.), Sense::hover());
-            let p = ui.painter();
-            let size = if compact { 21. } else { 24.5 };
-            if let Some(logo) = self.logos.get(self.filter.as_str()) {
-                logo.paint(p, bounds, colors().text, size);
-                heading.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &self.filter));
-            } else if title_semibold(p, bounds, &self.filter, colors().text, size).1 {
-                heading.on_hover_text(&self.filter);
-            }
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), HEADER_HEIGHT), Sense::hover());
+        let c = colors();
+        let compact = rect.width() < 760.;
+        let p = ui.painter().clone();
+        let wordmark =
+            Rect::from_center_size(pos2(rect.center().x, rect.top() + 21.), vec2(190., 33.));
+        self.marks
+            .wordmark(&p, wordmark, Align2::CENTER_CENTER, c.text);
 
-            // Left of the search box, so nothing else moves between tabs.
-            if !stacked {
-                self.sort_chips(ui, sort_width);
-                self.select_chip(ui, select_width);
-            }
-
-            self.search_field(ui, search_width, compact, can_search);
-            if !narrow {
-                self.layout_chips(ui, toggle_width, can_search);
-            }
-        });
-        if stacked {
-            ui.add_space(2.);
-            ui.horizontal_wrapped(|ui| {
-                self.sort_chips(ui, sort_width);
-                self.select_chip(ui, select_width);
-                if narrow {
-                    self.layout_chips(ui, toggle_width, can_search);
-                }
-            });
+        // The platform's logo and full name, centered together under the wordmark.
+        let row = Rect::from_center_size(
+            pos2(rect.center().x, rect.top() + 61.),
+            vec2(rect.width() * 0.5, 30.),
+        );
+        let (name, platform) = self.platform_title();
+        let galley = p.layout_no_wrap(name.clone(), theme::semibold(19.), c.text);
+        let logo = self.mark_size(platform.as_ref(), 28., 120.);
+        let gap = if logo.x > 0. { 10. } else { 0. };
+        let width = (logo.x + gap + galley.size().x).min(row.width());
+        let left = row.center().x - width / 2.;
+        let logo_rect = Rect::from_min_size(pos2(left, row.center().y - logo.y / 2.), logo);
+        self.paint_mark(&p, platform.as_ref(), logo_rect, true, 1.);
+        let text = Rect::from_min_max(
+            pos2(logo_rect.right() + gap, row.top()),
+            pos2(row.right(), row.bottom()),
+        );
+        if title_semibold(&p, text, &name, c.text, 19.).1 {
+            ui.interact(text, Id::new("platform title"), Sense::hover())
+                .on_hover_text(&name);
         }
+
+        let search = Rect::from_min_size(
+            rect.left_top() + vec2(0., 8.),
+            vec2(if compact { 168. } else { 220. }, 36.),
+        );
+        ui.scope_builder(UiBuilder::new().max_rect(search), |ui| {
+            self.search_field(ui, search.width(), compact, can_search);
+        });
+        let options = Rect::from_min_size(
+            rect.right_top() + vec2(if compact { -44. } else { -150. }, 8.),
+            vec2(if compact { 44. } else { 150. }, 36.),
+        );
+        ui.scope_builder(UiBuilder::new().max_rect(options), |ui| {
+            self.view_options_button(ui, options.size(), compact);
+        });
+    }
+
+    /// The header's name for the open platform, and its mark.
+    pub(super) fn platform_title(&self) -> (String, Option<bar::Mark>) {
+        let platform = self.scope.platform.as_deref();
+        let mark = self.platform_mark(platform);
+        let name = match (&mark, platform) {
+            (Some(bar::Mark::Platform(platform)), _) => platform.full_name.into(),
+            (_, Some(name)) => name.into(),
+            (_, None) => "All Platforms".into(),
+        };
+        (name, mark)
     }
 
     fn search_field(&mut self, ui: &mut Ui, width: f32, compact: bool, can_search: bool) {
@@ -206,131 +217,6 @@ impl App {
             if response.clicked() {
                 self.clear_search(ui.ctx());
             }
-        }
-    }
-
-    fn layout_chips(&mut self, ui: &mut Ui, toggle_width: f32, can_search: bool) {
-        let layout = chips(
-            ui,
-            toggle_width,
-            self.layout(),
-            self.lib.recovery_needed,
-            &[
-                (
-                    ViewLayout::Grid,
-                    "layout grid",
-                    "Grid",
-                    48.,
-                    "Grid view (V)",
-                ),
-                (
-                    ViewLayout::Carousel,
-                    "layout carousel",
-                    "Carousel",
-                    70.,
-                    "Carousel view (V)",
-                ),
-            ],
-        );
-        if can_search && let Some(layout) = layout {
-            self.set_layout(layout);
-        }
-    }
-
-    /// Carousel shows one game at a time, so there it only keeps its room.
-    fn select_chip(&mut self, ui: &mut Ui, width: f32) {
-        if self.layout() == ViewLayout::Carousel {
-            ui.allocate_exact_size(vec2(width, 36.), Sense::hover());
-            return;
-        }
-        let locked = self.lib.recovery_needed;
-        let selecting = self.selection.is_some();
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 36.), Sense::hover());
-        let tip = "Select several games, or Ctrl+click and Shift+click them";
-        let response = if locked {
-            ui.interact(rect, Id::new("select"), Sense::hover())
-                .on_hover_text("This can be changed once the library is recovered.")
-        } else {
-            ui.interact(rect, Id::new("select"), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text(tip)
-        };
-        response.widget_info(|| {
-            WidgetInfo::selected(WidgetType::SelectableLabel, !locked, selecting, "Select")
-        });
-        let c = colors();
-        let lit = !locked && (response.hovered() || response.has_focus());
-        let p = ui.painter();
-        let fill = if selecting && !locked {
-            c.selected
-        } else if lit {
-            c.button
-        } else {
-            c.surface_deep
-        };
-        let border = if response.has_focus() || response.is_pointer_button_down_on() {
-            c.glow
-        } else if selecting && !locked {
-            c.glow.gamma_multiply(0.7)
-        } else if lit {
-            c.glass_edge.gamma_multiply(0.65)
-        } else {
-            c.outline.gamma_multiply(0.8)
-        };
-        p.rect(
-            rect,
-            9,
-            fill,
-            Stroke::new(1_f32, border),
-            StrokeKind::Inside,
-        );
-        if selecting && !locked {
-            theme::paint_aero_sheen(p, rect, 9., 22);
-        }
-        p.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "Select",
-            theme::semibold(13.),
-            if locked {
-                c.muted.gamma_multiply(0.6)
-            } else if selecting || lit {
-                c.text
-            } else {
-                c.muted
-            },
-        );
-        if !locked && response.clicked() && self.confirm.is_none() && !self.obstructed(ui.ctx()) {
-            self.selection = (!selecting).then(select::Selection::default);
-        }
-    }
-
-    fn sort_chips(&mut self, ui: &mut Ui, width: f32) {
-        let mut choices = vec![
-            (ViewSort::Name, "sort name", "A to Z", 54., "Sort A to Z"),
-            (
-                ViewSort::Own,
-                "sort own",
-                "Your order",
-                82.,
-                "Drag cards in Grid, or press Alt and an arrow key, to arrange them",
-            ),
-        ];
-        if self.many_sources() {
-            choices.push((
-                ViewSort::Source,
-                "sort source",
-                "By source",
-                78.,
-                "Keep each console's and store's games together",
-            ));
-        }
-        let sort = chips(ui, width, self.sort(), self.lib.recovery_needed, &choices);
-        if self.confirm.is_none()
-            && !self.obstructed(ui.ctx())
-            && let Some(sort) = sort
-        {
-            self.set_sort(sort);
         }
     }
 }

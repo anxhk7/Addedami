@@ -316,9 +316,10 @@ pub(super) fn paint_aero_sheen(p: &Painter, rect: Rect, radius: f32, alpha: u8) 
 /// Soft layered contact shadow beneath physical box art or floating chrome.
 pub(super) fn paint_soft_shadow(p: &Painter, rect: Rect, radius: f32, lift: f32) {
     for (spread, dy, alpha) in [
-        (1.0 + lift * 0.4, 3.0 + lift * 1.1, 82u8),
-        (4.0 + lift * 0.9, 7.0 + lift * 1.8, 46u8),
-        (9.0 + lift * 1.4, 12.0 + lift * 2.4, 22u8),
+        // Light enough that a cover sits on the page, not on a grey tray.
+        (0.5 + lift * 0.4, 2.0 + lift * 1.1, 36u8),
+        (3.0 + lift * 0.9, 5.0 + lift * 1.8, 16u8),
+        (6.0 + lift * 1.4, 9.0 + lift * 2.4, 7u8),
     ] {
         let shadow = rect.expand(spread).translate(vec2(0., dy));
         p.rect_filled(
