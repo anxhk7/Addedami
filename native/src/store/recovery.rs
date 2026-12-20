@@ -178,7 +178,7 @@ pub(super) fn restore(path: &Path, name: &str) -> Result<()> {
     // rolls back if copying fails or a writer has the database locked.
     let restore = Backup::new(&staged.0, &mut active)?;
     if restore.step(-1)? != StepResult::Done {
-        return Err("Library busy. Close other previews and try again.".into());
+        return Err("Library busy. Close other copies of Addedami and try again.".into());
     }
     Ok(())
 }
@@ -189,7 +189,8 @@ fn replace_damaged(path: &Path, staged: tempfile::TempPath) -> Result<()> {
         sidecar.push(suffix);
         if Path::new(&sidecar).try_exists()? {
             return Err(
-                "SQLite side files are present. Close other previews before recovery.".into(),
+                "SQLite side files are present. Close other copies of Addedami before recovery."
+                    .into(),
             );
         }
     }

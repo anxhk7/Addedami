@@ -11,10 +11,10 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "Angelo Kodra"
-            VALUE "FileDescription", "Addedami Native Preview"
+            VALUE "FileDescription", "Addedami"
             VALUE "FileVersion", VERSION_TEXT
             VALUE "OriginalFilename", "addedami.exe"
-            VALUE "ProductName", "Addedami Native Preview"
+            VALUE "ProductName", "Addedami"
             VALUE "ProductVersion", VERSION_TEXT
         END
     END

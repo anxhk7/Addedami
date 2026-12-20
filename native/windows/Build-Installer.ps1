@@ -40,26 +40,26 @@ try {
 
 $info = (Get-Item -LiteralPath $payload).VersionInfo
 $version = $info.ProductVersion
-if ($info.ProductName -ne 'Addedami Native Preview' -or $version -notmatch '^\d+\.\d+\.\d+([-+][0-9a-zA-Z.+-]+)?$') {
-    throw 'The executable is missing preview version information.'
+if ($info.ProductName -ne 'Addedami' -or $version -notmatch '^\d+\.\d+\.\d+([-+][0-9a-zA-Z.+-]+)?$') {
+    throw 'The executable is missing version information.'
 }
 $fileVersion = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
 $scriptFile = Join-Path $PSScriptRoot 'installer.nsi'
 $defines = @("/DPAYLOAD=$payload", "/DVERSION=$version", "/DFILE_VERSION=$fileVersion")
 
-function New-PreviewInstaller([string]$OutputFile, [string]$TestId) {
+function New-Installer([string]$OutputFile, [string]$TestId) {
     $options = $defines + "/DOUTPUT=$OutputFile"
     if ($TestId) { $options += "/DTEST_ID=$TestId" }
     & $compiler /V2 /WX /NOCONFIG @options $scriptFile
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $OutputFile -PathType Leaf)) {
-        throw 'NSIS failed to build the preview installer.'
+        throw 'NSIS failed to build the installer.'
     }
 }
 
 [void][IO.Directory]::CreateDirectory($dist)
-$name = "Addedami-Native-Preview-$version-x64-Setup.exe"
+$name = "Addedami-$version-x64-Setup.exe"
 $setup = Join-Path $dist $name
-New-PreviewInstaller $setup
+New-Installer $setup
 $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 # Use LF so sha256sum on the Linux publishing runner reads the exact filename.
 [IO.File]::WriteAllText("$setup.sha256", "$hash  $name`n", [Text.Encoding]::ASCII)
@@ -70,7 +70,7 @@ if ($Test) {
     $id = [guid]::NewGuid().ToString('N')
     $probe = Join-Path $native "target\installer-test-$id.exe"
     try {
-        New-PreviewInstaller $probe $id
+        New-Installer $probe $id
         & (Join-Path $PSScriptRoot 'Test-Installer.ps1') -TestId $id -Setup $probe -Payload $payload
     } finally {
         if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe }

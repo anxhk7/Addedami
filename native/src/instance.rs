@@ -14,7 +14,7 @@ use windows_sys::{
 
 /// The window title before the version. The separator keeps an Explorer
 /// window on the install folder, which has the same name, from matching.
-pub const TITLE: &str = "Addedami Native Preview  /  ";
+pub const TITLE: &str = "Addedami  /  ";
 
 /// True if this is the only Addedami in the session. Otherwise the open one
 /// is brought to the front, and this one should quit: both would write the
@@ -85,8 +85,8 @@ fn is_addedami(title: &str) -> bool {
 
 #[test]
 fn matches_any_version_of_the_title() {
-    assert!(is_addedami("Addedami Native Preview  /  0.4.0-beta.2"));
-    assert!(is_addedami("Addedami Native Preview  /  0.5.0"));
-    assert!(!is_addedami("Addedami Native Preview"));
+    assert!(is_addedami("Addedami  /  0.4.0-beta.2"));
+    assert!(is_addedami("Addedami  /  0.5.0"));
+    assert!(!is_addedami("Addedami"));
     assert!(!is_addedami(""));
 }

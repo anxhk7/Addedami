@@ -16,10 +16,10 @@ Var UpdateMode
 !else
     !define SUFFIX ""
 !endif
-!define PRODUCT "Addedami Native Preview${SUFFIX}"
+!define PRODUCT "Addedami${SUFFIX}"
 !define PROGRAMS "$LOCALAPPDATA\Programs\${PRODUCT}"
 !define SHORTCUT "$SMPROGRAMS\${PRODUCT}.lnk"
-!define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AddedamiNativePreview${SUFFIX}"
+!define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AddedamiNative${SUFFIX}"
 !define ICON_FILE "..\..\src\assets\icons\Addedami-DD.ico"
 
 Name "${PRODUCT}"
@@ -35,7 +35,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 Angelo Kodra"
 
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
-!define MUI_WELCOMEPAGE_TEXT "Install the emulator library for your Windows account. Close any running copy of the native preview first.$\r$\n$\r$\nThis preview runs alongside Addedami 0.3.0 and keeps its own library."
+!define MUI_WELCOMEPAGE_TEXT "Install Addedami for your Windows account. Close Addedami first if it is open."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\addedami.exe"
@@ -69,17 +69,17 @@ Function .onInit
     ClearErrors
     SetShellVarContext current
     SetRegView 64
-    ; Even /D must not redirect installation into the stable app or a profile.
+    ; Even /D must not redirect installation into another app or a profile.
     StrCpy $INSTDIR "${PROGRAMS}"
     ${IfNot} ${RunningX64}
-        !insertmacro StopWith "This preview requires 64-bit Windows."
+        !insertmacro StopWith "Addedami requires 64-bit Windows."
     ${EndIf}
     ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
     ${If} $0 != "$INSTDIR"
         ${If} $0 != ""
         ${OrIf} ${FileExists} "$INSTDIR\*.*"
         ${OrIf} ${FileExists} "${SHORTCUT}"
-            !insertmacro StopWith "The preview location or shortcut is already in use. Check $INSTDIR before installing."
+            !insertmacro StopWith "The install location or shortcut is already in use. Check $INSTDIR before installing."
         ${EndIf}
     ${ElseIf} ${FileExists} "$INSTDIR\addedami.exe"
         StrCpy $2 0
@@ -92,7 +92,7 @@ Function .onInit
             ${EndIf}
             ${If} $UpdateMode != "1"
             ${OrIf} $2 >= 120
-                !insertmacro StopWith "Close the native preview and try again."
+                !insertmacro StopWith "Close Addedami and try again."
             ${EndIf}
             IntOp $2 $2 + 1
             Sleep 250
@@ -118,7 +118,7 @@ Section "Install"
     WriteRegDWORD HKCU "${REGKEY}" "NoModify" 1
     WriteRegDWORD HKCU "${REGKEY}" "NoRepair" 1
     ${If} ${Errors}
-        !insertmacro StopWith "Setup could not finish. Run the installer again to repair the preview."
+        !insertmacro StopWith "Setup could not finish. Run the installer again to repair Addedami."
     ${EndIf}
     ${If} $UpdateMode == "1"
         Exec '"$INSTDIR\addedami.exe"'
@@ -131,7 +131,7 @@ Function un.onInit
     ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
     ${If} $INSTDIR != "${PROGRAMS}"
     ${OrIf} $0 != "$INSTDIR"
-        !insertmacro StopWith "Run the uninstaller from the installed preview folder."
+        !insertmacro StopWith "Run the uninstaller from the Addedami install folder."
     ${EndIf}
 FunctionEnd
 
@@ -140,17 +140,17 @@ Section "Uninstall"
     ClearErrors
     Delete "$INSTDIR\addedami.exe"
     ${If} ${Errors}
-        !insertmacro StopWith "Close the native preview and try again."
+        !insertmacro StopWith "Close Addedami and try again."
     ${EndIf}
     Delete "${SHORTCUT}"
     Delete "$INSTDIR\LICENSE.txt"
     ${If} ${Errors}
-        !insertmacro StopWith "A preview file could not be removed. Close any open files and try again."
+        !insertmacro StopWith "A file could not be removed. Close any open files and try again."
     ${EndIf}
     Delete "$INSTDIR\Uninstall.exe"
     DeleteRegKey HKCU "${REGKEY}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Addedami"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Addedami"
-    ; Keep unrelated files and never remove either application's data directory.
+    ; Keep unrelated files and never remove the library or artwork folders.
     RMDir "$INSTDIR"
 SectionEnd

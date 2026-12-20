@@ -5,14 +5,14 @@ on:
     branches: [main]
   push:
     branches: [main]
-    tags: ['v*-beta.*', 'v*-rc.*']
+    tags: ['v*']
 
 permissions:
   contents: read
 
 jobs:
   native:
-    name: Rust emulator preview
+    name: Windows validation
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -30,7 +30,7 @@ jobs:
       - run: cargo +stable test --locked
       - run: cargo +stable test --locked windows_launch_profiles -- --ignored --nocapture
       - run: cargo +stable build --locked
-      - name: Build and test the per-user preview installer
+      - name: Build and test the per-user installer
         shell: pwsh
         run: |
           $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NSIS\makensis.exe'
@@ -39,29 +39,29 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not install NSIS.' }
           }
           ./windows/Build-Installer.ps1 -MakeNsis $compiler -Test
-      - name: Verify the preview package and release notes
-        id: preview
+      - name: Verify the installer and release notes
+        id: release
         shell: pwsh
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $installer = ./windows/Test-PreviewRelease.ps1 -Tag $env:GITHUB_REF_NAME
+            $installer = ./windows/Test-Release.ps1 -Tag $env:GITHUB_REF_NAME
           } else {
-            $installer = ./windows/Test-PreviewRelease.ps1
+            $installer = ./windows/Test-Release.ps1
           }
           "installer=$installer" >> $env:GITHUB_OUTPUT
-      - name: Save the verified prerelease files
+      - name: Save the verified release files
         if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
         uses: actions/upload-artifact@v7
         with:
-          name: native-preview
+          name: installer
           if-no-files-found: error
           path: |
-            native/target/installer/${{ steps.preview.outputs.installer }}
-            native/target/installer/${{ steps.preview.outputs.installer }}.sha256
+            native/target/installer/${{ steps.release.outputs.installer }}
+            native/target/installer/${{ steps.release.outputs.installer }}.sha256
             native/releases/${{ github.ref_name }}.md
 
-  prerelease:
-    name: Publish the Windows prerelease
+  release:
+    name: Publish the Windows release
     needs: native
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-latest
@@ -70,47 +70,22 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: native-preview
+          name: installer
       - name: Verify the download and publish the installer and checksum
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd target/installer
-          installer="Addedami-Native-Preview-${GITHUB_REF_NAME#v}-x64-Setup.exe"
+          installer="Addedami-${GITHUB_REF_NAME#v}-x64-Setup.exe"
           sha256sum --check "$installer.sha256"
+          # Beta and rc tags are prereleases and never become the latest release.
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            channel=(--prerelease --latest=false)
+          else
+            channel=(--latest)
+          fi
           gh release create "$GITHUB_REF_NAME" "$installer" "$installer.sha256" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --repo "$GITHUB_REPOSITORY" --verify-tag "${channel[@]}" \
             --title "Addedami $GITHUB_REF_NAME" \
             --notes-file "../../releases/$GITHUB_REF_NAME.md"
-
-  validate:
-    name: Windows validation
-    if: github.ref_type != 'tag'
-    runs-on: windows-latest
-    timeout-minutes: 20
-
-    steps:
-      - name: Check out the project
-        uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Check TypeScript
-        run: npm run typecheck
-
-      - name: Check lint and formatting
-        run: npm run lint
-
-      - name: Run tests
-        run: npm test
-
-      - name: Package the Windows app
-        run: npm run package
