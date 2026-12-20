@@ -22,5 +22,5 @@ white, so the app can draw them in any text color.
 
 Changed from the source: the white lettering in the red NES badge is cut out,
 and its "Entertainment System" stands beside the badge at its height instead
-of small below it. The Dreamcast swirl is without the name under it. The
-"Microsoft" lettering is white instead of gray, to read on navy.
+of small below it. The Dreamcast lettering stands beside the swirl instead of
+under it. The "Microsoft" lettering is white instead of gray, to read on navy.

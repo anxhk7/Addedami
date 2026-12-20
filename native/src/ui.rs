@@ -669,6 +669,7 @@ impl App {
             )
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - theme::SCROLL_GUTTER);
                 selected = self.page_tabs(ui, reveal).or(selected.take());
                 if !self.lib.pages.is_empty() {
                     ui.add_space(12.);
@@ -948,7 +949,7 @@ impl App {
             self.carousel_view(ui);
             return;
         }
-        let width = (ui.available_width() - 12.).max(1.);
+        let width = (ui.available_width() - theme::SCROLL_GUTTER).max(1.);
         let gap = 20.;
         // Keep row heights stable while images arrive. A single console can
         // use its usual box shape without disturbing the mixed library grid.
@@ -966,7 +967,10 @@ impl App {
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
         let w = (width + gap) / columns as f32 - gap;
         let h = (w * ratio).round() + CARD_TEXT;
-        let mut scroll = ScrollArea::vertical().id_salt("games");
+        // Full width, so the bar sits in the gutter and not on the last column.
+        let mut scroll = ScrollArea::vertical()
+            .id_salt("games")
+            .auto_shrink([false, true]);
         if let Some(offset) = self.cursor.scroll(
             columns,
             h,
