@@ -35,11 +35,13 @@ zip = { version = "9.9", default-features = false, features = [
   "deflate-flate2",
 ] }
 windows-sys = { version = "0.61", features = [
+  "Win32_Graphics_Gdi",
   "Win32_Storage_FileSystem",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Threading",
   "Win32_System_WindowsProgramming",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Input_XboxController",
   "Win32_UI_WindowsAndMessaging",
 ] }
