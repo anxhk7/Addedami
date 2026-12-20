@@ -110,7 +110,7 @@ pub(super) fn wordmark(ctx: &Context) -> TextureHandle {
     let mask = image::imageops::resize(&mask, 616, 130, image::imageops::FilterType::Lanczos3);
     let pixels = mask
         .iter()
-        .map(|&alpha| Color32::from_rgba_unmultiplied(PEARL.r(), PEARL.g(), PEARL.b(), alpha))
+        .map(|&alpha| Color32::from_rgba_unmultiplied(255, 255, 255, alpha))
         .collect();
     let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
     ctx.load_texture("Addedami", ColorImage::new([616, 130], pixels), options)

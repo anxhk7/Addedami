@@ -75,11 +75,21 @@ impl ViewSort {
     }
 }
 
+/// Whether the app uses dark, light, or Windows' own mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    #[default]
+    Dark,
+    Light,
+    System,
+}
+
 /// What can be chosen for each view, or for the whole app.
 pub enum ViewChoice {
     Layout(ViewLayout),
     Sort(ViewSort),
     Accent([u8; 3]),
+    Appearance(Appearance),
 }
 
 pub const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
@@ -421,6 +431,7 @@ impl ViewSaver {
                         ViewChoice::Layout(layout) => db.save_view_layout(&view, layout),
                         ViewChoice::Sort(sort) => db.save_view_sort(&view, sort),
                         ViewChoice::Accent(accent) => db.save_accent(accent),
+                        ViewChoice::Appearance(appearance) => db.save_appearance(appearance),
                     });
                 if let Err(err) = saved {
                     let _ = report.send(err.to_string());
@@ -462,6 +473,12 @@ pub fn saved_accent(location: &Location) -> [u8; 3] {
     let path = location.root().map(|root| root.join("library.sqlite3"));
     path.and_then(|path| Store::reader(&path).ok()?.accent().ok()?)
         .unwrap_or(NAVY)
+}
+
+pub fn saved_appearance(location: &Location) -> Appearance {
+    let path = location.root().map(|root| root.join("library.sqlite3"));
+    path.and_then(|path| Store::reader(&path).ok()?.appearance().ok()?)
+        .unwrap_or_default()
 }
 
 fn validate_launch(target: &str, settings: &LaunchSettings) -> Result<()> {
@@ -981,6 +998,40 @@ impl Store {
                 "INSERT OR REPLACE INTO settings VALUES ('accent',?)",
                 [format!("#{r:02x}{g:02x}{b:02x}")],
             )?;
+        }
+        Ok(())
+    }
+
+    pub fn appearance(&self) -> Result<Option<Appearance>> {
+        let saved: Option<String> = self
+            .0
+            .query_row(
+                "SELECT value FROM settings WHERE id='appearance'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(match saved.as_deref() {
+            Some("light") => Some(Appearance::Light),
+            Some("system") => Some(Appearance::System),
+            _ => None,
+        })
+    }
+
+    pub fn save_appearance(&self, appearance: Appearance) -> Result<()> {
+        let value = match appearance {
+            Appearance::Dark => None,
+            Appearance::Light => Some("light"),
+            Appearance::System => Some("system"),
+        };
+        if let Some(value) = value {
+            self.0.execute(
+                "INSERT OR REPLACE INTO settings VALUES ('appearance',?)",
+                [value],
+            )?;
+        } else {
+            self.0
+                .execute("DELETE FROM settings WHERE id='appearance'", [])?;
         }
         Ok(())
     }

@@ -155,6 +155,7 @@ pub struct App {
     accent: [u8; 3],
     /// Trails `accent` while a custom color is dragged.
     saved_accent: [u8; 3],
+    appearance: store::Appearance,
     input: Input,
     cursor: Cursor,
     trust_selected: bool,
@@ -204,8 +205,9 @@ impl App {
 
     fn empty(ctx: &Context, location: store::Location) -> Self {
         let accent = store::saved_accent(&location);
+        let appearance = store::saved_appearance(&location);
         theme::install_fonts(ctx);
-        theme::apply(ctx, accent);
+        theme::apply(ctx, accent, appearance);
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         Self {
             location,
@@ -242,6 +244,7 @@ impl App {
             view_saver: None,
             accent,
             saved_accent: accent,
+            appearance,
             input,
             cursor: Cursor::default(),
             trust_selected: false,
@@ -404,7 +407,8 @@ impl App {
                                 self.notice = Some("Library restored.".into());
                                 self.accent = store::saved_accent(&self.location);
                                 self.saved_accent = self.accent;
-                                theme::apply(ctx, self.accent);
+                                self.appearance = store::saved_appearance(&self.location);
+                                theme::apply(ctx, self.accent, self.appearance);
                             } else if self.lib.imported != lib.imported
                                 && self.lib.database.is_some()
                                 && !lib.recovery_needed
@@ -626,7 +630,7 @@ impl App {
             self.logo.id(),
             snapped,
             Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-            Color32::WHITE,
+            c.text,
         );
         ui.add_space(12.);
         let mut selected = None;
@@ -797,7 +801,7 @@ impl App {
             });
         }
         if let Some(message) = &self.message
-            && theme::notice(ui, message, theme::WARNING)
+            && theme::notice(ui, message, colors().warning)
         {
             self.message = None;
         }
@@ -1236,7 +1240,7 @@ impl App {
                 None => format!("Play {}", game.name),
             })
             .font(theme::semibold(14.))
-            .color(PEARL),
+            .color(c.text),
         );
         ui.label(
             RichText::new(catalog::system_name(game.system))
@@ -1260,7 +1264,7 @@ impl App {
             );
         }
         if let Some(problem) = problem {
-            ui.label(RichText::new(problem).size(12.5).color(theme::WARNING));
+            ui.label(RichText::new(problem).size(12.5).color(c.warning));
             ui.label(
                 RichText::new("Right-click to retry or choose a cover")
                     .size(12.)
@@ -1371,8 +1375,9 @@ impl App {
         let lib = &self.lib;
         let mut action = None;
         let mut accent = self.accent;
+        let mut appearance = self.appearance;
         if let Some(message) = &self.message {
-            ui.colored_label(theme::WARNING, message);
+            ui.colored_label(colors().warning, message);
         }
         ui.add_enabled_ui(self.scan.is_none(), |ui| {
             theme::section_card(ui, |ui| {
@@ -1438,6 +1443,8 @@ impl App {
                     action = Some(change);
                 }
                 if !lib.recovery_needed {
+                    ui.add_space(4.);
+                    appearance_chips(ui, &mut appearance);
                     ui.add_space(4.);
                     accent_chips(ui, &mut accent);
                 }
@@ -1652,9 +1659,14 @@ impl App {
                 });
             }
         });
-        if accent != self.accent {
+        let appearance_changed = appearance != self.appearance;
+        if appearance_changed {
+            self.appearance = appearance;
+            self.save_choice(store::ViewChoice::Appearance(appearance));
+        }
+        if appearance_changed || accent != self.accent {
             self.accent = accent;
-            theme::apply(ui.ctx(), accent);
+            theme::apply(ui.ctx(), accent, appearance);
             ui.ctx().request_repaint();
         }
         // A custom color changes all the while it is dragged.
@@ -1929,7 +1941,7 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
             let shown = !off.contains(id);
             let text = RichText::new(label)
                 .font(theme::semibold(13.))
-                .color(if shown { PEARL } else { colors().muted });
+                .color(if shown { colors().text } else { colors().muted });
             let btn = ui.add(Button::new(text).selected(shown).corner_radius(8));
             if shown {
                 theme::paint_aero_sheen(ui.painter(), btn.rect, 8., 18);
@@ -1946,6 +1958,38 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
         }
     });
     change
+}
+
+fn appearance_chips(ui: &mut Ui, appearance: &mut store::Appearance) {
+    ui.label(
+        RichText::new("THEME")
+            .font(theme::semibold(11.))
+            .color(colors().muted.gamma_multiply(0.85))
+            .extra_letter_spacing(1.4),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding = vec2(10., 6.);
+        ui.spacing_mut().item_spacing = vec2(6., 6.);
+        ui.set_row_height(31.);
+        for (name, choice) in [
+            ("Light", store::Appearance::Light),
+            ("Dark", store::Appearance::Dark),
+            ("System", store::Appearance::System),
+        ] {
+            let active = *appearance == choice;
+            let chip = ui.add(
+                Button::new(RichText::new(name).font(theme::semibold(13.)))
+                    .selected(active)
+                    .corner_radius(15),
+            );
+            if active {
+                theme::paint_aero_sheen(ui.painter(), chip.rect, 15., 18);
+            }
+            if chip.clicked() {
+                *appearance = choice;
+            }
+        }
+    });
 }
 
 /// The accent presets with glossy Aero swatch orbs, plus a custom color picker.
@@ -1983,9 +2027,9 @@ fn accent_chips(ui: &mut Ui, accent: &mut [u8; 3]) {
                     Stroke::new(
                         1.2_f32,
                         if active {
-                            PEARL
+                            colors().text
                         } else {
-                            Color32::from_white_alpha(120)
+                            colors().text.gamma_multiply(0.47)
                         },
                     ),
                 );
@@ -2096,7 +2140,7 @@ impl App {
                     "Drop games, folders or programs to add them"
                 },
                 theme::semibold(19.),
-                PEARL,
+                c.text,
             );
             painter.text(
                 card.center() + vec2(0., 16.),
@@ -2186,6 +2230,7 @@ impl App {
     }
 
     fn draw(&mut self, ctx: &Context) {
+        theme::sync(ctx);
         // Windows can turn animations on or off while the app is open.
         let animation_time = if carousel::animations_enabled() {
             0.11
@@ -2387,9 +2432,9 @@ fn nav(
     let c = colors();
     let hovered = res.hovered() || res.has_focus();
     let color = if active || hovered {
-        PEARL
+        c.text
     } else {
-        PEARL.gamma_multiply(0.92)
+        c.text.gamma_multiply(0.92)
     };
 
     if active {
@@ -2462,7 +2507,7 @@ fn nav(
         bounds.min.x += logos::ICON_SLOT + 8.;
     }
     let (_, cut) = if active {
-        header::title_semibold(p, bounds, name, PEARL, 14.5)
+        header::title_semibold(p, bounds, name, c.text, 14.5)
     } else {
         header::title(p, bounds, name, color, 14.5)
     };
@@ -2795,10 +2840,10 @@ fn paint_card(
     let mut job = egui::text::LayoutJob::simple_singleline(
         game.name.clone(),
         theme::semibold(14.),
-        if hover { c.glow } else { PEARL },
+        if hover { c.glow } else { c.text },
     );
     job.wrap.max_width = width.max(0.);
     job.wrap.max_rows = 2;
     job.break_on_newline = true;
-    p.galley(text, p.layout_job(job), PEARL);
+    p.galley(text, p.layout_job(job), c.text);
 }

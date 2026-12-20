@@ -79,9 +79,9 @@ impl App {
             let p = ui.painter();
             let size = if compact { 21. } else { 24.5 };
             if let Some(logo) = self.logos.get(self.filter.as_str()) {
-                logo.paint(p, bounds, PEARL, size);
+                logo.paint(p, bounds, colors().text, size);
                 heading.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &self.filter));
-            } else if title_semibold(p, bounds, &self.filter, PEARL, size).1 {
+            } else if title_semibold(p, bounds, &self.filter, colors().text, size).1 {
                 heading.on_hover_text(&self.filter);
             }
 
@@ -201,7 +201,7 @@ impl App {
                 Align2::CENTER_CENTER,
                 "×",
                 FontId::proportional(18.),
-                PEARL,
+                c.text,
             );
             if response.clicked() {
                 self.clear_search(ui.ctx());
@@ -295,7 +295,7 @@ impl App {
             if locked {
                 c.muted.gamma_multiply(0.6)
             } else if selecting || lit {
-                PEARL
+                c.text
             } else {
                 c.muted
             },
@@ -397,7 +397,7 @@ pub(super) fn chips<T: Copy + PartialEq>(
             if locked {
                 c.muted.gamma_multiply(0.6)
             } else if active || lit {
-                PEARL
+                c.text
             } else {
                 c.muted
             },

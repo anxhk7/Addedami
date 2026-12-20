@@ -204,7 +204,7 @@ impl App {
             });
             let validation = draft.flags(install.emu).map(drop);
             if let Err(problem) = validation {
-                ui.colored_label(theme::WARNING, problem);
+                ui.colored_label(colors().warning, problem);
             } else {
                 ui.colored_label(
                     colors().muted,
@@ -516,7 +516,7 @@ impl App {
                     ui.colored_label(colors().glow, "Files found. Close this panel to play.");
                 }
                 Some(Err(error)) => {
-                    ui.colored_label(theme::WARNING, error);
+                    ui.colored_label(colors().warning, error);
                 }
             }
             ui.horizontal(|ui| {
