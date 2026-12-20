@@ -24,6 +24,18 @@ function Invoke-PreviewSetup([string]$File, [int]$ExpectedExit = 0) {
     if ($process.ExitCode -ne $ExpectedExit) { throw "$File exited with $($process.ExitCode), expected $ExpectedExit" }
 }
 
+function Wait-PreviewUnlocked {
+    for ($try = 1; ; $try++) {
+        try {
+            [IO.File]::Open($app, 'Open', 'Read', 'None').Dispose()
+            break
+        } catch {
+            if ($try -ge 40) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
 function Assert-PreviewInstalled {
     if ((Get-FileHash -LiteralPath $app).Hash -ne $expected) { throw 'Installed executable differs from the release build.' }
     if (-not (Test-Path -LiteralPath $license)) { throw 'License missing.' }
@@ -42,15 +54,7 @@ function Assert-PreviewInstalled {
     if ($check.ExitCode -ne 0) { throw "Installed migration check failed with exit code $($check.ExitCode)." }
     # Windows or antivirus can hold the exe for a moment after the check exits;
     # the steps that follow lock, replace or delete it.
-    for ($try = 1; ; $try++) {
-        try {
-            [IO.File]::Open($app, 'Open', 'Read', 'None').Dispose()
-            break
-        } catch {
-            if ($try -ge 40) { throw }
-            Start-Sleep -Milliseconds 250
-        }
-    }
+    Wait-PreviewUnlocked
 }
 
 if ((Get-Item -LiteralPath $Setup).VersionInfo.ProductName -ne $name) {
@@ -77,6 +81,32 @@ try {
     if ((Get-FileHash -LiteralPath $license).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '..\..\LICENSE')).Hash) {
         throw 'Reinstall did not restore the license.'
     }
+    $lock = [IO.File]::Open($app, 'Open', 'Read', 'None')
+    $update = $null
+    try {
+        $update = Start-Process -FilePath $Setup -ArgumentList @('/S', '/update') -WindowStyle Hidden -PassThru
+        Start-Sleep -Milliseconds 1000
+    } finally {
+        $lock.Dispose()
+    }
+    try {
+        if (-not $update.WaitForExit(30000)) { throw 'Update setup timed out.' }
+        if ($update.ExitCode -ne 0) { throw "$Setup /update exited with $($update.ExitCode), expected 0" }
+        if ((Get-FileHash -LiteralPath $app).Hash -ne $expected) {
+            throw 'Updated executable differs from the release build.'
+        }
+        for ($try = 1; $try -le 20; $try++) {
+            $started = @(Get-Process -Name 'addedami' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app })
+            if ($started.Count -gt 0) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($started.Count -eq 0) { throw 'Update setup did not start the installed app.' }
+    } finally {
+        Get-Process -Name 'addedami' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $app } |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+        Wait-PreviewUnlocked
+    }
 } finally {
     if (Test-Path -LiteralPath $uninstall) { Invoke-PreviewSetup $uninstall }
 }
@@ -88,4 +118,4 @@ foreach ($item in @($app, $uninstall, $license, $shortcut, $key)) {
 if ((Get-Content -LiteralPath $marker) -ne $TestId) { throw 'Uninstall disturbed an unrelated file.' }
 Remove-Item -LiteralPath $marker
 [IO.Directory]::Delete($folder, $false)
-Write-Output 'Install, migration, rollback, Start menu, Installed apps, file lock, reinstall, uninstall and folder conflict checks passed.'
+Write-Output 'Install, migration, rollback, Start menu, Installed apps, file lock, reinstall, update, uninstall and folder conflict checks passed.'

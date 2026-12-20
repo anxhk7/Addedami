@@ -74,7 +74,7 @@ impl SettingsTab {
             Self::Library => "Add games, saved sources and scan notes",
             Self::Emulators => "Emulator executables and detected cores",
             Self::Advanced => "0.3.0 import and library backups",
-            Self::About => "Version and last scan",
+            Self::About => "Version, updates and last scan",
         }
     }
 }
@@ -623,7 +623,7 @@ impl App {
         action
     }
 
-    fn settings_about(&self, ui: &mut Ui) {
+    fn settings_about(&mut self, ui: &mut Ui) {
         let c = colors();
         section_heading(ui, "APPLICATION");
         ui.label(
@@ -632,6 +632,66 @@ impl App {
                 .color(c.text),
         );
         ui.colored_label(c.muted, format!("Version {}", env!("CARGO_PKG_VERSION")));
+        section_divider(ui);
+        section_heading(ui, "UPDATES");
+        let mut check_now = false;
+        let mut install_path = None;
+        match &self.update {
+            UpdateState::NotInstalled => {
+                ui.colored_label(c.muted, "Updates are available in the installed app.");
+            }
+            UpdateState::Checking => {
+                ui.colored_label(c.muted, "Checking for updates…");
+                ui.horizontal(|ui| {
+                    ui.set_min_height(33.);
+                });
+            }
+            UpdateState::Downloading(version) => {
+                ui.colored_label(c.muted, format!("Downloading Addedami {version}…"));
+                ui.horizontal(|ui| {
+                    ui.set_min_height(33.);
+                });
+            }
+            UpdateState::Current => {
+                ui.colored_label(c.muted, "You have the newest version.");
+                ui.horizontal(|ui| {
+                    ui.set_min_height(33.);
+                    if ui.button("Check again").clicked() {
+                        check_now = true;
+                    }
+                });
+            }
+            UpdateState::Failed(reason) => {
+                ui.colored_label(c.muted, format!("Couldn't check for updates. {reason}"));
+                ui.horizontal(|ui| {
+                    ui.set_min_height(33.);
+                    if ui.button("Try again").clicked() {
+                        check_now = true;
+                    }
+                });
+            }
+            UpdateState::Ready { version, path } => {
+                ui.label(format!("Addedami {version} is ready."));
+                ui.horizontal(|ui| {
+                    ui.set_min_height(33.);
+                    // A library job runs while `scan` is Some; closing would cut it short.
+                    if ui
+                        .add_enabled(self.scan.is_none(), theme::primary("Restart to update"))
+                        .clicked()
+                    {
+                        install_path = Some(path.clone());
+                    }
+                });
+            }
+        }
+        if check_now {
+            self.check_for_updates(ui.ctx());
+        } else if let Some(path) = install_path {
+            match update::install(&path) {
+                Ok(()) => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
+                Err(err) => self.message = Some(err),
+            }
+        }
         section_divider(ui);
         section_heading(ui, "LAST SCAN");
         let count = self.lib.installs.len();

@@ -6,6 +6,9 @@ AllowSkipFiles off
 
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
+
+Var UpdateMode
 
 ; The smoke test has its own directory, shortcut and Installed apps entry.
 !ifdef TEST_ID
@@ -45,18 +48,32 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 Angelo Kodra"
 
 !macro StopWith message
     MessageBox MB_OK|MB_ICONSTOP "${message}" /SD IDOK
+    !ifndef __UNINSTALL__
+        ${If} $UpdateMode == "1"
+        ${AndIf} ${FileExists} "$INSTDIR\addedami.exe"
+            Exec '"$INSTDIR\addedami.exe"'
+        ${EndIf}
+    !endif
     SetErrorLevel 1
     Abort
 !macroend
 
 Function .onInit
-    ${IfNot} ${RunningX64}
-        !insertmacro StopWith "This preview requires 64-bit Windows."
+    StrCpy $UpdateMode "0"
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/update" $R1
+    ${IfNot} ${Errors}
+        StrCpy $UpdateMode "1"
     ${EndIf}
+    ClearErrors
     SetShellVarContext current
     SetRegView 64
     ; Even /D must not redirect installation into the stable app or a profile.
     StrCpy $INSTDIR "${PROGRAMS}"
+    ${IfNot} ${RunningX64}
+        !insertmacro StopWith "This preview requires 64-bit Windows."
+    ${EndIf}
     ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
     ${If} $0 != "$INSTDIR"
         ${If} $0 != ""
@@ -65,12 +82,21 @@ Function .onInit
             !insertmacro StopWith "The preview location or shortcut is already in use. Check $INSTDIR before installing."
         ${EndIf}
     ${ElseIf} ${FileExists} "$INSTDIR\addedami.exe"
-        ClearErrors
-        FileOpen $1 "$INSTDIR\addedami.exe" a
-        ${If} ${Errors}
-            !insertmacro StopWith "Close the native preview and try again."
-        ${EndIf}
-        FileClose $1
+        StrCpy $2 0
+        ${Do}
+            ClearErrors
+            FileOpen $1 "$INSTDIR\addedami.exe" a
+            ${IfNot} ${Errors}
+                FileClose $1
+                ${ExitDo}
+            ${EndIf}
+            ${If} $UpdateMode != "1"
+            ${OrIf} $2 >= 120
+                !insertmacro StopWith "Close the native preview and try again."
+            ${EndIf}
+            IntOp $2 $2 + 1
+            Sleep 250
+        ${Loop}
     ${EndIf}
 FunctionEnd
 
@@ -93,6 +119,9 @@ Section "Install"
     WriteRegDWORD HKCU "${REGKEY}" "NoRepair" 1
     ${If} ${Errors}
         !insertmacro StopWith "Setup could not finish. Run the installer again to repair the preview."
+    ${EndIf}
+    ${If} $UpdateMode == "1"
+        Exec '"$INSTDIR\addedami.exe"'
     ${EndIf}
 SectionEnd
 

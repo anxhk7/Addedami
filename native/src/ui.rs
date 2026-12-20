@@ -4,6 +4,7 @@ use crate::{
     navigation::{Action, Area, Cursor, Input},
     store::{self, Change, Edits, GameMatch, Update, VIEWS},
     thumbnails::{Images, Thumbnails},
+    update,
 };
 use eframe::egui::{self, *};
 mod arrange;
@@ -59,6 +60,15 @@ fn store_name(system: &str) -> &'static str {
 enum MatchDialog {
     Pending(usize),
     Game(usize),
+}
+
+enum UpdateState {
+    NotInstalled,
+    Checking,
+    Downloading(String),
+    Current,
+    Failed(String),
+    Ready { version: String, path: PathBuf },
 }
 
 type Loaded = Result<(Update, Option<Thumbnails>), String>;
@@ -147,6 +157,8 @@ pub struct App {
     notice: Option<String>,
     bg_notices_tx: mpsc::Sender<String>,
     bg_notices_rx: Receiver<String>,
+    update: UpdateState,
+    update_rx: Option<Receiver<update::Event>>,
     open_at_sign_in: Option<bool>,
     visible: Vec<usize>,
     reset_scroll: bool,
@@ -207,6 +219,9 @@ impl App {
         move |ctx| {
             let mut app = Self::empty(ctx, store::Location::User);
             app.scan = Some(rx);
+            if update::installed() {
+                app.check_for_updates(ctx);
+            }
             let _ = ready.send(ctx.clone());
             app
         }
@@ -248,6 +263,8 @@ impl App {
             notice: None,
             bg_notices_tx,
             bg_notices_rx,
+            update: UpdateState::NotInstalled,
+            update_rx: None,
             open_at_sign_in: None,
             visible: vec![],
             reset_scroll: false,
@@ -347,6 +364,22 @@ impl App {
             store::ViewLayout::Carousel => store::ViewLayout::Grid,
         };
         self.set_layout(next);
+    }
+
+    pub(super) fn check_for_updates(&mut self, ctx: &Context) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update = UpdateState::Checking;
+        self.update_rx = Some(rx);
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            update::check_and_download(env!("CARGO_PKG_VERSION"), |event| {
+                let _ = tx.send(event);
+                ctx.request_repaint();
+            });
+        });
     }
 
     fn run(&mut self, ctx: &Context, change: Change) {
@@ -548,6 +581,50 @@ impl App {
         }
         if let Some(err) = self.view_saver.as_ref().and_then(|saver| saver.failure()) {
             self.message = Some(format!("Could not save the layout, order or color. {err}"));
+        }
+        let mut update_done = false;
+        if let Some(rx) = &self.update_rx {
+            loop {
+                match rx.try_recv() {
+                    Ok(update::Event::Downloading(version)) => {
+                        self.update = UpdateState::Downloading(version);
+                    }
+                    Ok(update::Event::Current) => {
+                        self.update = UpdateState::Current;
+                        update_done = true;
+                        break;
+                    }
+                    Ok(update::Event::Failed(reason)) => {
+                        self.update = UpdateState::Failed(reason);
+                        update_done = true;
+                        break;
+                    }
+                    Ok(update::Event::Ready { version, path }) => {
+                        let _ = self.bg_notices_tx.send(format!(
+                            "Addedami {version} is ready. Restart to update in Settings > About."
+                        ));
+                        self.update = UpdateState::Ready { version, path };
+                        update_done = true;
+                        break;
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        if matches!(
+                            self.update,
+                            UpdateState::Checking | UpdateState::Downloading(_)
+                        ) {
+                            self.update = UpdateState::Failed(
+                                "The update check stopped unexpectedly.".into(),
+                            );
+                        }
+                        update_done = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if update_done {
+            self.update_rx = None;
         }
         while let Ok(text) = self.bg_notices_rx.try_recv() {
             self.notice = Some(text);
