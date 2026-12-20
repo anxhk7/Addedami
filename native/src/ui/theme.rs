@@ -1,7 +1,7 @@
 //! The app's colors, native Windows typography, and atmospheric Aero-glass
 //! surface helpers, all derived from the accent the user picks.
 use super::PEARL;
-use crate::store::NAVY;
+use crate::store::{Appearance, NAVY};
 use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::*;
 use std::{cell::Cell, path::PathBuf, sync::OnceLock};
@@ -140,6 +140,10 @@ pub(super) struct Colors {
     pub outline: Color32,
     pub glass_edge: Color32,
     pub ambient: Color32,
+    pub text: Color32,
+    pub warning: Color32,
+    pub warning_fill: Color32,
+    pub danger_fill: Color32,
 }
 
 /// The brand's look ("Midnight Aero Shelf"): deep twilight sapphire surfaces
@@ -163,18 +167,54 @@ const BRAND: Colors = Colors {
     outline: Color32::from_rgb(44, 71, 106),
     glass_edge: Color32::from_rgb(92, 136, 186),
     ambient: Color32::from_rgb(32, 88, 148),
+    text: PEARL,
+    warning: Color32::from_rgb(255, 168, 157),
+    warning_fill: Color32::from_rgb(54, 24, 34),
+    danger_fill: Color32::from_rgb(76, 32, 44),
+};
+
+const LIGHT: Colors = Colors {
+    canvas: Color32::from_rgb(246, 245, 240),
+    canvas_top: Color32::from_rgb(250, 249, 245),
+    canvas_bottom: Color32::from_rgb(236, 234, 226),
+    panel: Color32::from_rgb(238, 237, 231),
+    panel_top: Color32::from_rgb(244, 243, 238),
+    panel_bottom: Color32::from_rgb(230, 228, 220),
+    surface: Color32::from_rgb(252, 251, 248),
+    surface_deep: Color32::from_rgb(232, 230, 223),
+    muted: Color32::from_rgb(78, 92, 112),
+    glow: Color32::from_rgb(0, 95, 141),
+    button: Color32::from_rgb(229, 232, 236),
+    hovered: Color32::from_rgb(214, 222, 232),
+    hovered_fill: Color32::from_rgb(220, 227, 236),
+    selected: Color32::from_rgb(196, 220, 240),
+    outline: Color32::from_rgb(196, 201, 208),
+    glass_edge: Color32::from_rgb(170, 182, 198),
+    ambient: Color32::from_rgb(150, 190, 230),
+    text: Color32::from_rgb(NAVY[0], NAVY[1], NAVY[2]),
+    warning: Color32::from_rgb(176, 32, 40),
+    warning_fill: Color32::from_rgb(252, 236, 236),
+    danger_fill: Color32::from_rgb(250, 228, 228),
 };
 
 thread_local! {
     // Painting happens on one thread, and each test has its own.
     static COLORS: Cell<Colors> = const { Cell::new(BRAND) };
+    static PALETTES: Cell<(Colors, Colors)> = const { Cell::new((BRAND, LIGHT)) };
 }
 
 pub(super) fn colors() -> Colors {
     COLORS.get()
 }
 
-pub(super) const WARNING: Color32 = Color32::from_rgb(255, 168, 157);
+pub(super) fn sync(ctx: &Context) {
+    let (dark, light) = PALETTES.get();
+    COLORS.set(match ctx.theme() {
+        Theme::Dark => dark,
+        Theme::Light => light,
+    });
+}
+
 pub(super) const FAVORITE_GOLD: Color32 = Color32::from_rgb(248, 204, 92);
 
 /// Hardware-interpolated vertical gradient quad.
@@ -363,7 +403,7 @@ pub(super) fn primary(label: &str) -> impl Widget {
             let stroke = if response.is_pointer_button_down_on() {
                 Stroke::new(2.5_f32, c.canvas)
             } else {
-                Stroke::new(1.5_f32, PEARL)
+                Stroke::new(1.5_f32, c.text)
             };
             ui.painter()
                 .rect_stroke(response.rect.expand(2.), 10, stroke, StrokeKind::Inside);
@@ -380,18 +420,14 @@ pub(super) fn menu(ui: &mut Ui) {
 
 pub(super) fn notice(ui: &mut Ui, text: &str, color: Color32) -> bool {
     let c = colors();
-    let is_warn = color == WARNING;
-    let fill = if is_warn {
-        Color32::from_rgb(54, 24, 34)
-    } else {
-        c.panel
-    };
+    let is_warn = color == c.warning;
+    let fill = if is_warn { c.warning_fill } else { c.panel };
     let border = if is_warn {
-        WARNING.gamma_multiply(0.45)
+        c.warning.gamma_multiply(0.45)
     } else {
         c.glow.gamma_multiply(0.42)
     };
-    let stripe = if is_warn { WARNING } else { c.glow };
+    let stripe = if is_warn { c.warning } else { c.glow };
     let frame = Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1_f32, border))
@@ -425,77 +461,98 @@ pub(super) fn notice(ui: &mut Ui, text: &str, color: Color32) -> bool {
 }
 
 pub(super) fn destructive(label: &str) -> Button<'static> {
-    Button::new(RichText::new(label).font(semibold(14.)).color(WARNING))
-        .fill(Color32::from_rgb(76, 32, 44))
-        .stroke(Stroke::new(1_f32, WARNING.gamma_multiply(0.38)))
+    let c = colors();
+    Button::new(RichText::new(label).font(semibold(14.)).color(c.warning))
+        .fill(c.danger_fill)
+        .stroke(Stroke::new(1_f32, c.warning.gamma_multiply(0.38)))
         .corner_radius(8)
 }
 
-pub(super) fn apply(ctx: &Context, accent: [u8; 3]) {
-    let colors = derive(accent);
-    COLORS.set(colors);
-    ctx.all_styles_mut(|style| {
-        style.spacing.window_margin = Margin::same(16);
-        style.spacing.button_padding = vec2(13., 8.);
-        style.spacing.item_spacing = vec2(10., 8.);
-        style
-            .text_styles
-            .insert(TextStyle::Body, FontId::proportional(14.5));
-        style.text_styles.insert(TextStyle::Button, semibold(14.));
-        style.text_styles.insert(TextStyle::Heading, semibold(20.));
-        style
-            .text_styles
-            .insert(TextStyle::Small, FontId::proportional(12.5));
-        style.spacing.menu_margin = Margin::same(7);
-        style.spacing.scroll.dormant_handle_opacity = 0.45;
-        style.spacing.scroll.floating_width = 5.;
-        style.spacing.scroll.handle_min_length = 28.;
-        let visuals = &mut style.visuals;
-        *visuals = Visuals::dark();
-        visuals.override_text_color = Some(PEARL);
-        visuals.weak_text_color = Some(colors.muted);
-        visuals.window_corner_radius = 12.into();
-        visuals.menu_corner_radius = 10.into();
-        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, colors.outline);
-        for widget in [
-            &mut visuals.widgets.inactive,
-            &mut visuals.widgets.hovered,
-            &mut visuals.widgets.active,
-            &mut visuals.widgets.open,
-        ] {
-            widget.corner_radius = 8.into();
-            widget.expansion = 0.;
-        }
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.25_f32, colors.glow.gamma_multiply(0.85));
-        visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, PEARL);
-        visuals.widgets.active.bg_fill = colors.selected;
-        visuals.widgets.active.weak_bg_fill = colors.selected;
-        visuals.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, colors.muted);
-        visuals.widgets.inactive.bg_fill = colors.surface;
-        visuals.widgets.inactive.weak_bg_fill = colors.button;
-        visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, colors.outline.gamma_multiply(0.8));
-        visuals.widgets.hovered.weak_bg_fill = colors.hovered;
-        visuals.widgets.hovered.bg_fill = colors.hovered_fill;
-        visuals.extreme_bg_color = colors.surface_deep;
-        visuals.selection.bg_fill = colors.selected;
-        visuals.selection.stroke = Stroke::new(1.25_f32, colors.glow);
-        visuals.text_cursor.stroke = Stroke::new(1.5_f32, colors.glow);
-        visuals.window_fill = colors.panel;
-        visuals.widgets.open.bg_fill = colors.surface;
-        visuals.widgets.open.weak_bg_fill = colors.surface;
-        visuals.window_stroke = Stroke::new(1_f32, colors.glass_edge.gamma_multiply(0.5));
-        visuals.popup_shadow = epaint::Shadow {
-            offset: [0, 8],
-            blur: 20,
-            spread: 0,
-            color: Color32::from_black_alpha(128),
-        };
+pub(super) fn apply(ctx: &Context, accent: [u8; 3], appearance: Appearance) {
+    let dark = derive(accent, false);
+    let light = derive(accent, true);
+    PALETTES.set((dark, light));
+    ctx.style_mut_of(Theme::Dark, |style| {
+        apply_style(style, dark, Visuals::dark());
     });
+    ctx.style_mut_of(Theme::Light, |style| {
+        apply_style(style, light, Visuals::light());
+    });
+    ctx.set_theme(match appearance {
+        Appearance::Dark => ThemePreference::Dark,
+        Appearance::Light => ThemePreference::Light,
+        Appearance::System => ThemePreference::System,
+    });
+    ctx.send_viewport_cmd(ViewportCommand::SetTheme(match appearance {
+        Appearance::Dark => SystemTheme::Dark,
+        Appearance::Light => SystemTheme::Light,
+        Appearance::System => SystemTheme::SystemDefault,
+    }));
+    sync(ctx);
 }
 
-fn derive(accent: [u8; 3]) -> Colors {
+fn apply_style(style: &mut Style, colors: Colors, base: Visuals) {
+    style.spacing.window_margin = Margin::same(16);
+    style.spacing.button_padding = vec2(13., 8.);
+    style.spacing.item_spacing = vec2(10., 8.);
+    style
+        .text_styles
+        .insert(TextStyle::Body, FontId::proportional(14.5));
+    style.text_styles.insert(TextStyle::Button, semibold(14.));
+    style.text_styles.insert(TextStyle::Heading, semibold(20.));
+    style
+        .text_styles
+        .insert(TextStyle::Small, FontId::proportional(12.5));
+    style.spacing.menu_margin = Margin::same(7);
+    style.spacing.scroll.dormant_handle_opacity = 0.45;
+    style.spacing.scroll.floating_width = 5.;
+    style.spacing.scroll.handle_min_length = 28.;
+    let visuals = &mut style.visuals;
+    *visuals = base;
+    visuals.override_text_color = Some(colors.text);
+    visuals.weak_text_color = Some(colors.muted);
+    visuals.window_corner_radius = 12.into();
+    visuals.menu_corner_radius = 10.into();
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, colors.outline);
+    for widget in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        widget.corner_radius = 8.into();
+        widget.expansion = 0.;
+    }
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.25_f32, colors.glow.gamma_multiply(0.85));
+    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, colors.text);
+    visuals.widgets.active.bg_fill = colors.selected;
+    visuals.widgets.active.weak_bg_fill = colors.selected;
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, colors.muted);
+    visuals.widgets.inactive.bg_fill = colors.surface;
+    visuals.widgets.inactive.weak_bg_fill = colors.button;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, colors.outline.gamma_multiply(0.8));
+    visuals.widgets.hovered.weak_bg_fill = colors.hovered;
+    visuals.widgets.hovered.bg_fill = colors.hovered_fill;
+    visuals.extreme_bg_color = colors.surface_deep;
+    visuals.selection.bg_fill = colors.selected;
+    visuals.selection.stroke = Stroke::new(1.25_f32, colors.glow);
+    visuals.text_cursor.stroke = Stroke::new(1.5_f32, colors.glow);
+    visuals.window_fill = colors.panel;
+    visuals.widgets.open.bg_fill = colors.surface;
+    visuals.widgets.open.weak_bg_fill = colors.surface;
+    visuals.window_stroke = Stroke::new(1_f32, colors.glass_edge.gamma_multiply(0.5));
+    visuals.popup_shadow = epaint::Shadow {
+        offset: [0, 8],
+        blur: 20,
+        spread: 0,
+        color: Color32::from_black_alpha(128),
+    };
+}
+
+fn derive(accent: [u8; 3], light: bool) -> Colors {
+    let base = if light { LIGHT } else { BRAND };
     if accent == NAVY {
-        return BRAND;
+        return base;
     }
     let [_, a, b] = oklab(accent);
     let [_, navy_a, navy_b] = oklab(NAVY);
@@ -511,23 +568,27 @@ fn derive(accent: [u8; 3]) -> Colors {
     };
     let tint = |brand_c: Color32| tint_scaled(brand_c, 1.0);
     Colors {
-        canvas: tint_scaled(BRAND.canvas, 0.72),
-        canvas_top: tint_scaled(BRAND.canvas_top, 0.75),
-        canvas_bottom: tint_scaled(BRAND.canvas_bottom, 0.7),
-        panel: tint_scaled(BRAND.panel, 0.8),
-        panel_top: tint_scaled(BRAND.panel_top, 0.82),
-        panel_bottom: tint_scaled(BRAND.panel_bottom, 0.78),
-        surface: tint_scaled(BRAND.surface, 0.82),
-        surface_deep: tint_scaled(BRAND.surface_deep, 0.76),
-        muted: tint_scaled(BRAND.muted, 0.85),
-        glow: tint(BRAND.glow),
-        button: tint_scaled(BRAND.button, 0.85),
-        hovered: tint_scaled(BRAND.hovered, 0.9),
-        hovered_fill: tint_scaled(BRAND.hovered_fill, 0.9),
-        selected: tint(BRAND.selected),
-        outline: tint_scaled(BRAND.outline, 0.85),
-        glass_edge: tint_scaled(BRAND.glass_edge, 0.9),
-        ambient: tint_scaled(BRAND.ambient, 0.9),
+        canvas: tint_scaled(base.canvas, 0.72),
+        canvas_top: tint_scaled(base.canvas_top, 0.75),
+        canvas_bottom: tint_scaled(base.canvas_bottom, 0.7),
+        panel: tint_scaled(base.panel, 0.8),
+        panel_top: tint_scaled(base.panel_top, 0.82),
+        panel_bottom: tint_scaled(base.panel_bottom, 0.78),
+        surface: tint_scaled(base.surface, 0.82),
+        surface_deep: tint_scaled(base.surface_deep, 0.76),
+        muted: tint_scaled(base.muted, 0.85),
+        glow: tint(base.glow),
+        button: tint_scaled(base.button, 0.85),
+        hovered: tint_scaled(base.hovered, 0.9),
+        hovered_fill: tint_scaled(base.hovered_fill, 0.9),
+        selected: tint(base.selected),
+        outline: tint_scaled(base.outline, 0.85),
+        glass_edge: tint_scaled(base.glass_edge, 0.9),
+        ambient: tint_scaled(base.ambient, 0.9),
+        text: base.text,
+        warning: base.warning,
+        warning_fill: base.warning_fill,
+        danger_fill: base.danger_fill,
     }
 }
 
@@ -574,27 +635,32 @@ mod tests {
     #[test]
     fn text_is_readable_with_any_accent() {
         let steps = || (0..=255).step_by(15);
-        for r in steps() {
-            for g in steps() {
-                for b in steps() {
-                    let c = derive([r, g, b]);
-                    let pairs = [
-                        (WARNING, c.panel),
-                        (WARNING, c.canvas),
-                        (WARNING, Color32::from_rgb(76, 32, 44)),
-                        (WARNING, Color32::from_rgb(54, 24, 34)),
-                        (PEARL, c.hovered),
-                        (PEARL, c.selected),
-                        (PEARL, c.surface),
-                        (c.muted, c.surface),
-                        (c.muted, c.button),
-                        (c.glow, c.surface),
-                        (c.glow, c.selected),
-                        (c.canvas, c.glow),
-                    ];
-                    for (text, behind) in pairs {
-                        let found = contrast(text, behind);
-                        assert!(found >= 4.5, "{found} {text:?} {behind:?} [{r},{g},{b}]");
+        for light in [false, true] {
+            for r in steps() {
+                for g in steps() {
+                    for b in steps() {
+                        let c = derive([r, g, b], light);
+                        let pairs = [
+                            ("warning/panel", c.warning, c.panel),
+                            ("warning/canvas", c.warning, c.canvas),
+                            ("warning/danger_fill", c.warning, c.danger_fill),
+                            ("warning/warning_fill", c.warning, c.warning_fill),
+                            ("text/hovered", c.text, c.hovered),
+                            ("text/selected", c.text, c.selected),
+                            ("text/surface", c.text, c.surface),
+                            ("muted/surface", c.muted, c.surface),
+                            ("muted/button", c.muted, c.button),
+                            ("glow/surface", c.glow, c.surface),
+                            ("glow/selected", c.glow, c.selected),
+                            ("canvas/glow", c.canvas, c.glow),
+                        ];
+                        for (name, text, behind) in pairs {
+                            let found = contrast(text, behind);
+                            assert!(
+                                found >= 4.5,
+                                "light={light} {name} {found:.3} {text:?} {behind:?} [{r},{g},{b}]"
+                            );
+                        }
                     }
                 }
             }
@@ -603,10 +669,13 @@ mod tests {
 
     #[test]
     fn navy_is_the_brand_and_gray_gives_grays() {
-        assert_eq!(derive(NAVY), BRAND);
-        let gray = derive([128; 3]);
-        for c in [gray.panel, gray.muted, gray.glow] {
-            assert!(c.r().abs_diff(c.g()) <= 1 && c.g().abs_diff(c.b()) <= 1);
+        assert_eq!(derive(NAVY, false), BRAND);
+        assert_eq!(derive(NAVY, true), LIGHT);
+        for light in [false, true] {
+            let gray = derive([128; 3], light);
+            for c in [gray.panel, gray.muted, gray.glow] {
+                assert!(c.r().abs_diff(c.g()) <= 1 && c.g().abs_diff(c.b()) <= 1);
+            }
         }
     }
 

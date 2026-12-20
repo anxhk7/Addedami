@@ -193,13 +193,15 @@ impl App {
 /// A ticked or empty circle, where Play is otherwise.
 pub(super) fn paint_tick(p: &Painter, center: Pos2, ticked: bool) {
     let center = theme::snap_pos(p, center);
+    let c = colors();
     if !ticked {
         p.circle_filled(center + vec2(0., 1.5), 15., Color32::from_black_alpha(95));
+        let [r, g, b, _] = c.surface_deep.to_srgba_unmultiplied();
         p.circle(
             center,
             14.5,
-            Color32::from_rgba_unmultiplied(12, 22, 40, 210),
-            Stroke::new(1.8_f32, PEARL.gamma_multiply(0.9)),
+            Color32::from_rgba_unmultiplied(r, g, b, 210),
+            Stroke::new(1.8_f32, c.text.gamma_multiply(0.9)),
         );
         return;
     }
@@ -207,9 +209,9 @@ pub(super) fn paint_tick(p: &Painter, center: Pos2, ticked: bool) {
     p.circle(
         center,
         16.,
-        colors().glow,
+        c.glow,
         Stroke::new(1_f32, Color32::from_white_alpha(145)),
     );
     let check = [vec2(-6.5, 0.), vec2(-1.8, 4.8), vec2(6.8, -4.8)].map(|v| center + v);
-    p.line(check.to_vec(), Stroke::new(2.5_f32, colors().canvas));
+    p.line(check.to_vec(), Stroke::new(2.5_f32, c.canvas));
 }

@@ -547,7 +547,7 @@ impl App {
             let stroke = if active_border {
                 Stroke::new(if is_center { 2.4_f32 } else { 1.8_f32 }, colors().glow)
             } else if is_center {
-                Stroke::new(1.2_f32, Color32::from_white_alpha(78))
+                Stroke::new(1.2_f32, colors().text.gamma_multiply(0.31))
             } else {
                 Stroke::new(1.0_f32, colors().glass_edge.gamma_multiply(0.28))
             };
@@ -599,7 +599,7 @@ impl App {
             let mut job = egui::text::LayoutJob::simple_singleline(
                 title,
                 theme::semibold(if compact_caption { 18.5 } else { 21.5 }),
-                PEARL,
+                colors().text,
             );
             job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 680.0);
             job.wrap.max_rows = 1;
@@ -613,7 +613,7 @@ impl App {
             let source = p.layout_no_wrap(
                 source.into(),
                 theme::semibold(meta_size),
-                PEARL.gamma_multiply(0.9),
+                c.text.gamma_multiply(0.9),
             );
             let count = p.layout_no_wrap(count, FontId::proportional(meta_size), c.muted);
             let icon_width = if center_icon.is_some() { 24. } else { 0. };
@@ -639,7 +639,7 @@ impl App {
             p.galley(
                 theme::snap_pos(p, start - vec2(0., source.size().y / 2.)),
                 source,
-                PEARL,
+                c.text,
             );
             p.circle_filled(separator, 1.5, c.glow.gamma_multiply(0.65));
             p.galley(
@@ -697,7 +697,7 @@ impl App {
                     theme::paint_aero_sheen(ui.painter(), rect, 10., 18);
                 }
                 let ink = if enabled {
-                    PEARL
+                    c.text
                 } else {
                     c.muted.gamma_multiply(0.45)
                 };

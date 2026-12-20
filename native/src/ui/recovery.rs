@@ -8,16 +8,17 @@ impl App {
             self.notice = None;
         }
         if self.lib.recovery_needed {
+            let c = colors();
             Frame::new()
-                .fill(Color32::from_rgb(54, 24, 34))
-                .stroke(Stroke::new(1_f32, theme::WARNING.gamma_multiply(0.45)))
+                .fill(c.warning_fill)
+                .stroke(Stroke::new(1_f32, c.warning.gamma_multiply(0.45)))
                 .corner_radius(10)
                 .inner_margin(Margin::symmetric(14, 9))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.set_row_height(32.);
                         ui.colored_label(
-                            theme::WARNING,
+                            c.warning,
                             RichText::new("Some saved library data is unavailable.")
                                 .font(theme::semibold(14.)),
                         );
@@ -141,7 +142,7 @@ impl App {
             ui.set_width(500.);
             ui.heading("Library backups");
             if let Some(text) = &self.message {
-                ui.colored_label(theme::WARNING, text);
+                ui.colored_label(colors().warning, text);
             }
             if busy {
                 ui.horizontal(|ui| {

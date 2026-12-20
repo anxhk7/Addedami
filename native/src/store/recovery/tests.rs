@@ -818,3 +818,49 @@ fn v12_upgrade_adds_an_accent_that_a_backup_restores() {
     db.0.execute_batch("DROP TABLE settings;").unwrap();
     assert!(save(&db.0, "broken").is_err());
 }
+
+#[test]
+fn appearance_round_trips_and_a_backup_restores_it() {
+    use crate::store::Appearance;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("library.sqlite3");
+    let db = Store::open(&path).unwrap();
+    assert_eq!(db.appearance().unwrap(), None);
+
+    for choice in [Appearance::Light, Appearance::System] {
+        db.save_appearance(choice).unwrap();
+        assert_eq!(db.appearance().unwrap(), Some(choice));
+    }
+    save(&db.0, "manual").unwrap();
+
+    db.save_appearance(Appearance::Dark).unwrap();
+    assert_eq!(db.appearance().unwrap(), None);
+    let rows: i64 =
+        db.0.query_row(
+            "SELECT COUNT(*) FROM settings WHERE id='appearance'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 0);
+
+    for bad in ["", "dark", "LIGHT", "auto", "unknown"] {
+        db.0.execute(
+            "INSERT OR REPLACE INTO settings VALUES ('appearance',?)",
+            [bad],
+        )
+        .unwrap();
+        assert_eq!(db.appearance().unwrap(), None, "{bad}");
+    }
+    drop(db);
+
+    let manual = list(root)
+        .unwrap()
+        .into_iter()
+        .find(|b| b.name.contains("manual"))
+        .unwrap();
+    restore(&path, &manual.name).unwrap();
+    let db = Store::open(&path).unwrap();
+    assert_eq!(db.appearance().unwrap(), Some(Appearance::System));
+}

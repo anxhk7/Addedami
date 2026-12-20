@@ -135,6 +135,7 @@ pub(super) fn restore(path: &Path, name: &str) -> Result<()> {
     staged.view_sorts()?;
     staged.view_orders()?;
     staged.accent()?;
+    staged.appearance()?;
     staged.kinds_off()?;
     staged.pages()?;
     if let Some(profile) = staged.snapshot()? {

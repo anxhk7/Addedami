@@ -2688,7 +2688,7 @@ fn an_accent_colors_the_app_and_is_there_from_the_first_frame() {
         unreachable!()
     };
     assert_eq!(store::saved_accent(&location), custom);
-    theme::apply(&Context::default(), store::NAVY);
+    theme::apply(&Context::default(), store::NAVY, store::Appearance::Dark);
     let restarted = Preview::isolated(root.clone());
     assert_eq!(restarted.app.accent, custom);
     assert_ne!(colors(), brand);

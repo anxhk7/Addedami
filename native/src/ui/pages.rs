@@ -156,7 +156,11 @@ impl App {
                                 Vec2::splat(20.),
                             ));
                             let chosen = page.icon == id;
-                            let image = image.tint(if chosen { PEARL } else { colors().muted });
+                            let image = image.tint(if chosen {
+                                colors().text
+                            } else {
+                                colors().muted
+                            });
                             let button = Button::image(image).selected(chosen);
                             if ui.add(button).on_hover_text(label).clicked() {
                                 page.icon = id;
@@ -173,7 +177,7 @@ impl App {
                     // Always drawn, so the buttons don't move while typing.
                     ui.colored_label(
                         if checked.is_err() && !page.name.trim().is_empty() {
-                            theme::WARNING
+                            colors().warning
                         } else {
                             colors().muted
                         },
