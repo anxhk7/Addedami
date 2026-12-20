@@ -2,7 +2,7 @@ use super::*;
 
 impl App {
     pub(super) fn obstructed(&self, ctx: &Context) -> bool {
-        self.settings || self.dialog_open(ctx)
+        self.settings.is_some() || self.dialog_open(ctx)
     }
 
     pub(super) fn dialog_open(&self, ctx: &Context) -> bool {
@@ -27,7 +27,7 @@ impl App {
         let keyboard = !blocked && (trust || focused.is_none());
         self.input.read(raw, &mut self.cursor, keyboard);
         if blocked {
-            let settings_only = self.settings && !self.dialog_open(ctx);
+            let settings_only = self.settings.is_some() && !self.dialog_open(ctx);
             let mut close = self.input.pending.take() == Some(Action::Back);
             if settings_only && raw.focused {
                 raw.events.retain(|event| {
@@ -72,7 +72,7 @@ impl App {
                 } else if let Some(selection) = self.selection.as_mut().filter(|s| s.confirm) {
                     selection.confirm = false;
                 } else {
-                    self.settings = false;
+                    self.settings = None;
                 }
             }
             return;

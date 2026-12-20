@@ -1,0 +1,854 @@
+//! Settings page rendered in the main content area beside the sidebar.
+use super::*;
+
+const SCAN_NOTES_SCROLL: &str = "settings scroll scan notes";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum SettingsTab {
+    General,
+    Appearance,
+    Library,
+    Emulators,
+    Advanced,
+    About,
+}
+
+impl SettingsTab {
+    pub(super) const ALL: [Self; 6] = [
+        Self::General,
+        Self::Appearance,
+        Self::Library,
+        Self::Emulators,
+        Self::Advanced,
+        Self::About,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Appearance => "Appearance",
+            Self::Library => "Library",
+            Self::Emulators => "Emulators",
+            Self::Advanced => "Advanced",
+            Self::About => "About",
+        }
+    }
+
+    fn row_id(self) -> &'static str {
+        match self {
+            Self::General => "settings row general",
+            Self::Appearance => "settings row appearance",
+            Self::Library => "settings row library",
+            Self::Emulators => "settings row emulators",
+            Self::Advanced => "settings row advanced",
+            Self::About => "settings row about",
+        }
+    }
+
+    fn chip_id(self) -> &'static str {
+        match self {
+            Self::General => "settings tab general",
+            Self::Appearance => "settings tab appearance",
+            Self::Library => "settings tab library",
+            Self::Emulators => "settings tab emulators",
+            Self::Advanced => "settings tab advanced",
+            Self::About => "settings tab about",
+        }
+    }
+
+    fn chip_width(self) -> f32 {
+        match self {
+            Self::General => 70.,
+            Self::Appearance => 94.,
+            Self::Library => 66.,
+            Self::Emulators => 84.,
+            Self::Advanced => 82.,
+            Self::About => 60.,
+        }
+    }
+
+    fn tip(self) -> &'static str {
+        match self {
+            Self::General => "Library kinds and cover downloads",
+            Self::Appearance => "Theme and accent color",
+            Self::Library => "Add games, saved sources and scan notes",
+            Self::Emulators => "Emulator executables and detected cores",
+            Self::Advanced => "0.3.0 import and library backups",
+            Self::About => "Version and last scan",
+        }
+    }
+}
+
+impl App {
+    pub(super) fn open_scan_notes(&mut self, ctx: &Context) {
+        self.settings = Some(SettingsTab::Library);
+        ctx.data_mut(|d| d.insert_temp(Id::new(SCAN_NOTES_SCROLL), true));
+    }
+
+    pub(super) fn settings_page(&mut self, ui: &mut Ui, tab: SettingsTab) {
+        let c = colors();
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.set_height(36.);
+            if back_button(ui).clicked() {
+                close = true;
+            }
+            ui.add_space(4.);
+            ui.label(
+                RichText::new("Settings")
+                    .font(theme::semibold(22.))
+                    .color(c.text),
+            );
+        });
+        if close {
+            self.settings = None;
+            return;
+        }
+        ui.add_space(12.);
+        if let Some(message) = &self.message {
+            if theme::notice(ui, message, c.warning) {
+                self.message = None;
+            }
+            ui.add_space(8.);
+        }
+
+        let mut current = tab;
+        let action = if ui.available_width() >= 640. {
+            let body = ui.available_rect_before_wrap();
+            let nav_width = 170.;
+            let divider_x = body.left() + nav_width + 14.;
+            let content_left = divider_x + 21.;
+            let left_rect = Rect::from_min_size(body.min, vec2(nav_width, body.height()));
+            let content_rect = Rect::from_min_max(
+                pos2(content_left, body.top()),
+                pos2(body.right().max(content_left + 1.), body.bottom()),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(left_rect), |ui| {
+                category_list(ui, &mut current);
+            });
+            ui.painter().vline(
+                divider_x,
+                body.y_range(),
+                Stroke::new(1_f32, c.outline.gamma_multiply(0.5)),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(content_rect), |ui| {
+                self.settings_content(ui, current)
+            })
+            .inner
+        } else {
+            category_chips(ui, &mut current);
+            ui.add_space(12.);
+            self.settings_content(ui, current)
+        };
+
+        if self.settings.is_some() {
+            self.settings = Some(current);
+        }
+        // A custom color changes all the while it is dragged.
+        if self.saved_accent != self.accent && !ui.input(|i| i.pointer.any_down()) {
+            self.saved_accent = self.accent;
+            self.save_choice(store::ViewChoice::Accent(self.accent));
+        }
+        if let Some(action) = action {
+            self.run(ui.ctx(), action);
+        }
+    }
+
+    fn settings_content(&mut self, ui: &mut Ui, tab: SettingsTab) -> Option<Change> {
+        ui.spacing_mut().scroll.floating_allocated_width = theme::SCROLL_GUTTER;
+        let inner_width = (ui.available_width() - theme::SCROLL_GUTTER).clamp(1., 680.);
+        let jump_to_notes = tab == SettingsTab::Library
+            && ui.ctx().data(|d| {
+                d.get_temp::<bool>(Id::new(SCAN_NOTES_SCROLL))
+                    .unwrap_or(false)
+            });
+        ScrollArea::vertical()
+            .id_salt(("settings", tab))
+            .animated(!jump_to_notes)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(inner_width);
+                    match tab {
+                        SettingsTab::General => self.settings_general(ui),
+                        SettingsTab::Appearance => {
+                            self.settings_appearance(ui);
+                            None
+                        }
+                        SettingsTab::Library => self.settings_library(ui),
+                        SettingsTab::Emulators => self.settings_emulators(ui),
+                        SettingsTab::Advanced => self.settings_advanced(ui),
+                        SettingsTab::About => {
+                            self.settings_about(ui);
+                            None
+                        }
+                    }
+                })
+                .inner
+            })
+            .inner
+    }
+
+    fn settings_general(&mut self, ui: &mut Ui) -> Option<Change> {
+        let mut action = None;
+        let recovery_needed = self.lib.recovery_needed;
+        let mut downloads = self.lib.downloads;
+        ui.add_enabled_ui(self.scan.is_none(), |ui| {
+            if !recovery_needed {
+                if let Some(change) = kind_chips(ui, &self.lib.off) {
+                    action = Some(change);
+                }
+                section_divider(ui);
+            }
+            section_heading(ui, "COVERS");
+            ui.scope(|ui| {
+                ui.spacing_mut().icon_width = 18.;
+                ui.spacing_mut().icon_spacing = 7.;
+                ui.spacing_mut().interact_size.y = 26.;
+                ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1_f32, colors().muted);
+                if ui
+                    .checkbox(&mut downloads, "Download missing covers automatically")
+                    .on_hover_text(
+                        "Check GameTDB, GitHub, and Epic's, Riot's and Microsoft's store art for games \
+                         in view. Cards under PC are searched on Steam by name. Local artwork works \
+                         offline.",
+                    )
+                    .changed()
+                {
+                    action = Some(Change::Downloads(downloads));
+                }
+            });
+            if let Some(art) = &mut self.art {
+                let count = art.missing_in_view().count();
+                if count > 0
+                    && ui
+                        .button(format!("Retry missing covers ({count})"))
+                        .clicked()
+                {
+                    art.retry_visible();
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
+        action
+    }
+
+    fn settings_appearance(&mut self, ui: &mut Ui) {
+        if self.lib.recovery_needed {
+            return;
+        }
+        let mut accent = self.accent;
+        let mut appearance = self.appearance;
+        ui.add_enabled_ui(self.scan.is_none(), |ui| {
+            appearance_chips(ui, &mut appearance);
+            section_divider(ui);
+            accent_chips(ui, &mut accent);
+        });
+        let appearance_changed = appearance != self.appearance;
+        if appearance_changed {
+            self.appearance = appearance;
+            self.save_choice(store::ViewChoice::Appearance(appearance));
+        }
+        if appearance_changed || accent != self.accent {
+            self.accent = accent;
+            theme::apply(ui.ctx(), accent, appearance);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn settings_library(&mut self, ui: &mut Ui) -> Option<Change> {
+        let mut action = None;
+        let lib = &self.lib;
+        ui.add_enabled_ui(self.scan.is_none(), |ui| {
+            section_heading(ui, "ADD TO LIBRARY");
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button("Add game files…")
+                    .on_hover_text(
+                        "Add just the selected files, or drop games and folders into the library",
+                    )
+                    .clicked()
+                    && let Some(paths) = pick_games()
+                {
+                    action = Some(Change::AddPaths(paths));
+                }
+                if ui
+                    .button("Add program…")
+                    .on_hover_text("Add a PC game or app from its .exe or shortcut")
+                    .clicked()
+                    && let Some(paths) = crate::shortcut::pick_programs()
+                {
+                    self.adding = Some((paths, None));
+                }
+                if ui
+                    .button("Add mixed folder…")
+                    .on_hover_text("Find games for all installed emulators in one folder")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new().pick_folder()
+                {
+                    action = Some(Change::AddFolder(library::MIXED.into(), path));
+                }
+                if !lib.pending.is_empty()
+                    && ui
+                        .button(format!("Review matches ({})…", lib.pending.len()))
+                        .clicked()
+                {
+                    self.matching = Some(MatchDialog::Pending(0));
+                }
+            });
+
+            if !lib.sources.folders.is_empty()
+                || !lib.sources.files.is_empty()
+                || !lib.sources.programs.is_empty()
+            {
+                section_divider(ui);
+                section_heading(ui, "SAVED SOURCES");
+                theme::section_card(ui, |ui| {
+                    ui.colored_label(
+                        colors().muted,
+                        "Removing a choice leaves all files on disk.",
+                    );
+                    for folder in &lib.sources.folders {
+                        ui.horizontal(|ui| {
+                            let locate = ui
+                                .button("Locate…")
+                                .on_hover_text("Reconnect a moved folder");
+                            if locate.clicked()
+                                && let Some(path) = rfd::FileDialog::new().pick_folder()
+                            {
+                                action = Some(Change::Locate(folder.clone(), path));
+                            }
+                            if ui.add(theme::destructive("Remove")).clicked() {
+                                action = Some(Change::RemoveFolder(folder.clone()));
+                            }
+                            ui.add(
+                                Label::new(format!(
+                                    "{}  /  {}",
+                                    folder.emulator,
+                                    folder.path.display()
+                                ))
+                                .wrap(),
+                            );
+                        });
+                    }
+                    if !lib.sources.files.is_empty() {
+                        ui.collapsing(
+                            format!("Individual game files ({})", lib.sources.files.len()),
+                            |ui| {
+                                for path in &lib.sources.files {
+                                    ui.horizontal(|ui| {
+                                        if ui.add(theme::destructive("Remove")).clicked() {
+                                            action = Some(Change::RemoveFile(path.clone()));
+                                        }
+                                        ui.add(Label::new(path.display().to_string()).wrap());
+                                    });
+                                }
+                            },
+                        );
+                    }
+                    if !lib.sources.programs.is_empty() {
+                        ui.collapsing(format!("Programs ({})", lib.sources.programs.len()), |ui| {
+                            for saved in &lib.sources.programs {
+                                ui.horizontal(|ui| {
+                                    if ui.add(theme::destructive("Remove")).clicked() {
+                                        action = Some(Change::RemoveFile(saved.path.clone()));
+                                    }
+                                    ui.add(Label::new(saved.path.display().to_string()).wrap());
+                                });
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        section_divider(ui);
+        let notes_heading = section_heading(ui, "SCAN NOTES");
+        let scroll_to_notes = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(Id::new(SCAN_NOTES_SCROLL)))
+            .unwrap_or(false);
+        theme::section_card(ui, |ui| {
+            if lib.issues.is_empty() {
+                ui.colored_label(
+                    colors().glow,
+                    RichText::new("No problems found during the last scan.")
+                        .font(theme::semibold(14.)),
+                );
+            }
+            for (i, issue) in lib.issues.iter().enumerate() {
+                if i > 0 {
+                    ui.separator();
+                }
+                ui.add(Label::new(issue).wrap().selectable(true));
+            }
+        });
+        ui.add_space(4.);
+        ui.colored_label(
+            colors().muted,
+            format!(
+                "Reused {} disc headers and {} archive listings from the last scan.",
+                lib.reused_headers, lib.reused_archives
+            ),
+        );
+        if scroll_to_notes {
+            ui.scroll_to_rect_animation(
+                notes_heading.rect,
+                Some(Align::TOP),
+                style::ScrollAnimation::none(),
+            );
+        }
+        action
+    }
+
+    fn settings_emulators(&mut self, ui: &mut Ui) -> Option<Change> {
+        let mut action = None;
+        let lib = &self.lib;
+        ui.add_enabled_ui(self.scan.is_none(), |ui| {
+            section_heading(ui, "ADD EMULATOR");
+            if ui.add(theme::primary("Choose emulator…")).clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Emulator", &["exe"])
+                    .pick_file()
+            {
+                if let Some(emu) = catalog::identify(&path) {
+                    action = Some(Change::Emulator(emu.id.into(), Some(path)));
+                } else {
+                    self.message = Some("Choose an emulator with its original filename.".into());
+                }
+            }
+            if !lib.sources.executables.is_empty() {
+                section_divider(ui);
+                section_heading(ui, "SAVED EMULATORS");
+                theme::section_card(ui, |ui| {
+                    for (id, path) in &lib.sources.executables {
+                        ui.horizontal(|ui| {
+                            if ui.button("Use default").clicked() {
+                                action = Some(Change::Emulator(id.clone(), None));
+                            }
+                            ui.add(Label::new(path.display().to_string()).wrap());
+                        });
+                    }
+                });
+            }
+            if !lib.installs.is_empty() {
+                section_divider(ui);
+                section_heading(ui, "DETECTED EMULATORS");
+                for install in &lib.installs {
+                    theme::section_card(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.set_height(32.);
+                            ui.label(RichText::new(install.emu.name).font(theme::semibold(15.)));
+                            if install.automatic {
+                                Frame::new()
+                                    .fill(colors().panel)
+                                    .stroke(Stroke::new(1_f32, colors().glow.gamma_multiply(0.45)))
+                                    .corner_radius(10)
+                                    .inner_margin(Margin::symmetric(8, 2))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new("Detected")
+                                                .font(theme::semibold(11.5))
+                                                .color(colors().glow),
+                                        );
+                                    });
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.button("Add games folder…").clicked()
+                                    && let Some(path) = rfd::FileDialog::new().pick_folder()
+                                {
+                                    action = Some(Change::AddFolder(install.emu.id.into(), path));
+                                }
+                            });
+                        });
+                        ui.add(
+                            Label::new(
+                                RichText::new(install.path.display().to_string())
+                                    .size(12.5)
+                                    .color(colors().muted),
+                            )
+                            .wrap(),
+                        );
+                        if let Some(folder) = &install.core_dir {
+                            if install.cores.is_empty() {
+                                ui.label(NO_CORES);
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(folder.display().to_string())
+                                            .color(colors().muted),
+                                    )
+                                    .wrap(),
+                                );
+                            } else {
+                                ui.collapsing(
+                                    format!("Compatible cores ({})", install.cores.len()),
+                                    |ui| {
+                                        ui.add(
+                                            Label::new(
+                                                RichText::new(folder.display().to_string())
+                                                    .color(colors().muted),
+                                            )
+                                            .wrap(),
+                                        );
+                                        for core in &install.cores {
+                                            let mut systems: Vec<_> = core
+                                                .formats
+                                                .iter()
+                                                .map(|&(id, _)| catalog::system_name(id))
+                                                .collect();
+                                            systems.dedup();
+                                            ui.label(format!(
+                                                "{}   /   {}",
+                                                core.name,
+                                                systems.join(", ")
+                                            ))
+                                            .on_hover_text(core.path.display().to_string());
+                                        }
+                                        ui.label(CORE_HELP);
+                                    },
+                                );
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        action
+    }
+
+    fn settings_advanced(&mut self, ui: &mut Ui) -> Option<Change> {
+        let mut action = None;
+        let lib = &self.lib;
+        section_heading(ui, "0.3.0 LIBRARY");
+        ui.horizontal_wrapped(|ui| {
+            ui.set_row_height(33.);
+            ui.colored_label(
+                colors().muted,
+                RichText::new(if lib.imported {
+                    "Imported 0.3.0 library"
+                } else {
+                    "Live 0.3.0 library"
+                })
+                .font(theme::semibold(13.5)),
+            );
+            if ui
+                .add_enabled(
+                    self.scan.is_none() && lib.import_ready,
+                    Button::new(if lib.imported {
+                        "Review import"
+                    } else {
+                        "Review & import…"
+                    }),
+                )
+                .clicked()
+            {
+                self.review = true;
+            }
+        });
+        section_divider(ui);
+        section_heading(ui, "BACKUPS");
+        if ui
+            .add_enabled(self.scan.is_none(), Button::new("Backups…"))
+            .clicked()
+        {
+            self.backups = Some(Vec::new());
+            action = Some(Change::Backups);
+        }
+        action
+    }
+
+    fn settings_about(&self, ui: &mut Ui) {
+        let c = colors();
+        section_heading(ui, "APPLICATION");
+        ui.label(
+            RichText::new("Addedami Native Preview")
+                .font(theme::semibold(16.))
+                .color(c.text),
+        );
+        ui.colored_label(c.muted, format!("Version {}", env!("CARGO_PKG_VERSION")));
+        section_divider(ui);
+        section_heading(ui, "LAST SCAN");
+        let count = self.lib.installs.len();
+        let status = if self.scan.is_some() && self.saved_orders.is_empty() {
+            "Scanning folders…".into()
+        } else {
+            format!(
+                "{count} {} found · Last scan took {} ms",
+                if count == 1 { "emulator" } else { "emulators" },
+                self.lib.elapsed.as_millis(),
+            )
+        };
+        ui.colored_label(c.muted, status);
+    }
+}
+
+fn back_button(ui: &mut Ui) -> Response {
+    let chevron = Id::new("settings back chevron");
+    let button = Button::new((
+        Atom::custom(chevron, vec2(10., 14.)),
+        RichText::new("Back").font(theme::semibold(13.5)),
+    ))
+    .corner_radius(8)
+    .atom_ui(ui);
+    let chevron_rect = button.rect(chevron);
+    let response = button.response.on_hover_cursor(CursorIcon::PointingHand);
+    let c = colors();
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.expand(2.),
+            10,
+            Stroke::new(1.5_f32, c.glow),
+            StrokeKind::Inside,
+        );
+    }
+    if let Some(rect) = chevron_rect {
+        let color = if response.hovered() || response.has_focus() {
+            c.text
+        } else {
+            c.muted
+        };
+        let center = rect.center();
+        ui.painter().line(
+            vec![
+                center + vec2(2.5, -4.5),
+                center + vec2(-2.5, 0.),
+                center + vec2(2.5, 4.5),
+            ],
+            Stroke::new(1.8_f32, color),
+        );
+    }
+    response
+}
+
+fn category_list(ui: &mut Ui, current: &mut SettingsTab) {
+    ui.spacing_mut().item_spacing.y = 4.;
+    let mut focused = None;
+    for (i, &tab) in SettingsTab::ALL.iter().enumerate() {
+        let res = category_row(ui, tab, *current == tab);
+        if res.clicked() {
+            *current = tab;
+        }
+        if res.has_focus() {
+            focused = Some(i);
+        }
+    }
+    if let Some(i) = focused {
+        let step = if ui.input(|inp| inp.key_pressed(Key::ArrowDown)) {
+            1
+        } else if ui.input(|inp| inp.key_pressed(Key::ArrowUp)) {
+            -1
+        } else {
+            0
+        };
+        if step != 0 {
+            let max = SettingsTab::ALL.len() as isize - 1;
+            let next = (i as isize + step).clamp(0, max) as usize;
+            if next != i {
+                let tab = SettingsTab::ALL[next];
+                *current = tab;
+                ui.ctx()
+                    .memory_mut(|m| m.request_focus(Id::new(tab.row_id())));
+            }
+        }
+    }
+}
+
+fn category_row(ui: &mut Ui, tab: SettingsTab, active: bool) -> Response {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+    let res = ui
+        .interact(r, Id::new(tab.row_id()), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    res.widget_info(|| {
+        WidgetInfo::selected(WidgetType::SelectableLabel, true, active, tab.label())
+    });
+    let p = ui.painter();
+    let c = colors();
+    let hovered = res.hovered() || res.has_focus();
+    let color = if active || hovered {
+        c.text
+    } else {
+        c.text.gamma_multiply(0.92)
+    };
+    if active {
+        p.rect(
+            r,
+            9,
+            c.selected,
+            Stroke::new(1_f32, c.glow.gamma_multiply(0.65)),
+            StrokeKind::Inside,
+        );
+        theme::paint_aero_sheen(p, r, 9., 22);
+        let bar = Rect::from_min_size(
+            pos2(r.left() + 3., r.top() + 7.),
+            vec2(3., r.height() - 14.),
+        );
+        p.rect_filled(bar, 1.5, c.glow);
+    } else if hovered {
+        p.rect(
+            r,
+            9,
+            c.surface.gamma_multiply(0.85),
+            Stroke::new(1_f32, c.outline.gamma_multiply(0.75)),
+            StrokeKind::Inside,
+        );
+    }
+    if res.has_focus() {
+        p.rect_stroke(
+            r.expand(2.),
+            10,
+            Stroke::new(1.5_f32, c.glow),
+            StrokeKind::Inside,
+        );
+    }
+    let bounds = Rect::from_min_max(
+        pos2(r.left() + 13., r.top()),
+        pos2(r.right() - 10., r.bottom()),
+    );
+    if active {
+        header::title_semibold(p, bounds, tab.label(), c.text, 14.5);
+    } else {
+        header::title(p, bounds, tab.label(), color, 14.5);
+    }
+    res
+}
+
+fn category_chips(ui: &mut Ui, current: &mut SettingsTab) {
+    let choices: Vec<_> = SettingsTab::ALL
+        .iter()
+        .map(|&t| (t, t.chip_id(), t.label(), t.chip_width(), t.tip()))
+        .collect();
+    let row_width = |slice: &[(SettingsTab, &str, &str, f32, &str)]| -> f32 {
+        slice.iter().map(|c| c.3 + 2.).sum::<f32>() + 4.
+    };
+    let full = row_width(&choices);
+    if ui.available_width() >= full {
+        if let Some(picked) = header::chips(ui, full, *current, false, &choices) {
+            *current = picked;
+        }
+    } else {
+        let (top, bottom) = choices.split_at(3);
+        if let Some(picked) = header::chips(ui, row_width(top), *current, false, top) {
+            *current = picked;
+        }
+        ui.add_space(4.);
+        if let Some(picked) = header::chips(ui, row_width(bottom), *current, false, bottom) {
+            *current = picked;
+        }
+    }
+}
+
+fn section_heading(ui: &mut Ui, text: &str) -> Response {
+    ui.label(
+        RichText::new(text)
+            .font(theme::semibold(11.))
+            .color(colors().muted.gamma_multiply(0.85))
+            .extra_letter_spacing(1.4),
+    )
+}
+
+fn section_divider(ui: &mut Ui) {
+    ui.add_space(10.);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(1_f32, colors().outline.gamma_multiply(0.45)),
+    );
+    ui.add_space(10.);
+}
+
+fn appearance_chips(ui: &mut Ui, appearance: &mut store::Appearance) {
+    section_heading(ui, "THEME");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding = vec2(10., 6.);
+        ui.spacing_mut().item_spacing = vec2(6., 6.);
+        ui.set_row_height(31.);
+        for (name, choice) in [
+            ("Light", store::Appearance::Light),
+            ("Dark", store::Appearance::Dark),
+            ("System", store::Appearance::System),
+        ] {
+            let active = *appearance == choice;
+            let chip = ui.add(
+                Button::new(RichText::new(name).font(theme::semibold(13.)))
+                    .selected(active)
+                    .corner_radius(15),
+            );
+            if active {
+                theme::paint_aero_sheen(ui.painter(), chip.rect, 15., 18);
+            }
+            if chip.clicked() {
+                *appearance = choice;
+            }
+        }
+    });
+}
+
+/// The accent presets with glossy Aero swatch orbs, plus a custom color picker.
+fn accent_chips(ui: &mut Ui, accent: &mut [u8; 3]) {
+    section_heading(ui, "ACCENT COLOR");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding = vec2(10., 6.);
+        ui.spacing_mut().item_spacing = vec2(6., 6.);
+        ui.set_row_height(31.);
+        for (name, color) in theme::PRESETS {
+            let dot = Id::new("accent dot");
+            let active = *accent == color;
+            let chip = Button::new((
+                Atom::custom(dot, Vec2::splat(16.)),
+                RichText::new(name).font(theme::semibold(13.)),
+            ))
+            .selected(active)
+            .corner_radius(15)
+            .atom_ui(ui);
+            if active {
+                theme::paint_aero_sheen(ui.painter(), chip.response.rect, 15., 18);
+            }
+            if let Some(rect) = chip.rect(dot) {
+                let [r, g, b] = color;
+                let center = theme::snap_pos(ui.painter(), rect.center());
+                ui.painter().circle(
+                    center,
+                    7.5,
+                    Color32::from_rgb(r, g, b),
+                    Stroke::new(
+                        1.2_f32,
+                        if active {
+                            colors().text
+                        } else {
+                            colors().text.gamma_multiply(0.47)
+                        },
+                    ),
+                );
+                // Glossy Aero orb highlight.
+                ui.painter().circle_filled(
+                    center - vec2(1.5, 2.2),
+                    2.6,
+                    Color32::from_white_alpha(95),
+                );
+            }
+            if chip.response.clicked() {
+                *accent = color;
+            }
+        }
+        ui.label(RichText::new("Custom").size(13.).color(colors().muted));
+        ui.visuals_mut().widgets.inactive.bg_fill = colors().muted;
+        ui.color_edit_button_srgb(accent)
+            .on_hover_text("Choose a custom accent color");
+    });
+}
+
+fn pick_games() -> Option<Vec<PathBuf>> {
+    let mut formats: Vec<_> = catalog::EMULATORS
+        .iter()
+        .flat_map(|e| e.systems)
+        .flat_map(|system| catalog::formats(system))
+        .chain(catalog::ARCHIVES)
+        .collect();
+    formats.sort_unstable();
+    formats.dedup();
+    rfd::FileDialog::new()
+        .set_title("Add game files")
+        .add_filter("Game files", &formats)
+        .pick_files()
+}

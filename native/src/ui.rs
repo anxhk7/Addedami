@@ -19,9 +19,11 @@ pub use preview::check_migration;
 mod profile;
 mod recovery;
 mod select;
+mod settings;
 #[cfg(test)]
 mod tests;
 mod theme;
+use settings::SettingsTab;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
@@ -102,7 +104,7 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
     };
     if !off.is_empty() {
         notice += &format!(
-            " Turn on {} in Emulators & folders to see everything you added.",
+            " Turn on {} in Settings > General to see everything you added.",
             off.join(", ")
         );
     }
@@ -116,6 +118,7 @@ pub struct App {
     logos: HashMap<&'static str, logos::Logo>,
     /// The icons a page can have, by ID.
     page_icons: HashMap<&'static str, logos::Icon>,
+    settings_icon: logos::Icon,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
     saving: Option<store::PendingSave>,
@@ -159,8 +162,7 @@ pub struct App {
     input: Input,
     cursor: Cursor,
     trust_selected: bool,
-    settings: bool,
-    scan_notes: bool,
+    settings: Option<SettingsTab>,
     message: Option<String>,
     confirm: Option<usize>,
     trusted: HashSet<PathBuf>,
@@ -214,6 +216,7 @@ impl App {
             logo: logos::wordmark(ctx),
             logos: logos::load(ctx),
             page_icons: logos::page_icons(ctx),
+            settings_icon: logos::settings_icon(ctx),
             lib: Box::default(),
             scan: None,
             saving: None,
@@ -248,8 +251,7 @@ impl App {
             input,
             cursor: Cursor::default(),
             trust_selected: false,
-            settings: false,
-            scan_notes: false,
+            settings: None,
             message: None,
             confirm: None,
             trusted: HashSet::new(),
@@ -393,7 +395,7 @@ impl App {
                             let selecting = self.selection.take().is_some();
                             if let Some(report) = lib.add_report.take() {
                                 self.notice = Some(import_notice(&self.lib, &lib, report));
-                                self.settings = false;
+                                self.settings = None;
                                 self.query.clear();
                                 self.filter = add_view.unwrap_or("All games").into();
                             } else if lib.restored {
@@ -403,7 +405,7 @@ impl App {
                                 self.trusted_args.clear();
                                 self.query.clear();
                                 self.filter = "All games".into();
-                                self.settings = false;
+                                self.settings = None;
                                 self.notice = Some("Library restored.".into());
                                 self.accent = store::saved_accent(&self.location);
                                 self.saved_accent = self.accent;
@@ -413,7 +415,7 @@ impl App {
                                 && self.lib.database.is_some()
                                 && !lib.recovery_needed
                             {
-                                self.settings = false;
+                                self.settings = None;
                                 self.notice = Some(if lib.imported {
                                     "Snapshot imported. The previous library is backed up."
                                 } else {
@@ -634,7 +636,8 @@ impl App {
         );
         ui.add_space(12.);
         let mut selected = None;
-        let sidebar = self.cursor.area == Area::Sidebar;
+        let in_library = self.settings.is_none();
+        let sidebar = in_library && self.cursor.area == Area::Sidebar;
         let reveal = std::mem::take(&mut self.cursor.reveal_filter);
         for (name, count, icon) in [
             ("All games", self.all_games_count(), "library"),
@@ -646,7 +649,7 @@ impl App {
                 name,
                 self.page_icons.get(icon),
                 count,
-                self.filter == name,
+                in_library && self.filter == name,
                 sidebar,
                 false,
             )
@@ -688,20 +691,34 @@ impl App {
                         pages::heading(ui, heading);
                         group = Some(heading);
                     }
-                    let active = self.filter == name;
+                    let active = in_library && self.filter == name;
                     if nav(ui, name, None, count, active, sidebar, reveal).clicked() {
                         selected = Some(name.to_owned());
                     }
                 }
             });
-        if let Some(selected) = selected
-            && selected != self.filter
-        {
-            self.cursor.area = Area::Mouse;
-            self.filter = selected;
-            self.filter_games();
+        if let Some(selected) = selected {
+            self.settings = None;
+            if selected != self.filter {
+                self.cursor.area = Area::Mouse;
+                self.filter = selected;
+                self.filter_games();
+            }
         }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            if nav(
+                ui,
+                "Settings",
+                Some(&self.settings_icon),
+                None,
+                self.settings.is_some(),
+                false,
+                false,
+            )
+            .clicked()
+            {
+                self.settings.get_or_insert(SettingsTab::General);
+            }
             let status = if self.scan.is_some() && self.saved_orders.is_empty() {
                 "Scanning folders…".into()
             } else {
@@ -743,22 +760,6 @@ impl App {
             {
                 self.run(ui.ctx(), Change::Refresh);
             }
-            let settings_btn = ui
-                .add_sized(
-                    [w, 34.],
-                    Button::new(RichText::new("Emulators & folders").font(theme::semibold(13.5)))
-                        .fill(c.button)
-                        .stroke(Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.45)))
-                        .corner_radius(8),
-                )
-                .on_hover_text(
-                    "Add games and programs, manage sources, or change the accent color",
-                );
-            theme::paint_aero_sheen(ui.painter(), settings_btn.rect, 8., 14);
-            if settings_btn.clicked() {
-                self.scan_notes = false;
-                self.settings = true;
-            }
             if !self.lib.issues.is_empty()
                 && ui
                     .add_sized(
@@ -772,8 +773,7 @@ impl App {
                     )
                     .clicked()
             {
-                self.scan_notes = true;
-                self.settings = true;
+                self.open_scan_notes(ui.ctx());
             }
             // Subtle glass divider above footer actions.
             let (sep, _) = ui.allocate_exact_size(vec2(w, 6.), Sense::hover());
@@ -888,9 +888,8 @@ impl App {
                         "Drop games, folders or shortcuts here, or choose an emulator to get started.",
                     );
                     ui.add_space(6.);
-                    if ui.add(theme::primary("Emulators & folders")).clicked() {
-                        self.scan_notes = false;
-                        self.settings = true;
+                    if ui.add(theme::primary("Settings")).clicked() {
+                        self.settings = Some(SettingsTab::Library);
                     }
                 } else {
                     // Hidden would be empty too, so lead to the chips instead.
@@ -906,13 +905,10 @@ impl App {
                             "Nothing to show on this page",
                             "Right-click a game and choose Move to page.",
                         ),
-                        _ if turned_off => (
-                            "No visible games",
-                            "Enable a source in Emulators & folders.",
-                        ),
+                        _ if turned_off => ("No visible games", "Enable a source in Settings."),
                         _ if !self.lib.off.is_empty() => (
                             "No visible games",
-                            "Check Hidden or enable a source in Emulators & folders.",
+                            "Check Hidden or enable a source in Settings.",
                         ),
                         _ => ("No visible games", "Check Hidden or add a games folder."),
                     };
@@ -920,9 +916,8 @@ impl App {
                     ui.colored_label(c.muted, tip);
                     ui.add_space(6.);
                     if turned_off {
-                        if ui.button("Emulators & folders").clicked() {
-                            self.scan_notes = false;
-                            self.settings = true;
+                        if ui.button("Settings").clicked() {
+                            self.settings = Some(SettingsTab::Library);
                         }
                     } else if ui
                         .button(if self.filter == "All games" {
@@ -1307,380 +1302,6 @@ impl App {
         }
     }
 
-    fn setup(&mut self, ctx: &Context) {
-        let mut open = self.settings;
-        let mut action = None;
-        let size = vec2(648., (ctx.content_rect().height() - 110.).clamp(220., 572.));
-        let window = Window::new("Emulators & folders")
-            .open(&mut open)
-            .constrain_to(ctx.content_rect().shrink(12.))
-            .min_width(400.)
-            .collapsible(false)
-            .default_size(size)
-            .default_pos(ctx.content_rect().center() - size * 0.5 - vec2(15., 36.));
-        window.show(ctx, |ui| {
-            ui.spacing_mut().scroll.floating_allocated_width = 14.;
-            let notes_label = format!("Scan notes ({})", self.lib.issues.len());
-            if let Some(picked) = header::chips(
-                ui,
-                214.,
-                self.scan_notes,
-                false,
-                &[
-                    (false, "setup tab library", "Library", 78., "Library sources and appearance"),
-                    (true, "setup tab notes", notes_label.as_str(), 126., "Issues and scan summary"),
-                ],
-            ) {
-                self.scan_notes = picked;
-            }
-            ui.add_space(4.);
-            ScrollArea::vertical()
-                .id_salt(("setup", self.scan_notes))
-                .max_height((ctx.content_rect().height() - 182.).max(120.))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    if self.scan_notes {
-                        let lib = &self.lib;
-                        theme::section_card(ui, |ui| {
-                            if lib.issues.is_empty() {
-                                ui.colored_label(
-                                    colors().glow,
-                                    RichText::new("No problems found during the last scan.")
-                                        .font(theme::semibold(14.)),
-                                );
-                            }
-                            for (i, issue) in lib.issues.iter().enumerate() {
-                                if i > 0 {
-                                    ui.separator();
-                                }
-                                ui.add(Label::new(issue).wrap().selectable(true));
-                            }
-                        });
-                        ui.add_space(4.);
-                        ui.colored_label(
-                            colors().muted,
-                            format!(
-                                "Reused {} disc headers and {} archive listings from the last scan.",
-                                lib.reused_headers, lib.reused_archives
-                            ),
-                        );
-                        return;
-                    }
-                    action = self.setup_library(ui);
-                });
-        });
-        self.settings = open;
-        if let Some(action) = action {
-            self.run(ctx, action);
-        }
-    }
-
-    fn setup_library(&mut self, ui: &mut Ui) -> Option<Change> {
-        let lib = &self.lib;
-        let mut action = None;
-        let mut accent = self.accent;
-        let mut appearance = self.appearance;
-        if let Some(message) = &self.message {
-            ui.colored_label(colors().warning, message);
-        }
-        ui.add_enabled_ui(self.scan.is_none(), |ui| {
-            theme::section_card(ui, |ui| {
-                ui.label(
-                    RichText::new("ADD TO LIBRARY")
-                        .font(theme::semibold(11.))
-                        .color(colors().muted.gamma_multiply(0.85))
-                        .extra_letter_spacing(1.4),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    if ui.add(theme::primary("Choose emulator…")).clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Emulator", &["exe"])
-                            .pick_file()
-                    {
-                        if let Some(emu) = catalog::identify(&path) {
-                            action = Some(Change::Emulator(emu.id.into(), Some(path)));
-                        } else {
-                            self.message =
-                                Some("Choose an emulator with its original filename.".into());
-                        }
-                    }
-                    if ui
-                        .button("Add game files…")
-                        .on_hover_text(
-                            "Add just the selected files, or drop games and folders into the library",
-                        )
-                        .clicked()
-                        && let Some(paths) = pick_games()
-                    {
-                        action = Some(Change::AddPaths(paths));
-                    }
-                    if ui
-                        .button("Add program…")
-                        .on_hover_text("Add a PC game or app from its .exe or shortcut")
-                        .clicked()
-                        && let Some(paths) = crate::shortcut::pick_programs()
-                    {
-                        self.adding = Some((paths, None));
-                    }
-                    if ui
-                        .button("Add mixed folder…")
-                        .on_hover_text("Find games for all installed emulators in one folder")
-                        .clicked()
-                        && let Some(path) = rfd::FileDialog::new().pick_folder()
-                    {
-                        action = Some(Change::AddFolder(library::MIXED.into(), path));
-                    }
-                    if !lib.pending.is_empty()
-                        && ui
-                            .button(format!("Review matches ({})…", lib.pending.len()))
-                            .clicked()
-                    {
-                        self.matching = Some(MatchDialog::Pending(0));
-                    }
-                });
-            });
-            ui.add_space(4.);
-            theme::section_card(ui, |ui| {
-                if !lib.recovery_needed
-                    && let Some(change) = kind_chips(ui, &lib.off)
-                {
-                    action = Some(change);
-                }
-                if !lib.recovery_needed {
-                    ui.add_space(4.);
-                    appearance_chips(ui, &mut appearance);
-                    ui.add_space(4.);
-                    accent_chips(ui, &mut accent);
-                }
-                ui.add_space(4.);
-                let mut downloads = lib.downloads;
-                ui.scope(|ui| {
-                    ui.spacing_mut().icon_width = 18.;
-                    ui.spacing_mut().icon_spacing = 7.;
-                    ui.spacing_mut().interact_size.y = 26.;
-                    ui.visuals_mut().widgets.inactive.bg_stroke =
-                        Stroke::new(1_f32, colors().muted);
-                    if ui
-                        .checkbox(&mut downloads, "Download missing covers automatically")
-                        .on_hover_text(
-                            "Check GameTDB, GitHub, and Epic's, Riot's and Microsoft's store art for games \
-                             in view. Cards under PC are searched on Steam by name. Local artwork works \
-                             offline.",
-                        )
-                        .changed()
-                    {
-                        action = Some(Change::Downloads(downloads));
-                    }
-                });
-                if let Some(art) = &mut self.art {
-                    let count = art.missing_in_view().count();
-                    if count > 0
-                        && ui
-                            .button(format!("Retry missing covers in view ({count})"))
-                            .clicked()
-                    {
-                        art.retry_visible();
-                        ui.ctx().request_repaint();
-                    }
-                }
-            });
-            ui.add_space(4.);
-            theme::section_card(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.set_row_height(33.);
-                    ui.colored_label(
-                        colors().muted,
-                        RichText::new(if lib.imported {
-                            "Imported 0.3.0 library"
-                        } else {
-                            "Live 0.3.0 library"
-                        })
-                        .font(theme::semibold(13.5)),
-                    );
-                    if ui
-                        .add_enabled(
-                            self.scan.is_none() && lib.import_ready,
-                            Button::new(if lib.imported {
-                                "Review import"
-                            } else {
-                                "Review & import…"
-                            }),
-                        )
-                        .clicked()
-                    {
-                        self.review = true;
-                    }
-                    if ui
-                        .add_enabled(self.scan.is_none(), Button::new("Backups…"))
-                        .clicked()
-                    {
-                        self.backups = Some(Vec::new());
-                        action = Some(Change::Backups);
-                    }
-                });
-            });
-            if !lib.sources.folders.is_empty()
-                || !lib.sources.executables.is_empty()
-                || !lib.sources.files.is_empty()
-                || !lib.sources.programs.is_empty()
-            {
-                ui.add_space(4.);
-                theme::section_card(ui, |ui| {
-                    ui.label(RichText::new("Saved choices").font(theme::semibold(15.)));
-                    ui.colored_label(
-                        colors().muted,
-                        "Removing a choice leaves all files on disk.",
-                    );
-                    for (id, path) in &lib.sources.executables {
-                        ui.horizontal(|ui| {
-                            if ui.button("Use default").clicked() {
-                                action = Some(Change::Emulator(id.clone(), None));
-                            }
-                            ui.add(Label::new(path.display().to_string()).wrap());
-                        });
-                    }
-                    for folder in &lib.sources.folders {
-                        ui.horizontal(|ui| {
-                            let locate = ui
-                                .button("Locate…")
-                                .on_hover_text("Reconnect a moved folder");
-                            if locate.clicked()
-                                && let Some(path) = rfd::FileDialog::new().pick_folder()
-                            {
-                                action = Some(Change::Locate(folder.clone(), path));
-                            }
-                            if ui.add(theme::destructive("Remove")).clicked() {
-                                action = Some(Change::RemoveFolder(folder.clone()));
-                            }
-                            ui.add(
-                                Label::new(format!(
-                                    "{}  /  {}",
-                                    folder.emulator,
-                                    folder.path.display()
-                                ))
-                                .wrap(),
-                            );
-                        });
-                    }
-                    if !lib.sources.files.is_empty() {
-                        ui.collapsing(
-                            format!("Individual game files ({})", lib.sources.files.len()),
-                            |ui| {
-                                for path in &lib.sources.files {
-                                    ui.horizontal(|ui| {
-                                        if ui.add(theme::destructive("Remove")).clicked() {
-                                            action = Some(Change::RemoveFile(path.clone()));
-                                        }
-                                        ui.add(Label::new(path.display().to_string()).wrap());
-                                    });
-                                }
-                            },
-                        );
-                    }
-                    if !lib.sources.programs.is_empty() {
-                        ui.collapsing(format!("Programs ({})", lib.sources.programs.len()), |ui| {
-                            for saved in &lib.sources.programs {
-                                ui.horizontal(|ui| {
-                                    if ui.add(theme::destructive("Remove")).clicked() {
-                                        action = Some(Change::RemoveFile(saved.path.clone()));
-                                    }
-                                    ui.add(Label::new(saved.path.display().to_string()).wrap());
-                                });
-                            }
-                        });
-                    }
-                });
-            }
-            if !lib.installs.is_empty() {
-                ui.add_space(6.);
-                ui.label(
-                    RichText::new("DETECTED EMULATORS")
-                        .font(theme::semibold(11.))
-                        .color(colors().muted.gamma_multiply(0.85))
-                        .extra_letter_spacing(1.4),
-                );
-            }
-            for install in &lib.installs {
-                theme::section_card(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.set_height(32.);
-                        ui.label(RichText::new(install.emu.name).font(theme::semibold(15.)));
-                        if install.automatic {
-                            Frame::new()
-                                .fill(colors().panel)
-                                .stroke(Stroke::new(1_f32, colors().glow.gamma_multiply(0.45)))
-                                .corner_radius(10)
-                                .inner_margin(Margin::symmetric(8, 2))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new("Detected")
-                                            .font(theme::semibold(11.5))
-                                            .color(colors().glow),
-                                    );
-                                });
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button("Add games folder…").clicked()
-                                && let Some(path) = rfd::FileDialog::new().pick_folder()
-                            {
-                                action = Some(Change::AddFolder(install.emu.id.into(), path));
-                            }
-                        });
-                    });
-                    ui.label(
-                        RichText::new(install.path.display().to_string())
-                            .size(12.5)
-                            .color(colors().muted),
-                    );
-                    if let Some(folder) = &install.core_dir {
-                        if install.cores.is_empty() {
-                            ui.label(NO_CORES);
-                            ui.colored_label(colors().muted, folder.display().to_string());
-                        } else {
-                            ui.collapsing(
-                                format!("Compatible cores ({})", install.cores.len()),
-                                |ui| {
-                                    ui.colored_label(colors().muted, folder.display().to_string());
-                                    for core in &install.cores {
-                                        let mut systems: Vec<_> = core
-                                            .formats
-                                            .iter()
-                                            .map(|&(id, _)| catalog::system_name(id))
-                                            .collect();
-                                        systems.dedup();
-                                        ui.label(format!(
-                                            "{}   /   {}",
-                                            core.name,
-                                            systems.join(", ")
-                                        ))
-                                        .on_hover_text(core.path.display().to_string());
-                                    }
-                                    ui.label(CORE_HELP);
-                                },
-                            );
-                        }
-                    }
-                });
-            }
-        });
-        let appearance_changed = appearance != self.appearance;
-        if appearance_changed {
-            self.appearance = appearance;
-            self.save_choice(store::ViewChoice::Appearance(appearance));
-        }
-        if appearance_changed || accent != self.accent {
-            self.accent = accent;
-            theme::apply(ui.ctx(), accent, appearance);
-            ui.ctx().request_repaint();
-        }
-        // A custom color changes all the while it is dragged.
-        if self.saved_accent != accent && !ui.input(|i| i.pointer.any_down()) {
-            self.saved_accent = accent;
-            self.save_choice(store::ViewChoice::Accent(accent));
-        }
-        action
-    }
-
     fn choose_match(&mut self, ctx: &Context) {
         let Some(dialog) = self.matching else { return };
         let lib = &self.lib;
@@ -1732,7 +1353,7 @@ impl App {
             if lib.choices(path).next().is_some() {
                 ui.label("Select a match to save it for this file.");
             } else {
-                ui.label("Add a compatible emulator in Emulators & folders.");
+                ui.label("Add a compatible emulator in Settings.");
             }
             ScrollArea::vertical().max_height(190.).show(ui, |ui| {
                 for target in lib.choices(path) {
@@ -1964,112 +1585,6 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
     change
 }
 
-fn appearance_chips(ui: &mut Ui, appearance: &mut store::Appearance) {
-    ui.label(
-        RichText::new("THEME")
-            .font(theme::semibold(11.))
-            .color(colors().muted.gamma_multiply(0.85))
-            .extra_letter_spacing(1.4),
-    );
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().button_padding = vec2(10., 6.);
-        ui.spacing_mut().item_spacing = vec2(6., 6.);
-        ui.set_row_height(31.);
-        for (name, choice) in [
-            ("Light", store::Appearance::Light),
-            ("Dark", store::Appearance::Dark),
-            ("System", store::Appearance::System),
-        ] {
-            let active = *appearance == choice;
-            let chip = ui.add(
-                Button::new(RichText::new(name).font(theme::semibold(13.)))
-                    .selected(active)
-                    .corner_radius(15),
-            );
-            if active {
-                theme::paint_aero_sheen(ui.painter(), chip.rect, 15., 18);
-            }
-            if chip.clicked() {
-                *appearance = choice;
-            }
-        }
-    });
-}
-
-/// The accent presets with glossy Aero swatch orbs, plus a custom color picker.
-fn accent_chips(ui: &mut Ui, accent: &mut [u8; 3]) {
-    ui.label(
-        RichText::new("ACCENT COLOR")
-            .font(theme::semibold(11.))
-            .color(colors().muted.gamma_multiply(0.85))
-            .extra_letter_spacing(1.4),
-    );
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().button_padding = vec2(10., 6.);
-        ui.spacing_mut().item_spacing = vec2(6., 6.);
-        ui.set_row_height(31.);
-        for (name, color) in theme::PRESETS {
-            let dot = Id::new("accent dot");
-            let active = *accent == color;
-            let chip = Button::new((
-                Atom::custom(dot, Vec2::splat(16.)),
-                RichText::new(name).font(theme::semibold(13.)),
-            ))
-            .selected(active)
-            .corner_radius(15)
-            .atom_ui(ui);
-            if active {
-                theme::paint_aero_sheen(ui.painter(), chip.response.rect, 15., 18);
-            }
-            if let Some(rect) = chip.rect(dot) {
-                let [r, g, b] = color;
-                let center = theme::snap_pos(ui.painter(), rect.center());
-                ui.painter().circle(
-                    center,
-                    7.5,
-                    Color32::from_rgb(r, g, b),
-                    Stroke::new(
-                        1.2_f32,
-                        if active {
-                            colors().text
-                        } else {
-                            colors().text.gamma_multiply(0.47)
-                        },
-                    ),
-                );
-                // Glossy Aero orb highlight.
-                ui.painter().circle_filled(
-                    center - vec2(1.5, 2.2),
-                    2.6,
-                    Color32::from_white_alpha(95),
-                );
-            }
-            if chip.response.clicked() {
-                *accent = color;
-            }
-        }
-        ui.label(RichText::new("Custom").size(13.).color(colors().muted));
-        ui.visuals_mut().widgets.inactive.bg_fill = colors().muted;
-        ui.color_edit_button_srgb(accent)
-            .on_hover_text("Choose a custom accent color");
-    });
-}
-
-fn pick_games() -> Option<Vec<PathBuf>> {
-    let mut formats: Vec<_> = catalog::EMULATORS
-        .iter()
-        .flat_map(|e| e.systems)
-        .flat_map(|system| catalog::formats(system))
-        .chain(catalog::ARCHIVES)
-        .collect();
-    formats.sort_unstable();
-    formats.dedup();
-    rfd::FileDialog::new()
-        .set_title("Add game files")
-        .add_filter("Game files", &formats)
-        .pick_files()
-}
-
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
         self.read_controls(ctx, raw);
@@ -2253,17 +1768,19 @@ impl App {
             .resizable(false)
             .frame(Frame::new().fill(colors().panel).inner_margin(16))
             .show(ctx, |ui| self.sidebar(ui));
-        if self.cursor.area != Area::Mouse {
-            TopBottomPanel::bottom("controls")
-                .frame(
-                    Frame::new()
-                        .fill(colors().panel_bottom)
-                        .stroke(Stroke::new(1_f32, colors().outline.gamma_multiply(0.45)))
-                        .inner_margin(Margin::symmetric(24, 9)),
-                )
-                .show(ctx, |ui| self.hints(ui));
+        if self.settings.is_none() {
+            if self.cursor.area != Area::Mouse {
+                TopBottomPanel::bottom("controls")
+                    .frame(
+                        Frame::new()
+                            .fill(colors().panel_bottom)
+                            .stroke(Stroke::new(1_f32, colors().outline.gamma_multiply(0.45)))
+                            .inner_margin(Margin::symmetric(24, 9)),
+                    )
+                    .show(ctx, |ui| self.hints(ui));
+            }
+            self.selection_bar(ctx);
         }
-        self.selection_bar(ctx);
         CentralPanel::default()
             .frame(Frame::new().fill(colors().canvas).inner_margin(24))
             .show(ctx, |ui| {
@@ -2278,11 +1795,12 @@ impl App {
                     bg.height() * 0.48,
                     c.ambient.gamma_multiply(0.18),
                 );
-                self.library(ui);
+                if let Some(tab) = self.settings {
+                    self.settings_page(ui, tab);
+                } else {
+                    self.library(ui);
+                }
             });
-        if self.settings {
-            self.setup(ctx);
-        }
         if self.review {
             self.review_import(ctx);
         }
@@ -2425,7 +1943,7 @@ fn nav(
     ui: &mut Ui,
     name: &str,
     icon: Option<&logos::Icon>,
-    count: usize,
+    count: impl Into<Option<usize>>,
     active: bool,
     sidebar: bool,
     reveal: bool,
@@ -2476,25 +1994,27 @@ fn nav(
             StrokeKind::Inside,
         );
     }
-    let badge = p.text(
-        r.right_center() - vec2(10., 0.),
-        Align2::RIGHT_CENTER,
-        count,
-        if active {
-            theme::semibold(12.5)
-        } else {
-            FontId::proportional(12.5)
-        },
-        if active {
-            c.glow
-        } else {
-            c.muted.gamma_multiply(0.85)
-        },
-    );
-    let mut bounds = Rect::from_min_max(
-        pos2(r.left() + 13., r.top()),
-        pos2(badge.left() - 8., r.bottom()),
-    );
+    let right = if let Some(count) = count.into() {
+        let badge = p.text(
+            r.right_center() - vec2(10., 0.),
+            Align2::RIGHT_CENTER,
+            count,
+            if active {
+                theme::semibold(12.5)
+            } else {
+                FontId::proportional(12.5)
+            },
+            if active {
+                c.glow
+            } else {
+                c.muted.gamma_multiply(0.85)
+            },
+        );
+        badge.left() - 8.
+    } else {
+        r.right() - 10.
+    };
+    let mut bounds = Rect::from_min_max(pos2(r.left() + 13., r.top()), pos2(right, r.bottom()));
     let res = res.on_hover_cursor(CursorIcon::PointingHand);
     if name == "Hidden" {
         let center = pos2(bounds.left() + logos::ICON_SLOT * 0.5, bounds.center().y);

@@ -50,12 +50,14 @@ impl App {
     /// The tabs of the pages. Returns the one clicked.
     pub(super) fn page_tabs(&mut self, ui: &mut Ui, reveal: bool) -> Option<String> {
         let mut selected = None;
-        let sidebar = self.cursor.area == Area::Sidebar;
+        let in_library = self.settings.is_none();
+        let sidebar = in_library && self.cursor.area == Area::Sidebar;
         let ready = self.scan.is_none() && !self.lib.recovery_needed;
         for (page, &count) in self.lib.pages.iter().zip(&self.page_counts) {
             let name = &page.name;
             let icon = self.page_icons.get(page.icon);
-            let tab = nav(ui, name, icon, count, self.filter == *name, sidebar, reveal);
+            let active = in_library && self.filter == *name;
+            let tab = nav(ui, name, icon, count, active, sidebar, reveal);
             if tab.clicked() {
                 selected = Some(name.clone());
             }
