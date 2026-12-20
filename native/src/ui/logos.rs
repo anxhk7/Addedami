@@ -25,6 +25,9 @@ const PAGE_ICONS: [(&str, &[u8]); 8] = images!["page-icons":
     "library" "games" "apps" "work" "star" "music" "film" "code"
 ];
 
+/// Sidebar icon for Settings, kept outside `store::PAGE_ICONS`.
+const SETTINGS_ICON: &[u8] = include_bytes!("../../assets/page-icons/settings.png");
+
 /// Width of the sidebar's icon column, so names beside icons start at one margin.
 pub(super) const ICON_SLOT: f32 = 22.;
 
@@ -93,6 +96,12 @@ pub(super) fn page_icons(ctx: &Context) -> HashMap<&'static str, Icon> {
             )
         })
         .collect()
+}
+
+pub(super) fn settings_icon(ctx: &Context) -> Icon {
+    Icon {
+        texture: texture(ctx, "settings", SETTINGS_ICON),
+    }
 }
 
 /// High-resolution mipmapped wordmark (4x logical size) so strokes stay crisp

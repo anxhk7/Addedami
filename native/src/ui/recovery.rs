@@ -30,8 +30,7 @@ impl App {
                             self.run(ui.ctx(), Change::Backups);
                         }
                         if ui.button("Scan notes").clicked() {
-                            self.scan_notes = true;
-                            self.settings = true;
+                            self.open_scan_notes(ui.ctx());
                         }
                     });
                 });
@@ -52,8 +51,7 @@ impl App {
                             "Import paused. Could not read all 0.3.0 files.",
                         );
                         if ui.button("Scan notes").clicked() {
-                            self.scan_notes = true;
-                            self.settings = true;
+                            self.open_scan_notes(ui.ctx());
                         }
                     });
                 });
@@ -96,7 +94,7 @@ impl App {
                 change = ui
                     .add_enabled_ui(self.scan.is_none(), |ui| kind_chips(ui, &self.lib.off))
                     .inner;
-                ui.colored_label(c.muted, "Change this later in Emulators & folders.");
+                ui.colored_label(c.muted, "Change this later in Settings.");
                 let profile = &self.lib.legacy;
                 let live = profile.count() > 0;
                 if live {
@@ -114,9 +112,8 @@ impl App {
                 ui.horizontal(|ui| {
                     if live && ui.add(theme::primary("Review import…")).clicked() {
                         self.review = true;
-                    } else if !live && ui.add(theme::primary("Emulators & folders")).clicked() {
-                        self.scan_notes = false;
-                        self.settings = true;
+                    } else if !live && ui.add(theme::primary("Open Settings")).clicked() {
+                        self.settings = Some(SettingsTab::Library);
                         self.lib.first_run = false;
                     }
                     if ui

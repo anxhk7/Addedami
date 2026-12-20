@@ -51,7 +51,7 @@ fn import_notice_distinguishes_existing_cards_and_pending_matches() {
     assert_eq!(
         import_notice(lib, &rescanned, saved.into()),
         "No new cards. 1 file needs review. Saved 1 file path. \
-         Turn on Emulators in Emulators & folders to see everything you added."
+         Turn on Emulators in Settings > General to see everything you added."
     );
 }
 
@@ -79,7 +79,7 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
         .run(Change::Emulator("mgba".into(), Some(exe.clone())), None)
         .unwrap();
     let size = vec2(800., 540.);
-    ui.app.settings = true;
+    ui.app.settings = Some(SettingsTab::Library);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
     let button = text_positions(&frame, "Add game files…")[0];
@@ -115,7 +115,7 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
     assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
     assert!(ui.app.notice.as_deref().unwrap().contains("Skipped 1"));
     assert!(ui.app.notice.as_deref().unwrap().contains("2 new cards"));
-    assert!(!ui.app.settings && ui.app.trusted.is_empty() && ui.app.starting.is_none());
+    assert!(ui.app.settings.is_none() && ui.app.trusted.is_empty() && ui.app.starting.is_none());
     assert_eq!(ui.app.lib.sources.files, [single]);
     assert_eq!(ui.app.lib.sources.folders[0].path, folder);
     assert_eq!(ui.app.visible.len(), 2);
@@ -811,10 +811,12 @@ fn every_bundled_logo_names_a_source() {
 fn every_page_icon_has_an_image() {
     let ui = Preview::new();
     assert_eq!(ui.app.page_icons.len(), store::PAGE_ICONS.len());
-    assert_eq!(ui.app.page_icons.len(), bundled_pngs("page-icons"));
+    // settings.png lives alongside page icons without being selectable for a page.
+    assert_eq!(ui.app.page_icons.len() + 1, bundled_pngs("page-icons"));
     for (id, _) in store::PAGE_ICONS {
         assert_eq!(ui.app.page_icons[id].texture.size(), [60, 60], "{id}");
     }
+    assert_eq!(ui.app.settings_icon.texture.size(), [60, 60]);
 }
 
 #[test]
@@ -865,14 +867,24 @@ fn scan_notes_shortcut_opens_the_issue_list_and_escape_returns_to_the_grid() {
     let size = vec2(800., 540.);
     let issue = "Games folder has moved";
     ui.app.lib.issues.push(issue.into());
+    for i in 0..8 {
+        ui.app.lib.sources.folders.push(library::Folder {
+            emulator: "mgba".into(),
+            path: PathBuf::from(format!("C:\\Games\\Folder {i}")),
+            recursive: false,
+            removed: vec![],
+        });
+    }
     let frame = ui.frame_at(size, vec![]);
     let pos = text_positions(&frame, "Scan notes (1)")[0].center();
     ui.click(size, pos);
-    assert!(ui.app.settings && ui.app.scan_notes);
+    assert_eq!(ui.app.settings, Some(SettingsTab::Library));
     let frame = ui.frame_at(size, vec![]);
-    assert_eq!(text_positions(&frame, issue).len(), 1);
+    let issues = text_positions(&frame, issue);
+    assert_eq!(issues.len(), 1);
+    assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(issues[0]));
     ui.press(Key::Escape);
-    assert!(!ui.app.settings && ui.app.scan.is_none());
+    assert!(ui.app.settings.is_none() && ui.app.scan.is_none());
 }
 
 #[test]
@@ -1103,11 +1115,11 @@ fn details_do_not_launch_or_grant_trust_and_keep_the_selected_game() {
 fn library_shortcuts_do_not_reach_through_settings_or_rename() {
     let mut ui = Preview::new();
     ui.press(Key::Home);
-    ui.app.settings = true;
+    ui.app.settings = Some(SettingsTab::General);
     ui.press(Key::PageDown);
     assert_eq!(ui.app.filter, "All games");
     ui.press(Key::Escape);
-    assert!(!ui.app.settings);
+    assert!(ui.app.settings.is_none());
     ui.app.rename = Some((0, "Game".into()));
     ui.press(Key::End);
     assert_eq!(ui.app.cursor.pos, 0);
@@ -1134,7 +1146,7 @@ fn rename_waits_for_a_new_title_before_enter_saves_it() {
 #[test]
 fn escape_cancels_restore_before_closing_the_backup_list() {
     let mut ui = Preview::new();
-    ui.app.settings = true;
+    ui.app.settings = Some(SettingsTab::Advanced);
     ui.app.backups = Some(vec![store::BackupFile {
         name: "manual.sqlite3".into(),
         bytes: 4096,
@@ -1145,7 +1157,7 @@ fn escape_cancels_restore_before_closing_the_backup_list() {
     assert!(ui.app.restore.is_none() && ui.app.backups.is_some());
     assert!(ui.app.scan.is_none());
     ui.press(Key::Escape);
-    assert!(ui.app.backups.is_none() && ui.app.settings);
+    assert!(ui.app.backups.is_none() && ui.app.settings == Some(SettingsTab::Advanced));
 }
 
 #[test]
@@ -2129,10 +2141,13 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
     // Settings has the same chips. A tab with nothing left falls back.
     ui.app.filter = "Game Boy Advance".into();
     ui.app.filter_games();
-    ui.app.settings = true;
+    ui.app.settings = Some(SettingsTab::General);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
-    ui.click(size, text_positions(&frame, "Emulators")[0].center());
+    ui.click(
+        size,
+        text_positions(&frame, "Emulators").last().unwrap().center(),
+    );
     wait(&mut ui);
     assert_eq!(ui.app.filter, "All games");
     assert_eq!(names(&ui), ["Sonic Forces"]);
@@ -2197,10 +2212,10 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
     // With nothing in Hidden either, the empty library leads to the chips.
     let frame = ui.frame_at(size, vec![]);
     assert!(text_positions(&frame, "Show hidden games").is_empty());
-    let mut found = text_positions(&frame, "Emulators & folders").into_iter();
-    let button = found.find(|r| r.left() > 215.).unwrap();
+    let mut found = text_positions(&frame, "Settings").into_iter();
+    let button = found.find(|r| r.left() > 226.).unwrap();
     ui.click(size, button.center());
-    assert!(ui.app.settings);
+    assert_eq!(ui.app.settings, Some(SettingsTab::Library));
 }
 
 #[test]
@@ -2651,7 +2666,7 @@ fn tab_names_fit_beside_the_select_chip() {
 fn an_accent_colors_the_app_and_is_there_from_the_first_frame() {
     let mut ui = Preview::new();
     let brand = colors();
-    ui.app.settings = true;
+    ui.app.settings = Some(SettingsTab::Appearance);
     // All chips fit the smallest window.
     let size = vec2(800., 540.);
     ui.frame_at(size, vec![]);
@@ -2692,4 +2707,187 @@ fn an_accent_colors_the_app_and_is_there_from_the_first_frame() {
     let restarted = Preview::isolated(root.clone());
     assert_eq!(restarted.app.accent, custom);
     assert_ne!(colors(), brand);
+}
+
+#[test]
+fn opening_settings_and_returning_preserves_filter_layout_and_scroll() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.app.filter = "Game Boy Advance".into();
+    ui.app.filter_games();
+    ui.frame_at(size, vec![]);
+    let grid_point = pos2(600., 360.);
+    ui.frame_at(size, vec![Event::PointerMoved(grid_point)]);
+    for _ in 0..8 {
+        ui.frame_at(
+            size,
+            vec![Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0., -80.),
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    // Let smooth wheel scrolling finish before reading the baseline offset.
+    for _ in 0..30 {
+        ui.frame_at(size, vec![]);
+    }
+    let saved_offset = ui.app.cursor.offset();
+    assert!(saved_offset > 200., "{saved_offset}");
+    let saved_layout = ui.app.layout();
+
+    let open_settings = |ui: &mut Preview| {
+        let frame = ui.frame_at(size, vec![]);
+        let row = text_positions(&frame, "Settings")
+            .into_iter()
+            .find(|r| r.right() < 226.)
+            .unwrap();
+        ui.click(size, row.center());
+        assert_eq!(ui.app.settings, Some(SettingsTab::General));
+    };
+
+    // Back button returns to the exact same filter, layout and scroll offset.
+    open_settings(&mut ui);
+    let frame = ui.frame_at(size, vec![]);
+    let back = text_positions(&frame, "Back")[0];
+    ui.click(size, back.center());
+    assert!(ui.app.settings.is_none());
+    ui.frame_at(size, vec![]);
+    assert_eq!(ui.app.filter, "Game Boy Advance");
+    assert_eq!(ui.app.layout(), saved_layout);
+    assert!(
+        (ui.app.cursor.offset() - saved_offset).abs() < 1.,
+        "got {}, expected {saved_offset}",
+        ui.app.cursor.offset()
+    );
+
+    // Escape also returns to the exact same state.
+    open_settings(&mut ui);
+    ui.press(Key::Escape);
+    assert!(ui.app.settings.is_none());
+    ui.frame_at(size, vec![]);
+    assert_eq!(ui.app.filter, "Game Boy Advance");
+    assert_eq!(ui.app.layout(), saved_layout);
+    assert!(
+        (ui.app.cursor.offset() - saved_offset).abs() < 1.,
+        "got {}, expected {saved_offset}",
+        ui.app.cursor.offset()
+    );
+
+    // Clicking a sidebar tab closes Settings and opens that tab.
+    open_settings(&mut ui);
+    let frame = ui.frame_at(size, vec![]);
+    let snes = text_positions(&frame, "Super Nintendo")
+        .into_iter()
+        .find(|r| r.right() < 226.)
+        .unwrap();
+    ui.click(size, snes.center());
+    assert!(ui.app.settings.is_none());
+    assert_eq!(ui.app.filter, "Super Nintendo");
+}
+
+#[test]
+fn settings_sidebar_row_sits_at_the_bottom_without_shifting_sidebar() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let sidebar_rows = |frame: &FullOutput| {
+        [
+            "All games",
+            "Favorites",
+            "Hidden",
+            "Game Boy Advance",
+            "Super Nintendo",
+            "Scan again",
+            "2 emulators found",
+            "Settings",
+        ]
+        .map(|label| {
+            text_positions(frame, label)
+                .into_iter()
+                .find(|r| r.right() < 226.)
+                .expect(label)
+        })
+    };
+
+    ui.frame_at(size, vec![]);
+    let before_frame = ui.frame_at(size, vec![]);
+    let before = sidebar_rows(&before_frame);
+    let scan_again = before[5];
+    let status = before[6];
+    let settings = before[7];
+    assert!(settings.top() > scan_again.bottom());
+    assert!(settings.top() > status.bottom());
+    let gear = image_positions(&before_frame, ui.app.settings_icon.texture.id())[0];
+    assert!(gear.right() < settings.left());
+
+    ui.click(size, settings.center());
+    assert_eq!(ui.app.settings, Some(SettingsTab::General));
+    let after_frame = ui.frame_at(size, vec![]);
+    let after = sidebar_rows(&after_frame);
+    // Active rows switch to semibold (changing right edge slightly), so check
+    // left/top/bottom alignment of every row and the gear icon position.
+    let anchor = |rows: [Rect; 8]| rows.map(|r| (r.left(), r.top(), r.bottom()));
+    assert_eq!(anchor(after), anchor(before));
+    assert_eq!(
+        image_positions(&after_frame, ui.app.settings_icon.texture.id())[0],
+        gear
+    );
+}
+
+#[test]
+fn settings_categories_fit_horizontally_at_minimum_window() {
+    let mut ui = Preview::new();
+    ui.app.lib.issues.push(
+        "A folder with a very long path could not be scanned and should wrap cleanly.".into(),
+    );
+    ui.app.lib.sources.folders.push(library::Folder {
+        emulator: "mgba".into(),
+        path: PathBuf::from(r"C:\Games\Very\Long\Nested\Collection\GameBoyAdvance"),
+        recursive: false,
+        removed: vec![],
+    });
+    ui.app
+        .lib
+        .sources
+        .files
+        .push(PathBuf::from(r"C:\Games\Single\Adventure.gba"));
+    let app_path = PathBuf::from(r"C:\Tools\Launcher\App.exe");
+    ui.app.lib.sources.programs.push(library::SavedProgram {
+        path: app_path.clone(),
+        game: false,
+        program: Arc::new(library::Program {
+            target: app_path,
+            arguments: String::new(),
+            start_in: None,
+        }),
+    });
+    ui.app
+        .lib
+        .sources
+        .executables
+        .insert("mgba".into(), PathBuf::from(r"C:\Emulators\mGBA\mGBA.exe"));
+    let size = vec2(800., 540.);
+    for tab in SettingsTab::ALL {
+        ui.app.settings = Some(tab);
+        ui.frame_at(size, vec![]);
+        let frame = ui.frame_at(size, vec![]);
+        let content_texts: Vec<_> = frame
+            .shapes
+            .iter()
+            .filter_map(|item| {
+                let Shape::Text(text) = &item.shape else {
+                    return None;
+                };
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                (rect.left() >= 226.).then_some((text.galley.text().to_owned(), rect))
+            })
+            .collect();
+        assert!(!content_texts.is_empty(), "{tab:?}");
+        for (label, rect) in content_texts {
+            assert!(
+                rect.left() >= 226. && rect.right() <= size.x,
+                "{tab:?}: {label:?} clipped at {rect:?}"
+            );
+        }
+    }
 }

@@ -131,7 +131,8 @@ impl Preview {
     }
 
     fn restore(&mut self, reason: &str) -> Check {
-        self.choose("Emulators & folders")?;
+        self.choose("Settings")?;
+        self.choose("Advanced")?;
         self.choose("Backups…")?;
         self.choose("Restore…")?;
         let file = self
@@ -198,7 +199,8 @@ pub fn check_migration() -> Check {
     check(&ui, false, "Changed", false)?;
     ui.restore("before-restore")?;
     check(&ui, true, "Original", true)?;
-    ui.choose("Emulators & folders")?;
+    ui.choose("Settings")?;
+    ui.choose("Advanced")?;
     ui.choose("Review import")?;
     ui.choose("Switch back to live data")?;
     check(&ui, false, "Changed", true)?;
