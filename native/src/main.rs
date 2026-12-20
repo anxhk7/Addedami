@@ -8,6 +8,7 @@ mod epic;
 mod gog;
 mod icons;
 mod identify;
+mod instance;
 mod library;
 mod microsoft;
 mod navigation;
@@ -32,6 +33,9 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    if !instance::claim() {
+        return Ok(());
+    }
     let create = ui::App::prepare(|| store::Location::User.run(store::Change::Refresh, None));
     let icon = image::load_from_memory(include_bytes!("../../src/assets/icons/Addedami-DD.ico"))
         .expect("bundled icon")
@@ -45,7 +49,7 @@ fn main() -> eframe::Result {
             rgba: icon.into_raw(),
         });
     eframe::run_native(
-        concat!("Addedami Native Preview  /  ", env!("CARGO_PKG_VERSION")),
+        &format!("{}{}", instance::TITLE, env!("CARGO_PKG_VERSION")),
         eframe::NativeOptions {
             viewport,
             ..Default::default()
