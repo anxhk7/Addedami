@@ -78,7 +78,7 @@ impl App {
                     // From the right, so no button moves as labels change.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         cancel = ui.button("Cancel").clicked();
-                        if self.filter == "Hidden" {
+                        if self.scope == Scope::Category(Category::Hidden) {
                             unhide = ui.add_enabled(ready, theme::primary("Unhide")).clicked();
                         } else if ui
                             .add_enabled(ready, theme::destructive("Remove…"))

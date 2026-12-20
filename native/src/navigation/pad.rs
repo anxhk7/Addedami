@@ -7,10 +7,53 @@ use std::{
 };
 use windows_sys::Win32::UI::Input::XboxController::*;
 
+// XInput leaves these button bits unused, so a pulled trigger can count as one.
+const LEFT_TRIGGER: u16 = 0x0400;
+const RIGHT_TRIGGER: u16 = 0x0800;
+
+/// Microsoft's USB vendor ID. XInput reports every controller as an Xbox
+/// one, so the vendor is the only sign of what is really in the user's hand.
+pub const MICROSOFT: u16 = 0x045e;
+
+type Pressed = (Instant, Action, Option<u16>);
+
 pub(super) struct Controller {
     focus: Sender<bool>,
     focused_since: Option<Instant>,
-    actions: Receiver<(Instant, Action)>,
+    actions: Receiver<Pressed>,
+}
+
+/// The USB vendor of the controller in `slot`, when Windows tells it.
+fn vendor(slot: u32) -> Option<u16> {
+    use windows_sys::{
+        Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
+        w,
+    };
+    // XINPUT_CAPABILITIES_EX: what XInputGetCapabilitiesEx fills in.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Capabilities {
+        basic: XINPUT_CAPABILITIES,
+        vendor: u16,
+        product: u16,
+        version: u16,
+        _unknown: [u16; 3],
+    }
+    type GetCapabilitiesEx = unsafe extern "system" fn(u32, u32, u32, *mut Capabilities) -> u32;
+    // SAFETY: the module is already loaded, as the app links XInputGetState
+    // from it, so no search path is involved. Ordinal 108 is
+    // XInputGetCapabilitiesEx in every xinput1_4 since Windows 8; a missing
+    // export returns None.
+    unsafe {
+        let module = GetModuleHandleW(w!("xinput1_4.dll"));
+        if module.is_null() {
+            return None;
+        }
+        let export = GetProcAddress(module, 108 as _)?;
+        let get: GetCapabilitiesEx = std::mem::transmute(export);
+        let mut capabilities = Capabilities::default();
+        (get(1, slot, 0, &mut capabilities) == 0).then_some(capabilities.vendor)
+    }
 }
 
 impl Controller {
@@ -41,8 +84,11 @@ impl Controller {
                         let ok = unsafe { XInputGetState(id as u32, &mut state) } == 0;
                         if ok {
                             delay = Duration::from_millis(16);
+                            if !slot.connected {
+                                slot.vendor = vendor(id as u32);
+                            }
                             let action = slot.sample(state.Gamepad, now);
-                            next = next.or(action);
+                            next = next.or(action.map(|action| (action, slot.vendor)));
                         } else {
                             *slot = Slot::default();
                         }
@@ -50,8 +96,8 @@ impl Controller {
                     if now >= probe {
                         probe = now + Duration::from_secs(1);
                     }
-                    if let Some(action) = next
-                        && send.try_send((now, action)).is_ok()
+                    if let Some((action, vendor)) = next
+                        && send.try_send((now, action, vendor)).is_ok()
                     {
                         ctx.request_repaint();
                     }
@@ -74,20 +120,22 @@ impl Controller {
         }
     }
 
-    pub fn take(&mut self, focused: bool) -> Option<Action> {
+    /// The newest press while the window has focus, and its controller's vendor.
+    pub fn take(&mut self, focused: bool) -> Option<(Action, Option<u16>)> {
         if focused != self.focused_since.is_some() {
             self.focused_since = focused.then(Instant::now);
             let _ = self.focus.send(focused);
         }
-        let (when, action) = self.actions.try_recv().ok()?;
+        let (when, action, vendor) = self.actions.try_recv().ok()?;
         (when >= self.focused_since? && when.elapsed() < Duration::from_millis(250))
-            .then_some(action)
+            .then_some((action, vendor))
     }
 }
 
 #[derive(Clone, Copy, Default)]
 struct Slot {
     connected: bool,
+    vendor: Option<u16>,
     previous: u16,
     blocked: u16,
     repeat: Option<(u16, Instant)>,
@@ -102,6 +150,13 @@ impl Slot {
     fn sample(&mut self, pad: XINPUT_GAMEPAD, now: Instant) -> Option<Action> {
         use Action::*;
         let mut held = pad.wButtons;
+        let pulled = |trigger: u8| trigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD as u8;
+        if pulled(pad.bLeftTrigger) {
+            held |= LEFT_TRIGGER;
+        }
+        if pulled(pad.bRightTrigger) {
+            held |= RIGHT_TRIGGER;
+        }
         let (x, y) = (pad.sThumbLX as i32, pad.sThumbLY as i32);
         if held & DIRECTIONS == 0 && x.abs().max(y.abs()) >= 16384 {
             held |= if x.abs() > y.abs() {
@@ -153,8 +208,11 @@ impl Slot {
             (XINPUT_GAMEPAD_DPAD_RIGHT, Right),
             (XINPUT_GAMEPAD_A, Accept),
             (XINPUT_GAMEPAD_X, Favorite),
-            (XINPUT_GAMEPAD_Y, Details),
+            (XINPUT_GAMEPAD_Y, Search),
+            (XINPUT_GAMEPAD_START, Menu),
             (XINPUT_GAMEPAD_BACK, ToggleLayout),
+            (LEFT_TRIGGER, PageUp),
+            (RIGHT_TRIGGER, PageDown),
         ];
         buttons
             .into_iter()
@@ -175,7 +233,8 @@ mod tests {
             (XINPUT_GAMEPAD_LEFT_SHOULDER, Previous),
             (XINPUT_GAMEPAD_RIGHT_SHOULDER, Next),
             (XINPUT_GAMEPAD_X, Favorite),
-            (XINPUT_GAMEPAD_Y, Details),
+            (XINPUT_GAMEPAD_Y, Search),
+            (XINPUT_GAMEPAD_START, Menu),
             (XINPUT_GAMEPAD_BACK, ToggleLayout),
         ] {
             let mut slot = Slot::default();
@@ -191,6 +250,24 @@ mod tests {
     }
 
     #[test]
+    fn a_pulled_trigger_pages_once_past_its_dead_zone() {
+        let mut slot = Slot::default();
+        let start = Instant::now();
+        slot.sample(Default::default(), start);
+        let mut pad = XINPUT_GAMEPAD {
+            bLeftTrigger: 20,
+            ..Default::default()
+        };
+        assert_eq!(slot.sample(pad, start), None);
+        pad.bLeftTrigger = 255;
+        assert_eq!(slot.sample(pad, start), Some(PageUp));
+        assert_eq!(slot.sample(pad, start + Duration::from_secs(1)), None);
+        pad.bLeftTrigger = 0;
+        pad.bRightTrigger = 200;
+        assert_eq!(slot.sample(pad, start), Some(PageDown));
+    }
+
+    #[test]
     fn focus_changes_discard_queued_input() {
         let (focus, changes) = mpsc::channel();
         let (send, actions) = mpsc::channel();
@@ -200,13 +277,13 @@ mod tests {
             actions,
         };
         assert_eq!(pad.take(true), None);
-        send.send((Instant::now(), Accept)).unwrap();
+        send.send((Instant::now(), Accept, None)).unwrap();
         assert_eq!(pad.take(false), None);
-        send.send((Instant::now() - Duration::from_secs(1), Accept))
+        send.send((Instant::now() - Duration::from_secs(1), Accept, None))
             .unwrap();
         assert_eq!(pad.take(true), None);
-        send.send((Instant::now(), Next)).unwrap();
-        assert_eq!(pad.take(true), Some(Next));
+        send.send((Instant::now(), Next, Some(MICROSOFT))).unwrap();
+        assert_eq!(pad.take(true), Some((Next, Some(MICROSOFT))));
         assert_eq!(changes.try_iter().collect::<Vec<_>>(), [true, false, true]);
     }
 

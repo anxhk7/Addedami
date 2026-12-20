@@ -26,90 +26,28 @@ impl PageDialog {
 }
 
 impl App {
-    /// The heading over the pages. It stays in place with none, for the +.
-    pub(super) fn pages_heading(&mut self, ui: &mut Ui) {
-        let ready = self.scan.is_none() && !self.lib.recovery_needed;
-        ui.horizontal(|ui| {
-            heading(ui, "PAGES");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().button_padding = Vec2::ZERO;
-                if ui
-                    .add_enabled(
-                        ready,
-                        Button::new(RichText::new("+").size(19.)).min_size(Vec2::splat(28.)),
-                    )
-                    .on_hover_text("New page")
-                    .clicked()
-                {
-                    self.page_dialog = Some(PageDialog::new_page(None));
-                }
-            });
-        });
-    }
-
-    /// The tabs of the pages. Returns the one clicked.
-    pub(super) fn page_tabs(&mut self, ui: &mut Ui, reveal: bool) -> Option<String> {
-        let mut selected = None;
-        let in_library = self.settings.is_none();
-        let sidebar = in_library && self.cursor.area == Area::Sidebar;
-        let ready = self.scan.is_none() && !self.lib.recovery_needed;
-        for (page, &count) in self.lib.pages.iter().zip(&self.page_counts) {
-            let name = &page.name;
-            let icon = self.page_icons.get(page.icon);
-            let active = in_library && self.filter == *name;
-            let tab = nav(ui, name, icon, count, active, sidebar, reveal);
-            if tab.clicked() {
-                selected = Some(name.clone());
-            }
-            if ready {
-                tab.context_menu(|ui| {
-                    theme::menu(ui);
-                    if ui.button("Edit page…").clicked() {
-                        self.page_dialog = Some(PageDialog::Edit {
-                            old: Some(page.clone()),
-                            game: None,
-                            page: page.clone(),
-                        });
-                        ui.close();
-                    } else if ui.button("Remove page…").clicked() {
-                        self.page_dialog = Some(PageDialog::Remove(name.clone()));
-                        ui.close();
-                    }
-                });
-            }
-        }
-        selected
-    }
-
-    /// The "Move to page" submenu. Returns the game's edits once it is moved.
-    pub(super) fn page_menu(&mut self, ui: &mut Ui, index: usize) -> Option<Edits> {
+    /// The "Move to page" choices. Returns the game's edits once it is moved.
+    pub(super) fn page_items(&mut self, ui: &mut Ui, index: usize) -> Option<Edits> {
         let game = &self.lib.games[index];
         let current = self.lib.page(game);
         let mut target = None;
-        ui.add_enabled_ui(!self.lib.recovery_needed, |ui| {
-            ui.menu_button("Move to page", |ui| {
-                theme::menu(ui);
-                ScrollArea::vertical().max_height(250.).show(ui, |ui| {
-                    for (i, Page { name, .. }) in self.lib.pages.iter().enumerate() {
-                        let here = current == Some(i);
-                        if ui.add(Button::new(name).selected(here)).clicked() && !here {
-                            target = Some(Some(name.clone()));
-                        }
-                    }
-                });
-                if current.is_some()
-                    && ui
-                        .button(format!("Back to {}", catalog::system_name(game.system)))
-                        .clicked()
-                {
-                    target = Some(None);
-                }
-                if ui.button("New page…").clicked() {
-                    self.page_dialog = Some(PageDialog::new_page(Some(index)));
-                    ui.close();
-                }
-            });
-        });
+        for (i, Page { name, .. }) in self.lib.pages.iter().enumerate() {
+            let here = current == Some(i);
+            if ui.add(Button::new(name).selected(here)).clicked() && !here {
+                target = Some(Some(name.clone()));
+            }
+        }
+        if current.is_some()
+            && ui
+                .button(format!("Back to {}", catalog::system_name(game.system)))
+                .clicked()
+        {
+            target = Some(None);
+        }
+        if ui.button("New page…").clicked() {
+            self.page_dialog = Some(PageDialog::new_page(Some(index)));
+            ui.close();
+        }
         target.map(|page| Edits {
             page,
             ..game.edits.clone()
@@ -245,7 +183,7 @@ impl App {
                 if let Some((index, _)) = game {
                     lib.games[index].edits.page = Some(name.clone());
                 } else {
-                    self.filter = name.clone();
+                    self.scope = Scope::Platform(name.clone());
                     self.query.clear();
                 }
                 lib.pages.push(page);
@@ -271,9 +209,16 @@ impl App {
                 if let Some(order) = lib.view_orders.remove(&old) {
                     lib.view_orders.insert(new.clone(), order);
                 }
-                if self.filter == old {
-                    self.filter = new;
-                }
+                let rename = |scope: Scope| match scope {
+                    Scope::Platform(name) if name == old => Scope::Platform(new.clone()),
+                    scope => scope,
+                };
+                self.scope = rename(std::mem::take(&mut self.scope));
+                let positions = std::mem::take(&mut self.positions);
+                self.positions = positions
+                    .into_iter()
+                    .map(|(s, game)| (rename(s), game))
+                    .collect();
             }
             PageChange::Remove(name) => {
                 lib.pages.retain(|page| page.name != name);
@@ -287,13 +232,4 @@ impl App {
         }
         lib.pages.sort_by_key(|page| page.name.to_lowercase());
     }
-}
-
-pub(super) fn heading(ui: &mut Ui, text: &str) {
-    ui.label(
-        RichText::new(format!("  {text}"))
-            .font(theme::semibold(11.))
-            .color(colors().muted.gamma_multiply(0.8))
-            .extra_letter_spacing(1.6),
-    );
 }

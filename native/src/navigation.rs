@@ -1,4 +1,5 @@
 mod pad;
+pub use pad::MICROSOFT;
 
 use eframe::egui::{Context, Event, Key, Modifiers, RawInput};
 use std::collections::HashSet;
@@ -15,8 +16,14 @@ pub enum Action {
     Previous,
     Accept,
     Back,
+    /// Previous or next page of games.
+    PageUp,
+    PageDown,
     Favorite,
     Details,
+    Search,
+    /// Opens View options.
+    Menu,
     ToggleLayout,
 }
 
@@ -29,8 +36,11 @@ impl Action {
             Key::ArrowRight => Self::Right,
             Key::Home => Self::First,
             Key::End => Self::Last,
-            Key::PageUp => Self::Previous,
-            Key::PageDown => Self::Next,
+            Key::PageUp => Self::PageUp,
+            Key::PageDown => Self::PageDown,
+            Key::Q => Self::Previous,
+            Key::E => Self::Next,
+            Key::M => Self::Menu,
             Key::Enter => Self::Accept,
             Key::Escape => Self::Back,
             Key::F => Self::Favorite,
@@ -45,11 +55,15 @@ impl Action {
     }
 }
 
+/// Covers a page moves in the carousel, about as many as are in sight.
+const CAROUSEL_PAGE: usize = 5;
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     #[default]
     Mouse,
-    Sidebar,
+    /// The bottom bar: categories, platforms, Scan again and Settings.
+    Bar,
     Grid,
 }
 
@@ -59,7 +73,10 @@ pub struct Cursor {
     pub pos: usize,
     pub gamepad: bool,
     pub reveal: bool,
-    pub reveal_filter: bool,
+    /// The bar stop with keyboard or controller focus.
+    pub stop: usize,
+    /// Scroll the platform carousel to the open platform.
+    pub reveal_platform: bool,
     columns: usize,
     row_height: f32,
     viewport: f32,
@@ -72,15 +89,52 @@ impl Cursor {
         self.reveal = true;
     }
 
-    pub fn sidebar(&mut self) {
-        self.area = Area::Sidebar;
-        self.reveal_filter = true;
+    pub fn bar(&mut self, stop: usize) {
+        self.area = Area::Bar;
+        self.stop = stop;
+        self.reveal_platform = true;
+    }
+
+    /// Moves along the bar's `stops`. Returns false for a move that leaves it.
+    pub fn step_bar(&mut self, action: Action, stops: usize) -> bool {
+        use Action::*;
+        let last = stops.saturating_sub(1);
+        self.stop = match action {
+            Left => self.stop.saturating_sub(1),
+            Right => (self.stop + 1).min(last),
+            First => 0,
+            Last => last,
+            Up => return false,
+            _ => self.stop,
+        }
+        .min(last);
+        self.reveal_platform = true;
+        true
+    }
+
+    /// Moves a screenful of rows, or `CAROUSEL_PAGE` covers in the carousel.
+    pub fn page(&mut self, action: Action, len: usize, carousel: bool) {
+        if len == 0 {
+            return;
+        }
+        let step = if carousel {
+            CAROUSEL_PAGE
+        } else {
+            let rows = (self.viewport / self.row_height.max(1.)).floor().max(1.) as usize;
+            rows * self.columns()
+        };
+        let last = len - 1;
+        self.pos = match action {
+            Action::PageUp => self.pos.min(last).saturating_sub(step),
+            _ => (self.pos + step).min(last),
+        };
+        self.grid();
     }
 
     pub fn step(&mut self, action: Action, len: usize) {
         use Action::*;
         if len == 0 {
-            self.sidebar();
+            self.area = Area::Bar;
             return;
         }
         if self.area == Area::Mouse && !matches!(action, First | Last) {
@@ -93,14 +147,14 @@ impl Cursor {
         self.pos = match action {
             First => 0,
             Last => last,
-            Left if self.pos.is_multiple_of(cols) => {
-                self.sidebar();
-                return;
-            }
-            Left => self.pos - 1,
+            Left if !self.pos.is_multiple_of(cols) => self.pos - 1,
             Right if !(self.pos + 1).is_multiple_of(cols) => (self.pos + 1).min(last),
             Up if self.pos >= cols => self.pos - cols,
             Down if self.pos / cols < last / cols => (self.pos + cols).min(last),
+            Down => {
+                self.area = Area::Bar;
+                return;
+            }
             _ => self.pos,
         };
         self.grid();
@@ -109,7 +163,7 @@ impl Cursor {
     pub fn step_carousel(&mut self, action: Action, len: usize) {
         use Action::*;
         if len == 0 {
-            self.sidebar();
+            self.area = Area::Bar;
             return;
         }
         let last = len - 1;
@@ -117,12 +171,12 @@ impl Cursor {
         self.pos = match action {
             First => 0,
             Last => last,
-            Left if self.pos == 0 => {
-                self.sidebar();
+            Left => self.pos.saturating_sub(1),
+            Right => (self.pos + 1).min(last),
+            Down => {
+                self.area = Area::Bar;
                 return;
             }
-            Left => self.pos - 1,
-            Right => (self.pos + 1).min(last),
             _ => self.pos,
         };
         self.grid();
@@ -169,6 +223,11 @@ pub struct Input {
     pub pending: Option<Action>,
     /// Alt was held, so the pending arrow moves the game, not the selection.
     pub arrange: bool,
+    /// The USB vendor of the controller last used, when Windows tells it.
+    pub vendor: Option<u16>,
+    /// A button press for the next frame, standing in for a real controller.
+    #[cfg(test)]
+    pub test_pad: Option<Action>,
 }
 
 impl Input {
@@ -178,6 +237,9 @@ impl Input {
             held: HashSet::new(),
             pending: None,
             arrange: false,
+            vendor: None,
+            #[cfg(test)]
+            test_pad: None,
         }
     }
 
@@ -187,6 +249,8 @@ impl Input {
         self.pending = None;
         self.arrange = false;
         let pad = self.pad.as_mut().and_then(|pad| pad.take(raw.focused));
+        #[cfg(test)]
+        let pad = pad.or(self.test_pad.take().map(|action| (action, None)));
         if !raw.focused {
             self.held.clear();
             return;
@@ -238,6 +302,13 @@ impl Input {
                 else {
                     return true;
                 };
+                if *key == Key::F && modifiers.matches_exact(Modifiers::COMMAND) {
+                    if self.pending.is_none() {
+                        self.pending = Some(Action::Search);
+                    }
+                    cursor.gamepad = false;
+                    return false;
+                }
                 let Some(action) = Action::key(*key) else {
                     return true;
                 };
@@ -256,9 +327,10 @@ impl Input {
             });
         }
         if self.pending.is_none()
-            && let Some(action) = pad
+            && let Some((action, vendor)) = pad
         {
             cursor.gamepad = true;
+            self.vendor = vendor;
             self.pending = Some(action);
         }
     }
@@ -293,9 +365,40 @@ mod tests {
         }
         cursor.step(Left, 10);
         cursor.step(Left, 10);
-        assert_eq!(cursor.area, Area::Sidebar);
+        assert_eq!((cursor.area, cursor.pos), (Area::Grid, 8));
+        cursor.step(Down, 10);
+        assert_eq!(cursor.area, Area::Bar);
         cursor.step(Last, 0);
-        assert_eq!(cursor.area, Area::Sidebar);
+        assert_eq!(cursor.area, Area::Bar);
+    }
+
+    #[test]
+    fn paging_moves_a_screenful_and_stops_at_the_ends() {
+        let mut cursor = Cursor::default();
+        cursor.scroll(5, 300., 8., 650., false);
+        cursor.page(PageDown, 100, false);
+        // Two whole rows of five fit in 650 points.
+        assert_eq!((cursor.area, cursor.pos), (Area::Grid, 10));
+        cursor.page(PageUp, 100, false);
+        cursor.page(PageUp, 100, false);
+        assert_eq!(cursor.pos, 0);
+        cursor.page(PageDown, 12, true);
+        cursor.page(PageDown, 12, true);
+        cursor.page(PageDown, 12, true);
+        assert_eq!(cursor.pos, 11);
+    }
+
+    #[test]
+    fn the_bar_keeps_its_stop_in_range_and_up_leaves_it() {
+        let mut cursor = Cursor::default();
+        cursor.bar(2);
+        assert!(cursor.step_bar(Right, 4));
+        assert!(cursor.step_bar(Right, 4));
+        assert_eq!(cursor.stop, 3);
+        assert!(cursor.step_bar(First, 4));
+        assert!(cursor.step_bar(Left, 4));
+        assert_eq!(cursor.stop, 0);
+        assert!(!cursor.step_bar(Up, 4));
     }
 
     #[test]
@@ -314,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn carousel_steps_from_mouse_and_returns_to_sidebar_at_start() {
+    fn carousel_steps_from_mouse_and_goes_down_to_the_bar() {
         let mut cursor = Cursor::default();
         assert_eq!(cursor.area, Area::Mouse);
         cursor.step_carousel(Right, 5);
@@ -329,8 +432,10 @@ mod tests {
         cursor.step_carousel(First, 5);
         assert_eq!(cursor.pos, 0);
         cursor.step_carousel(Left, 5);
-        assert_eq!(cursor.area, Area::Sidebar);
+        assert_eq!((cursor.area, cursor.pos), (Area::Grid, 0));
+        cursor.step_carousel(Down, 5);
+        assert_eq!(cursor.area, Area::Bar);
         cursor.step_carousel(Right, 0);
-        assert_eq!(cursor.area, Area::Sidebar);
+        assert_eq!(cursor.area, Area::Bar);
     }
 }

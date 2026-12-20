@@ -1,163 +1,683 @@
-//! The wordmark, console and store logos for the library header, and the
-//! icons of sidebar tabs.
+//! The wordmark, the platforms' logos and the icons pages can have.
+//!
+//! Logos are bundled at several times the size shown and scaled once, with
+//! Lanczos, to the exact pixels they cover at the current display scale. A
+//! texture drawn at its own pixel size on a whole pixel is never resampled
+//! again by the GPU, so marks stay sharp at 100% to 200% and beyond.
 use super::*;
+use image::{GrayImage, RgbaImage, imageops};
 
 macro_rules! images {
     ($folder:literal: $($id:literal)*) => {
         [$((
             $id,
+            concat!($folder, "/", $id),
             include_bytes!(concat!("../../assets/", $folder, "/", $id, ".png")).as_slice(),
         )),*]
     };
 }
 
-/// By system ID. Sources without one show their name.
-const LOGOS: [(&str, &[u8]); 29] = images!["logos":
+/// ID, texture key, PNG.
+type Bundled = (&'static str, &'static str, &'static [u8]);
+
+/// A console or store, as the header and the platform carousel show it.
+pub(super) struct Platform {
+    pub id: &'static str,
+    /// For tooltips and screen readers.
+    pub full_name: &'static str,
+    /// The compact symbol the platform carousel shows.
+    png: &'static [u8],
+    /// The whole logo, wordmark included, for the header, and its key.
+    pub(super) full: (&'static str, &'static [u8]),
+    /// Draw the compact logo in its own colors when selected, not in `brand`.
+    own_colors: bool,
+    /// Draw the full logo in its own colors, not in the text color.
+    full_colors: bool,
+    /// Tints a one-color logo when selected, and the platform's background.
+    brand: Option<Color32>,
+}
+
+const fn rgb(hex: u32) -> Option<Color32> {
+    Some(Color32::from_rgb(
+        (hex >> 16) as u8,
+        (hex >> 8) as u8,
+        hex as u8,
+    ))
+}
+
+const PNGS: [Bundled; 29] = images!["platforms":
     "gamecube" "wii" "wiiu" "ps1" "ps2" "psp" "ps3" "saturn" "dreamcast" "xbox" "xbox360" "nes"
     "snes" "n64" "gb" "gbc" "gba" "nds" "n3ds" "genesis" "atari2600" "atari5200" "atari7800"
     "jaguar" "steam" "epic" "gog" "riot" "microsoft"
 ];
-/// Keep their own colors. The rest are white, to take the text color.
-pub(super) const BADGES: [&str; 4] = ["gba", "genesis", "epic", "microsoft"];
+
+const FULL: [Bundled; 29] = images!["platforms/full":
+    "gamecube" "wii" "wiiu" "ps1" "ps2" "psp" "ps3" "saturn" "dreamcast" "xbox" "xbox360" "nes"
+    "snes" "n64" "gb" "gbc" "gba" "nds" "n3ds" "genesis" "atari2600" "atari5200" "atari7800"
+    "jaguar" "steam" "epic" "gog" "riot" "microsoft"
+];
+
+/// By system ID: full name, whether the compact and the full logo keep their
+/// colors, and the brand color.
+const PLATFORMS: [(&str, &str, bool, bool, Option<Color32>); 29] = [
+    ("gamecube", "Nintendo GameCube", false, false, rgb(0x6a4fd0)),
+    ("wii", "Nintendo Wii", true, true, None),
+    ("wiiu", "Nintendo Wii U", true, true, rgb(0x009ac7)),
+    ("ps1", "PlayStation", false, false, rgb(0x2a63c4)),
+    ("ps2", "PlayStation 2", true, true, rgb(0x2a63c4)),
+    ("psp", "PlayStation Portable", false, false, None),
+    ("ps3", "PlayStation 3", false, false, None),
+    ("saturn", "Sega Saturn", false, false, None),
+    ("dreamcast", "Sega Dreamcast", true, true, rgb(0xe2541c)),
+    ("xbox", "Xbox", true, true, rgb(0x6fb52c)),
+    ("xbox360", "Xbox 360", true, true, rgb(0x6fb52c)),
+    (
+        "nes",
+        "Nintendo Entertainment System",
+        false,
+        false,
+        rgb(0xd9262c),
+    ),
+    ("snes", "Super Nintendo", true, true, rgb(0xd9262c)),
+    ("n64", "Nintendo 64", false, true, rgb(0xe8352a)),
+    ("gb", "Game Boy", false, false, None),
+    ("gbc", "Game Boy Color", true, true, rgb(0x5a4fb0)),
+    ("gba", "Game Boy Advance", true, true, rgb(0x2b2bd0)),
+    ("nds", "Nintendo DS", false, false, None),
+    ("n3ds", "Nintendo 3DS", false, false, rgb(0xce181e)),
+    ("genesis", "Sega Genesis", false, false, None),
+    ("atari2600", "Atari 2600", true, true, rgb(0xd9262c)),
+    ("atari5200", "Atari 5200", true, true, rgb(0x5b8de0)),
+    ("atari7800", "Atari 7800", true, true, rgb(0xa51c1c)),
+    ("jaguar", "Atari Jaguar", true, true, rgb(0xd9262c)),
+    ("steam", "Steam", true, true, rgb(0x1a9fff)),
+    ("epic", "Epic Games", false, false, None),
+    ("gog", "GOG", false, false, rgb(0x8a3fd1)),
+    ("riot", "Riot Games", false, false, rgb(0xd13639)),
+    ("microsoft", "Microsoft Store", true, true, rgb(0x00a4ef)),
+];
+
+impl Platform {
+    pub(super) fn png(&self) -> &'static [u8] {
+        self.png
+    }
+}
+
+/// A bundled image and the key its textures are cached under.
+fn bundled(table: &[Bundled], id: &str) -> (&'static str, &'static [u8]) {
+    table
+        .iter()
+        .find(|png| png.0 == id)
+        .map_or(("", &[]), |png| (png.1, png.2))
+}
+
+/// The platform of a source, by the name its tab has.
+pub(super) fn platform(name: &str) -> Option<Platform> {
+    PLATFORMS
+        .iter()
+        .find(|platform| catalog::system_name(platform.0) == name)
+        .map(
+            |&(id, full_name, own_colors, full_colors, brand)| Platform {
+                id,
+                full_name,
+                png: bundled(&PNGS, id).1,
+                full: bundled(&FULL, id),
+                own_colors,
+                full_colors,
+                brand,
+            },
+        )
+}
+
+/// Logos saved in place of the bundled ones, by platform ID and whether it
+/// is the header's full logo.
+pub(super) type Custom = HashMap<(&'static str, bool), &'static [u8]>;
+
+/// Largest custom logo file read.
+const CUSTOM_BYTES: u64 = 8 << 20;
+/// Largest custom logo side decoded, in pixels.
+const CUSTOM_SIDE: u32 = 4096;
+/// Height a taller custom logo is scaled to once; bundled logos are 160.
+const CUSTOM_HEIGHT: u32 = 320;
+
+/// Reads `logos\<id>.png` (the platform bar) and `logos\full\<id>.png` (the
+/// header) under `root`, and says why any file there was skipped.
+pub(super) fn custom_logos(root: &std::path::Path) -> (Custom, Vec<String>) {
+    let mut custom = Custom::new();
+    let mut skipped = vec![];
+    let dir = root.join("logos");
+    if !dir.is_dir() {
+        return (custom, skipped);
+    }
+    for &(id, ..) in &PLATFORMS {
+        for full in [false, true] {
+            let (folder, shown) = match full {
+                false => (dir.clone(), format!("logos\\{id}")),
+                true => (dir.join("full"), format!("logos\\full\\{id}")),
+            };
+            let path = folder.join(format!("{id}.png"));
+            if !path.is_file() {
+                if folder.join(format!("{id}.svg")).is_file() {
+                    skipped.push(format!(
+                        "{shown}.svg: SVG isn't supported. Save it as a PNG."
+                    ));
+                }
+                continue;
+            }
+            match read_logo(&path) {
+                // Kept for the whole run, like the bundled logos.
+                Ok(png) => {
+                    custom.insert((id, full), Box::leak(png.into_boxed_slice()));
+                }
+                Err(why) => skipped.push(format!("{shown}.png: {why}")),
+            }
+        }
+    }
+    (custom, skipped)
+}
+
+/// A custom logo as PNG bytes, trimmed to its edges and at most
+/// `CUSTOM_HEIGHT` tall.
+fn read_logo(path: &std::path::Path) -> Result<Vec<u8>, &'static str> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|_| "it can't be opened.")?;
+    let mut bytes = vec![];
+    file.take(CUSTOM_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "it can't be read.")?;
+    if bytes.len() as u64 > CUSTOM_BYTES {
+        return Err("it is larger than 8 MB.");
+    }
+    if image::guess_format(&bytes).ok() != Some(image::ImageFormat::Png) {
+        return Err("it isn't a PNG.");
+    }
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(CUSTOM_SIDE);
+    limits.max_image_height = Some(CUSTOM_SIDE);
+    reader.limits(limits);
+    let image = reader
+        .decode()
+        .map_err(|_| "it isn't a readable PNG of at most 4096 pixels a side.")?
+        .to_rgba8();
+    let mut image = trimmed(&image).ok_or("it is fully transparent.")?;
+    if image.height() > CUSTOM_HEIGHT {
+        let width = (image.width() * CUSTOM_HEIGHT / image.height()).max(1);
+        image = resized(&image, width, CUSTOM_HEIGHT);
+    }
+    let mut png = vec![];
+    image
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|_| "it can't be converted.")?;
+    Ok(png)
+}
+
+/// The image cut to its visible pixels, as the bundled logos are, so optical
+/// sizing sees the logo and not its margin.
+fn trimmed(image: &RgbaImage) -> Option<RgbaImage> {
+    let visible = |x, y| image.get_pixel(x, y)[3] > 2;
+    let (w, h) = image.dimensions();
+    let rows: Vec<u32> = (0..h).filter(|&y| (0..w).any(|x| visible(x, y))).collect();
+    let cols: Vec<u32> = (0..w).filter(|&x| (0..h).any(|y| visible(x, y))).collect();
+    let (&top, &bottom, &left, &right) = (rows.first()?, rows.last()?, cols.first()?, cols.last()?);
+    Some(imageops::crop_imm(image, left, top, right - left + 1, bottom - top + 1).to_image())
+}
+
+/// Lanczos on premultiplied pixels, so clear pixels' color doesn't fringe
+/// the edges.
+fn resized(image: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+    let mut image = image.clone();
+    for pixel in image.pixels_mut() {
+        let a = pixel[3] as u16;
+        for channel in &mut pixel.0[..3] {
+            *channel = (*channel as u16 * a / 255) as u8;
+        }
+    }
+    let mut image = imageops::resize(&image, w, h, imageops::FilterType::Lanczos3);
+    for pixel in image.pixels_mut() {
+        let a = pixel[3] as u16;
+        for channel in &mut pixel.0[..3] {
+            *channel = (*channel as u16 * 255 / a.max(1)).min(255) as u8;
+        }
+    }
+    image
+}
+
+/// The wordmark, white on clear so it takes the text color.
+const WORDMARK: &[u8] = include_bytes!("../../../src/assets/branding/Addedami-Pearl.png");
 
 /// By the ID in `store::PAGE_ICONS`.
-const PAGE_ICONS: [(&str, &[u8]); 8] = images!["page-icons":
+const PAGE_ICONS: [Bundled; 8] = images!["page-icons":
     "library" "games" "apps" "work" "star" "music" "film" "code"
 ];
 
-/// Sidebar icon for Settings, kept outside `store::PAGE_ICONS`.
-const SETTINGS_ICON: &[u8] = include_bytes!("../../assets/page-icons/settings.png");
+/// Lucide icons for the bar, search and Options, by ID.
+const ICONS: [Bundled; 7] = images!["icons":
+    "layout-grid" "star" "eye-off" "scan-line" "settings" "menu" "search"
+];
 
-/// Width of the sidebar's icon column, so names beside icons start at one margin.
-pub(super) const ICON_SLOT: f32 = 22.;
+pub(super) fn icon_png(id: &str) -> (&'static str, &'static [u8]) {
+    bundled(&ICONS, id)
+}
 
 pub(super) struct Icon {
     pub(super) texture: TextureHandle,
 }
 
-pub(super) struct Logo {
-    pub(super) texture: TextureHandle,
-    badge: bool,
-    height: f32,
-    max_width: f32,
-}
-
-/// Height and width cap per point of the title they stand in for, so bold
-/// compact marks (Wii, N64) don't overpower stacked or very wide ones
-/// (GameCube, GBA).
-fn optical_bounds(id: &str) -> (f32, f32) {
-    let (height, width) = match id {
-        // A tall badge whose "GAMES" is small.
-        "epic" => (20.5, 30.),
-        // Badge and lettering side by side, so it's wide.
-        "nes" => (21., 220.),
-        "wii" => (14.5, 58.),
-        "wiiu" => (15., 76.),
-        "ps1" | "ps2" | "psp" | "xbox" | "jaguar" => (15.5, 96.),
-        "n64" => (13.5, 102.),
-        "ps3" | "xbox360" => (14.5, 114.),
-        // Two lines, which need height to stay legible.
-        "gamecube" | "genesis" | "snes" | "atari2600" | "atari5200" | "atari7800" | "gog"
-        | "riot" => (19.5, 116.),
-        "gba" | "gbc" | "gb" | "nds" | "n3ds" | "saturn" => (16., 126.),
-        _ => (18., 116.),
-    };
-    // Tuned for 14.5pt.
-    (height / 14.5, width / 14.5)
-}
-
-/// Every logo, by the name of its source.
-pub(super) fn load(ctx: &Context) -> HashMap<&'static str, Logo> {
-    LOGOS
-        .iter()
-        .map(|&(id, png)| {
-            let (height, max_width) = optical_bounds(id);
-            let logo = Logo {
-                texture: texture(ctx, id, png),
-                badge: BADGES.contains(&id),
-                height,
-                max_width,
-            };
-            (catalog::system_name(id), logo)
-        })
-        .collect()
-}
-
 /// Every page icon, by ID.
 pub(super) fn page_icons(ctx: &Context) -> HashMap<&'static str, Icon> {
+    let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
     PAGE_ICONS
         .iter()
-        .map(|&(id, png)| {
+        .map(|&(id, _, png)| {
+            let image = image::load_from_memory(png)
+                .expect("bundled image")
+                .to_rgba8();
+            let size = [image.width() as usize, image.height() as usize];
+            let image = ColorImage::from_rgba_unmultiplied(size, &image);
             (
                 id,
                 Icon {
-                    texture: texture(ctx, id, png),
+                    texture: ctx.load_texture(id, image, options),
                 },
             )
         })
         .collect()
 }
 
-pub(super) fn settings_icon(ctx: &Context) -> Icon {
-    Icon {
-        texture: texture(ctx, "settings", SETTINGS_ICON),
+pub(super) fn page_icon_png(id: &str) -> Option<&'static [u8]> {
+    PAGE_ICONS
+        .iter()
+        .find(|icon| icon.0 == id)
+        .map(|icon| icon.2)
+}
+
+/// How a mark is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Tone {
+    /// As one color: dark ink and color become the tint, light parts clear.
+    Mono,
+    /// In its own colors, without the black and gray parts `Neutrals` draws.
+    Hues,
+    /// Only the black and gray parts, as a mask for the tint.
+    Neutrals,
+}
+
+/// Black or gray, like most logos' lettering: it reads on light and dark
+/// themes only once recolored. White stays, as it is usually set in a color.
+fn neutral(p: &image::Rgba<u8>) -> bool {
+    let max = p[0].max(p[1]).max(p[2]) as f32;
+    let min = p[0].min(p[1]).min(p[2]) as f32;
+    max < 0.8 * 255. && max - min < 0.25 * max.max(1.)
+}
+
+/// Marks scaled for the display, made on first use at each pixel height.
+#[derive(Default)]
+pub(super) struct Marks {
+    textures: HashMap<(&'static str, u32, Tone), TextureHandle>,
+    sizes: HashMap<&'static str, Vec2>,
+    custom: Custom,
+}
+
+impl Marks {
+    pub(super) fn new(custom: Custom) -> Self {
+        Self {
+            custom,
+            ..Self::default()
+        }
+    }
+
+    /// The platform with any logo the user saved in place of a bundled one.
+    /// A custom logo keeps its own colors, as one-color marks can't be told
+    /// from color ones.
+    pub(super) fn custom(&self, mut platform: Platform) -> Platform {
+        if let Some(&png) = self.custom.get(&(platform.id, false)) {
+            platform.png = png;
+            platform.own_colors = true;
+        }
+        if let Some(&png) = self.custom.get(&(platform.id, true)) {
+            platform.full.1 = png;
+            platform.full_colors = true;
+        }
+        platform
+    }
+
+    /// Draws the mark of `key` as large as fits `bounds`, placed by `align`,
+    /// and returns where it went.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn paint(
+        &mut self,
+        p: &Painter,
+        key: &'static str,
+        png: &'static [u8],
+        bounds: Rect,
+        align: Align2,
+        tone: Tone,
+        tint: Color32,
+    ) -> Rect {
+        let natural = self.natural(key, png);
+        let ppp = p.pixels_per_point();
+        let scale = (bounds.width() / natural.x).min(bounds.height() / natural.y);
+        // Whole pixels, so the texture lands on the screen's grid unscaled.
+        let px = (natural * scale * ppp).round().max(Vec2::splat(1.));
+        let rect = theme::snap_rect(p, align.align_size_within_rect(px / ppp, bounds));
+        let rect = Rect::from_min_size(rect.min, px / ppp);
+        let texture = self
+            .textures
+            .entry((key, px.y as u32, tone))
+            .or_insert_with(|| {
+                let image = scaled(png, [px.x as u32, px.y as u32], tone);
+                p.ctx()
+                    .load_texture(format!("{key} {}", px.y), image, TextureOptions::LINEAR)
+            });
+        let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
+        p.image(texture.id(), rect, uv, tint);
+        rect
+    }
+
+    /// The mark's size in pixels as bundled.
+    pub(super) fn natural(&mut self, key: &'static str, png: &[u8]) -> Vec2 {
+        *self.sizes.entry(key).or_insert_with(|| {
+            let (w, h) = image::ImageReader::new(std::io::Cursor::new(png))
+                .with_guessed_format()
+                .ok()
+                .and_then(|reader| reader.into_dimensions().ok())
+                .unwrap_or((1, 1));
+            vec2(w as f32, h as f32)
+        })
+    }
+
+    pub(super) fn wordmark(
+        &mut self,
+        p: &Painter,
+        bounds: Rect,
+        align: Align2,
+        color: Color32,
+    ) -> Rect {
+        self.paint(p, "wordmark", WORDMARK, bounds, align, Tone::Mono, color)
+    }
+
+    /// The logo's colors kept and its black and gray parts in `ink`, so it
+    /// reads on the light and the dark theme alike.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn adaptive(
+        &mut self,
+        p: &Painter,
+        key: &'static str,
+        png: &'static [u8],
+        bounds: Rect,
+        align: Align2,
+        ink: Color32,
+        opacity: f32,
+    ) -> Rect {
+        let white = Color32::WHITE.gamma_multiply(opacity);
+        self.paint(p, key, png, bounds, align, Tone::Hues, white);
+        let ink = ink.gamma_multiply(opacity);
+        self.paint(p, key, png, bounds, align, Tone::Neutrals, ink)
+    }
+
+    /// The header's whole logo: its own colors with theme-colored lettering,
+    /// or all in `ink` for a one-color logo.
+    pub(super) fn full_logo(
+        &mut self,
+        p: &Painter,
+        platform: &Platform,
+        bounds: Rect,
+        ink: Color32,
+    ) -> Rect {
+        let (key, png) = platform.full;
+        if platform.full_colors {
+            self.adaptive(p, key, png, bounds, Align2::CENTER_CENTER, ink, 1.)
+        } else {
+            self.paint(p, key, png, bounds, Align2::CENTER_CENTER, Tone::Mono, ink)
+        }
+    }
+
+    /// A platform's logo: its own or brand colors when `active`, else `muted`.
+    pub(super) fn platform(
+        &mut self,
+        p: &Painter,
+        platform: &Platform,
+        bounds: Rect,
+        active: bool,
+        muted: Color32,
+        opacity: f32,
+    ) -> Rect {
+        let (tone, tint) = match active {
+            true if platform.own_colors => {
+                let (key, png, text) = (platform.id, platform.png, colors().text);
+                return self.adaptive(p, key, png, bounds, Align2::CENTER_CENTER, text, opacity);
+            }
+            true => (Tone::Mono, brand_or(platform, colors().text)),
+            false => (Tone::Mono, muted),
+        };
+        let tint = tint.gamma_multiply(opacity);
+        self.paint(
+            p,
+            platform.id,
+            platform.png,
+            bounds,
+            Align2::CENTER_CENTER,
+            tone,
+            tint,
+        )
     }
 }
 
-/// High-resolution mipmapped wordmark (4x logical size) so strokes stay crisp
-/// at 100%, 125%, 150%, and 200% Windows display scaling.
-pub(super) fn wordmark(ctx: &Context) -> TextureHandle {
-    let image = image::load_from_memory(include_bytes!(
-        "../../../src/assets/branding/Addedami-Pearl.png"
-    ))
-    .expect("bundled wordmark")
-    .to_rgba8();
-    let mask = image::GrayImage::from_fn(image.width(), image.height(), |x, y| {
-        image::Luma([image.get_pixel(x, y)[3]])
-    });
-    let mask = image::imageops::resize(&mask, 616, 130, image::imageops::FilterType::Lanczos3);
-    let pixels = mask
-        .iter()
-        .map(|&alpha| Color32::from_rgba_unmultiplied(255, 255, 255, alpha))
-        .collect();
-    let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
-    ctx.load_texture("Addedami", ColorImage::new([616, 130], pixels), options)
+/// A size for a mark of `natural` proportions that looks as large as a
+/// `side` square: a square symbol fills it, a long wordmark is lower and
+/// wider, up to `max_width`.
+pub(super) fn optical(natural: Vec2, side: f32, max_width: f32) -> Vec2 {
+    let aspect = natural.x / natural.y.max(1.);
+    let height = (side * side * 1.15 / aspect)
+        .sqrt()
+        .clamp(side * 0.42, side);
+    let size = vec2(height * aspect, height);
+    size * (max_width / size.x).min(1.)
 }
 
-fn texture(ctx: &Context, id: &str, png: &[u8]) -> TextureHandle {
-    let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
-    ctx.load_texture(id, decode(png), options)
+/// The platform's brand color, lifted to read on dark backgrounds.
+pub(super) fn brand_or(platform: &Platform, fallback: Color32) -> Color32 {
+    let Some(brand) = platform.brand else {
+        return fallback;
+    };
+    if colors().text.r() > 128 {
+        // Light text means a dark theme.
+        brand.lerp_to_gamma(Color32::WHITE, 0.3)
+    } else {
+        brand
+    }
 }
 
-fn decode(png: &[u8]) -> ColorImage {
+fn scaled(png: &[u8], [w, h]: [u32; 2], tone: Tone) -> ColorImage {
     let image = image::load_from_memory(png)
         .expect("bundled image")
         .to_rgba8();
-    ColorImage::from_rgba_unmultiplied([image.width() as usize, image.height() as usize], &image)
-}
-
-impl Icon {
-    /// Draws the icon at the left of `bounds`, in `color`.
-    pub(super) fn paint(&self, p: &Painter, bounds: Rect, color: Color32) {
-        let size = self.texture.size_vec2();
-        let scale = (17. / size.y).min(bounds.width().clamp(0., 18.) / size.x);
-        let rect = Align2::LEFT_CENTER.anchor_size(bounds.left_center(), size * scale);
-        let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
-        p.image(self.texture.id(), theme::snap_rect(p, rect), uv, color);
+    let filter = imageops::FilterType::Lanczos3;
+    let size = [w as usize, h as usize];
+    let mask = |gray: &GrayImage| {
+        let mask = imageops::resize(gray, w, h, filter);
+        let pixels = mask
+            .iter()
+            .map(|&a| Color32::from_rgba_premultiplied(a, a, a, a))
+            .collect();
+        ColorImage::new(size, pixels)
+    };
+    match tone {
+        Tone::Mono => mask(&ink(&image)),
+        Tone::Neutrals => mask(&GrayImage::from_fn(
+            image.width(),
+            image.height(),
+            |x, y| {
+                let p = image.get_pixel(x, y);
+                image::Luma([if neutral(p) { p[3] } else { 0 }])
+            },
+        )),
+        Tone::Hues => {
+            // Premultiplied, so clear pixels' black doesn't fringe the edges.
+            let mut image = image;
+            for pixel in image.pixels_mut().filter(|p| neutral(p)) {
+                pixel[3] = 0;
+            }
+            for pixel in image.pixels_mut() {
+                let a = pixel[3] as u16;
+                for channel in &mut pixel.0[..3] {
+                    *channel = (*channel as u16 * a / 255) as u8;
+                }
+            }
+            let mut image = imageops::resize(&image, w, h, filter);
+            for pixel in image.pixels_mut() {
+                let a = pixel[3];
+                for channel in &mut pixel.0[..3] {
+                    *channel = (*channel).min(a);
+                }
+            }
+            ColorImage::from_rgba_premultiplied(size, &image)
+        }
     }
 }
 
-impl Logo {
-    /// Draws the logo at the left of `bounds`, sized to stand in for `text_size`
-    /// text.
-    pub(super) fn paint(&self, p: &Painter, bounds: Rect, color: Color32, text_size: f32) {
-        let size = self.texture.size_vec2();
-        let max_width = bounds.width().clamp(0., self.max_width * text_size);
-        let scale = (self.height * text_size / size.y).min(max_width / size.x);
-        let rect = Align2::LEFT_CENTER.anchor_size(bounds.left_center(), size * scale);
-        let rect = theme::snap_rect(p, rect);
-        let tint = if self.badge { Color32::WHITE } else { color };
-        let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
-        p.image(self.texture.id(), rect, uv, tint);
+/// How much of each pixel a one-color mark covers. A light mark, like the
+/// wordmark, is all ink; otherwise darker means more ink, so a logo's white
+/// lettering stays a cut-out.
+fn ink(image: &RgbaImage) -> GrayImage {
+    let luma = |p: &image::Rgba<u8>| {
+        (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.
+    };
+    let (mut sum, mut weight, mut darkest) = (0., 0., 1_f32);
+    for p in image.pixels() {
+        let a = p[3] as f32 / 255.;
+        sum += luma(p) * a;
+        weight += a;
+        if a > 0.5 {
+            darkest = darkest.min(luma(p));
+        }
+    }
+    let light = weight == 0. || sum / weight > 0.8;
+    GrayImage::from_fn(image.width(), image.height(), |x, y| {
+        let p = image.get_pixel(x, y);
+        let ink = if light {
+            1.
+        } else {
+            ((1. - luma(p)) / (1. - darkest).max(0.01)).min(1.)
+        };
+        image::Luma([(p[3] as f32 * ink).round() as u8])
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_platform_has_a_logo_and_a_name() {
+        for (id, ..) in PLATFORMS {
+            let platform = platform(catalog::system_name(id)).unwrap();
+            assert!(!platform.png.is_empty(), "{id}");
+            assert!(!platform.full_name.is_empty(), "{id}");
+        }
+        assert!(platform("PC").is_none());
+        assert!(platform("Programs").is_none());
+    }
+
+    #[test]
+    fn symbols_and_wordmarks_get_similar_weight() {
+        assert_eq!(optical(vec2(100., 100.), 26., 72.), vec2(26., 26.));
+        let wide = optical(vec2(600., 100.), 26., 72.);
+        assert!(wide.y < 14. && wide.x > 60. && wide.x <= 72., "{wide:?}");
+        let widest = optical(vec2(900., 100.), 26., 72.);
+        assert_eq!(widest.x, 72.);
+    }
+
+    #[test]
+    fn ink_keeps_white_lettering_clear_on_a_dark_logo_but_not_on_a_light_one() {
+        let dark_logo = RgbaImage::from_fn(2, 1, |x, _| match x {
+            0 => image::Rgba([0, 0, 0, 255]),
+            _ => image::Rgba([255, 255, 255, 255]),
+        });
+        assert_eq!(ink(&dark_logo).into_raw(), [255, 0]);
+        let light_logo = RgbaImage::from_pixel(2, 1, image::Rgba([250, 250, 250, 128]));
+        assert_eq!(ink(&light_logo).into_raw(), [128, 128]);
+    }
+
+    #[test]
+    fn colors_scale_without_dark_fringes() {
+        // A red pixel beside a clear black one must stay red as it shrinks.
+        let mut png = Vec::new();
+        let image = RgbaImage::from_fn(8, 8, |x, _| match x < 4 {
+            true => image::Rgba([255, 0, 0, 255]),
+            false => image::Rgba([0, 0, 0, 0]),
+        });
+        image
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let scaled = scaled(&png, [4, 4], Tone::Hues);
+        for pixel in scaled.pixels.iter().filter(|p| p.a() > 0) {
+            let [r, g, b, a] = pixel.to_srgba_unmultiplied();
+            assert!(r > 200 && g == 0 && b == 0, "{r} {g} {b} {a}");
+        }
+    }
+
+    #[test]
+    fn custom_logos_replace_bundled_ones_trimmed_and_bad_files_are_named() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("logos");
+        std::fs::create_dir_all(dir.join("full")).unwrap();
+        let png = |image: &RgbaImage| {
+            let mut bytes = vec![];
+            image
+                .write_to(
+                    &mut std::io::Cursor::new(&mut bytes),
+                    image::ImageFormat::Png,
+                )
+                .unwrap();
+            bytes
+        };
+        // A 20x10 logo in a wide clear margin.
+        let padded = RgbaImage::from_fn(100, 50, |x, y| {
+            let inside = (40..60).contains(&x) && (20..30).contains(&y);
+            image::Rgba([200, 0, 0, if inside { 255 } else { 0 }])
+        });
+        std::fs::write(dir.join("n64.png"), png(&padded)).unwrap();
+        let tall = RgbaImage::from_pixel(100, 1000, image::Rgba([0, 0, 200, 255]));
+        std::fs::write(dir.join("full").join("n64.png"), png(&tall)).unwrap();
+        std::fs::write(dir.join("snes.png"), b"not a picture").unwrap();
+        let clear = RgbaImage::new(8, 8);
+        std::fs::write(dir.join("gb.png"), png(&clear)).unwrap();
+        std::fs::write(dir.join("full").join("wii.svg"), "<svg/>").unwrap();
+        std::fs::write(dir.join("unknown.png"), png(&padded)).unwrap();
+
+        let (custom, skipped) = custom_logos(root.path());
+        assert_eq!(custom.len(), 2);
+        use image::GenericImageView;
+        let size = |png: &[u8]| image::load_from_memory(png).unwrap().dimensions();
+        assert_eq!(size(custom[&("n64", false)]), (20, 10));
+        assert_eq!(size(custom[&("n64", true)]), (32, CUSTOM_HEIGHT));
+        assert_eq!(skipped.len(), 3, "{skipped:?}");
+        assert!(
+            skipped
+                .iter()
+                .any(|s| s.starts_with("logos\\snes.png: it isn't a PNG"))
+        );
+        assert!(
+            skipped
+                .iter()
+                .any(|s| s.starts_with("logos\\gb.png: it is fully transparent"))
+        );
+        assert!(
+            skipped
+                .iter()
+                .any(|s| s.starts_with("logos\\full\\wii.svg"))
+        );
+
+        let marks = Marks::new(custom);
+        let n64 = marks.custom(platform("Nintendo 64").unwrap());
+        assert!(n64.own_colors && n64.full_colors);
+        assert_eq!(size(n64.png), (20, 10));
+        let bundled = platform("Nintendo 64").unwrap();
+        assert!(!bundled.own_colors && bundled.full_colors);
+        let wii = marks.custom(platform("Wii").unwrap());
+        assert_eq!(wii.full.1, platform("Wii").unwrap().full.1);
     }
 }

@@ -26,9 +26,26 @@ impl App {
         let trust = self.confirm.is_some();
         let keyboard = !blocked && (trust || focused.is_none());
         self.input.read(raw, &mut self.cursor, keyboard);
+        if blocked && self.menu_shown && Popup::is_any_open(ctx) {
+            return self.menu_controls(ctx, raw);
+        }
         if blocked {
             let settings_only = self.settings.is_some() && !self.dialog_open(ctx);
-            let mut close = self.input.pending.take() == Some(Action::Back);
+            let pending = self.input.pending.take();
+            let mut close = pending == Some(Action::Back);
+            // Settings and dialogs: a controller walks their controls as the
+            // arrow keys and Enter do.
+            if let Some(key) = pending.and_then(arrow_or_enter)
+                && raw.focused
+            {
+                if settings_only && focused.is_none() && key != Key::Enter {
+                    let tab = self.settings.unwrap_or(SettingsTab::General);
+                    let target = settings::focus_target(ctx, tab);
+                    ctx.memory_mut(|m| m.request_focus(target));
+                } else {
+                    press(raw, key);
+                }
+            }
             if settings_only && raw.focused {
                 raw.events.retain(|event| {
                     if matches!(
@@ -113,37 +130,66 @@ impl App {
         }
     }
 
-    fn switch_view(&mut self, action: Action) {
+    /// Keys and buttons while Options is open. Only the menu moves: arrows
+    /// are taken out before egui's own focus search, which spans every layer,
+    /// could reach the library behind it.
+    fn menu_controls(&mut self, ctx: &Context, raw: &mut RawInput) {
         use Action::*;
-        let views: Vec<_> = VIEWS
-            .into_iter()
-            .chain(self.lib.pages.iter().map(|page| page.name.as_str()))
-            .chain(self.sources().map(|(name, _)| name))
-            .collect();
-        let at = views
-            .iter()
-            .position(|&view| view == self.filter)
-            .unwrap_or(0);
-        let last = views.len() - 1;
-        let target = match action {
-            Up => at.saturating_sub(1),
-            Down => (at + 1).min(last),
-            First => 0,
-            Last => last,
-            // Shoulder buttons skip Favorites and Hidden. Both remain
-            // available through the sidebar even when they are empty.
-            Next if at == last || last < 3 => 0,
-            Next => (at + 1).max(3),
-            Previous if at == 0 && last >= 3 => last,
-            Previous if at <= 3 => 0,
-            Previous => at - 1,
-            _ => return,
-        };
-        if at != target {
-            self.filter = views[target].to_owned();
-            self.filter_games();
+        let submenu = self.submenu.is_some();
+        let mut step = None;
+        let mut back = false;
+        if raw.focused {
+            raw.events.retain(|event| {
+                let Event::Key {
+                    key,
+                    pressed,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                if !modifiers.is_none() {
+                    return true;
+                }
+                let action = match key {
+                    Key::ArrowUp => Up,
+                    Key::ArrowDown => Down,
+                    Key::Home => First,
+                    Key::End => Last,
+                    Key::ArrowLeft => Left,
+                    Key::ArrowRight => Right,
+                    // Escape closes every level at once in egui.
+                    Key::Escape if submenu => Back,
+                    _ => return true,
+                };
+                if *pressed {
+                    match action {
+                        Left | Back => back = submenu,
+                        Right => {}
+                        _ => step = Some(action),
+                    }
+                }
+                false
+            });
         }
-        self.cursor.reveal_filter = true;
+        match self.input.pending.take() {
+            Some(action @ (Up | Down | First | Last)) => step = Some(action),
+            Some(Accept) => press(raw, Key::Enter),
+            Some(Left) => back = submenu,
+            Some(Back) => back = true,
+            // The button that opened it closes it.
+            Some(Menu) => self.menu_close = true,
+            _ => {}
+        }
+        self.menu_step = step;
+        if back {
+            self.menu_back();
+        }
+        if std::mem::take(&mut self.menu_close) {
+            Popup::close_all(ctx);
+            self.submenu = None;
+        }
     }
 
     pub(super) fn navigate(&mut self, ctx: &Context) {
@@ -158,7 +204,7 @@ impl App {
             return;
         }
         if self.input.arrange {
-            if self.confirm.is_none() && self.cursor.area != Area::Sidebar {
+            if self.confirm.is_none() && self.cursor.area != Area::Bar {
                 self.arrange_step(ctx, action);
             }
             return;
@@ -179,44 +225,66 @@ impl App {
             }
             return;
         }
-        if action == ToggleLayout {
-            self.toggle_layout();
-            return;
-        }
-        if matches!(action, Next | Previous) {
-            self.switch_view(action);
-            self.cursor.grid();
-            return;
+        match action {
+            ToggleLayout => return self.toggle_layout(),
+            Menu => {
+                self.open_menu = true;
+                return;
+            }
+            Search => {
+                ctx.memory_mut(|m| m.request_focus(Id::new(SEARCH)));
+                return;
+            }
+            Next | Previous => {
+                self.step_platform(if action == Next { 1 } else { -1 });
+                if self.cursor.area == Area::Bar {
+                    self.cursor.bar(self.platform_stop());
+                } else {
+                    self.cursor.grid();
+                }
+                return;
+            }
+            _ => {}
         }
         if action == Back {
-            if self.cursor.area != Area::Sidebar && self.selection.take().is_some() {
+            if self.cursor.area != Area::Bar && self.selection.take().is_some() {
                 return;
             }
             if !self.query.is_empty() {
                 self.query.clear();
                 self.filter_games();
                 self.cursor.grid();
-            } else if self.cursor.area == Area::Sidebar {
-                self.filter = "All games".into();
-                self.filter_games();
+            } else if self.cursor.area == Area::Bar {
                 self.cursor.grid();
             } else {
-                self.cursor.sidebar();
+                self.cursor.bar(self.platform_stop());
             }
             return;
         }
-        if self.cursor.area == Area::Sidebar {
+        if self.cursor.area == Area::Bar {
             match action {
-                Right | Accept => self.cursor.grid(),
-                _ => self.switch_view(action),
+                Accept => {
+                    let stop = self.stop(self.cursor.stop);
+                    self.activate(ctx, stop);
+                }
+                Up if !self.visible.is_empty() => self.cursor.grid(),
+                Left | Right | First | Last => {
+                    self.cursor.step_bar(action, self.stops());
+                }
+                _ => {}
             }
             return;
         }
-        let active_game = self.cursor.area == Area::Grid
-            || (self.cursor.area == Area::Mouse && self.layout() == store::ViewLayout::Carousel);
+        let carousel = self.layout() == store::ViewLayout::Carousel;
+        if matches!(action, PageUp | PageDown) {
+            self.cursor.page(action, self.visible.len(), carousel);
+            return;
+        }
+        let active_game =
+            self.cursor.area == Area::Grid || (self.cursor.area == Area::Mouse && carousel);
         if active_game && matches!(action, Accept | Favorite | Details) {
             let Some(&index) = self.visible.get(self.cursor.pos) else {
-                self.cursor.sidebar();
+                self.cursor.bar(self.platform_stop());
                 return;
             };
             if self.selection.is_some() {
@@ -243,121 +311,159 @@ impl App {
             }
             return;
         }
-        if self.layout() == store::ViewLayout::Carousel {
+        if carousel {
             self.cursor.step_carousel(action, self.visible.len());
         } else {
             self.cursor.step(action, self.visible.len());
         }
+        if self.cursor.area == Area::Bar {
+            self.cursor.bar(self.platform_stop());
+        }
     }
 
-    pub(super) fn hints(&self, ui: &mut Ui) {
-        let sidebar = self.cursor.area == Area::Sidebar;
+    /// What the keys and buttons do here, over the library's lower right
+    /// corner while the keyboard or a controller is in use.
+    pub(super) fn hints(&self, ui: &Ui) {
+        use glyphs::Pad;
+        let in_bar = self.cursor.area == Area::Bar;
         let gamepad = self.cursor.gamepad;
-        let key = |keyboard, pad| if gamepad { pad } else { keyboard };
-        let other_layout = if self.layout() == store::ViewLayout::Carousel {
-            "Grid"
-        } else {
-            "Carousel"
-        };
-        ui.horizontal_wrapped(|ui| {
-            // Keep a shortcut with its description when the hint bar wraps.
-            ui.spacing_mut().item_spacing = vec2(12., 5.);
-            let mut hint = |button: &str, description: &str| {
-                let c = colors();
-                let key = ui
-                    .painter()
-                    .layout_no_wrap(button.into(), theme::semibold(11.5), c.glow);
-                let label = ui.painter().layout_no_wrap(
-                    description.into(),
-                    FontId::proportional(13.),
-                    c.muted,
-                );
-                let key_width = key.size().x + 14.;
-                let size = vec2(key_width + 6. + label.size().x, 23.);
-                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                let badge =
-                    theme::snap_rect(ui.painter(), rect.with_max_x(rect.left() + key_width));
-                let p = ui.painter();
-                // Tactile keycap with subtle bottom depth lip and top specular edge.
-                p.rect_filled(
-                    badge.translate(vec2(0., 1.5)),
-                    6,
-                    Color32::from_black_alpha(110),
-                );
-                p.rect(
-                    badge,
-                    6,
-                    c.surface,
-                    Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.42)),
-                    StrokeKind::Inside,
-                );
-                p.hline(
-                    (badge.left() + 4.)..=(badge.right() - 4.),
-                    badge.top() + 1.,
-                    Stroke::new(1_f32, Color32::from_white_alpha(36)),
-                );
-                p.galley(
-                    theme::snap_pos(p, badge.center() - key.size() / 2.),
-                    key,
-                    c.glow,
-                );
-                p.galley(
-                    theme::snap_pos(p, badge.right_center() + vec2(6., -label.size().y / 2.)),
-                    label,
-                    c.muted,
-                );
-            };
-            if sidebar {
-                hint(key("↑ ↓", "D-pad"), "Browse");
-                hint(key("Enter", "A"), "Games");
-                if !self.lib.recovery_needed {
-                    hint(key("V", "View"), other_layout);
-                }
-                hint(
-                    key("Esc", "B"),
-                    if self.query.is_empty() {
-                        "All games"
-                    } else {
-                        "Clear search"
-                    },
-                );
+        let key = |keyboard, pad| {
+            if gamepad {
+                Prompt::Pad(pad)
             } else {
-                if let Some(&index) = self.visible.get(self.cursor.pos) {
-                    hint(
-                        key("Enter", "A"),
-                        match &self.selection {
-                            None => "Play",
-                            Some(s) if s.ticked.contains(&index) => "Deselect",
-                            Some(_) => "Select",
-                        },
-                    );
-                    if self.selection.is_none() {
-                        hint(key("I", "Y"), "Details");
-                        let favorite = self.lib.games[index].favorite;
-                        hint(
-                            key("F", "X"),
-                            if favorite { "Unfavorite" } else { "Favorite" },
-                        );
-                    }
-                }
-                if !self.lib.recovery_needed {
-                    hint(key("V", "View"), other_layout);
-                }
-                if !gamepad && self.own_order() && self.visible.len() > 1 {
-                    hint("Alt + arrows", "Move");
-                }
-                hint(key("PgUp/PgDn", "LB / RB"), "Tabs");
-                hint(
-                    key("Esc", "B"),
-                    if self.selection.is_some() {
-                        "Stop selecting"
-                    } else if self.query.is_empty() {
-                        "Sidebar"
-                    } else {
-                        "Clear search"
-                    },
-                );
+                Prompt::Key(keyboard)
             }
+        };
+        // Only what is worth knowing at a glance; the rest is in Options.
+        let mut hints = vec![];
+        if in_bar {
+            hints.push((key("Enter", Pad::South), "Open"));
+        } else if let Some(&index) = self.visible.get(self.cursor.pos) {
+            hints.push((
+                key("Enter", Pad::South),
+                match &self.selection {
+                    None => "Play",
+                    Some(s) if s.ticked.contains(&index) => "Deselect",
+                    Some(_) => "Select",
+                },
+            ));
+            if self.selection.is_none() {
+                let favorite = self.lib.games[index].favorite;
+                hints.push((
+                    key("F", Pad::West),
+                    if favorite { "Unfavorite" } else { "Favorite" },
+                ));
+                hints.push((key("M", Pad::Start), "Options"));
+            } else {
+                hints.push((key("Esc", Pad::East), "Stop selecting"));
+            }
+            if !gamepad && self.own_order() && self.visible.len() > 1 {
+                hints.push((Prompt::Key("Alt + arrows"), "Move"));
+            }
+        }
+        if hints.is_empty() {
+            return;
+        }
+        let family = self.family();
+        let c = colors();
+        egui::Area::new(Id::new("hints"))
+            .order(Order::Foreground)
+            .interactable(false)
+            .anchor(Align2::RIGHT_BOTTOM, vec2(-24., -(bar::BAR_HEIGHT + 10.)))
+            .show(ui.ctx(), |ui| {
+                Frame::new()
+                    .fill(c.panel.gamma_multiply(0.94))
+                    .stroke(Stroke::new(1_f32, c.outline.gamma_multiply(0.6)))
+                    .corner_radius(10)
+                    .inner_margin(Margin::symmetric(12, 7))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(12., 0.);
+                            for (prompt, description) in hints {
+                                hint(ui, prompt, family, description);
+                            }
+                        });
+                    });
+            });
+    }
+}
+
+enum Prompt {
+    Key(&'static str),
+    Pad(glyphs::Pad),
+}
+
+/// A key or button and what it does.
+fn hint(ui: &mut Ui, prompt: Prompt, family: glyphs::Family, description: &str) {
+    let c = colors();
+    let label = ui
+        .painter()
+        .layout_no_wrap(description.into(), FontId::proportional(13.), c.text);
+    let key = match &prompt {
+        Prompt::Key(key) => Some(ui.painter().layout_no_wrap(
+            (*key).into(),
+            theme::semibold(11.5),
+            c.text,
+        )),
+        Prompt::Pad(_) => None,
+    };
+    let key_width = match (&prompt, &key) {
+        (Prompt::Pad(pad), _) => glyphs::width(*pad, 20.),
+        (_, Some(key)) => key.size().x + 14.,
+        _ => 0.,
+    };
+    let size = vec2(key_width + 6. + label.size().x, 23.);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let badge = theme::snap_rect(ui.painter(), rect.with_max_x(rect.left() + key_width));
+    let p = ui.painter();
+    match (prompt, key) {
+        (Prompt::Pad(pad), _) => {
+            let glyph = Rect::from_center_size(badge.center(), vec2(key_width, 20.));
+            glyphs::paint(p, glyph, family, pad, c.text);
+        }
+        (_, Some(key)) => {
+            p.rect_stroke(
+                badge,
+                6,
+                Stroke::new(1_f32, c.muted.gamma_multiply(0.6)),
+                StrokeKind::Inside,
+            );
+            p.galley(
+                theme::snap_pos(p, badge.center() - key.size() / 2.),
+                key,
+                c.text,
+            );
+        }
+        _ => {}
+    }
+    p.galley(
+        theme::snap_pos(p, badge.right_center() + vec2(6., -label.size().y / 2.)),
+        label,
+        c.text.gamma_multiply(0.85),
+    );
+}
+
+/// The key a controller's move or A stands for in Settings and dialogs.
+fn arrow_or_enter(action: Action) -> Option<Key> {
+    Some(match action {
+        Action::Up => Key::ArrowUp,
+        Action::Down => Key::ArrowDown,
+        Action::Left => Key::ArrowLeft,
+        Action::Right => Key::ArrowRight,
+        Action::Accept => Key::Enter,
+        _ => return None,
+    })
+}
+
+/// Presses and releases `key` as if typed, for egui to handle this frame.
+fn press(raw: &mut RawInput, key: Key) {
+    for pressed in [true, false] {
+        raw.events.push(Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
         });
     }
 }
