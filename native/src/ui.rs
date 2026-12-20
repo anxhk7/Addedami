@@ -12,6 +12,7 @@ mod controls;
 mod header;
 mod launch;
 mod logos;
+mod pacing;
 mod pages;
 mod preview;
 pub use preview::check_migration;
@@ -111,6 +112,7 @@ fn import_notice(previous: &Library, current: &Library, report: String) -> Strin
 
 pub struct App {
     location: store::Location,
+    pacer: pacing::Pacer,
     logo: TextureHandle,
     /// Console and store logos, by the name of their source.
     logos: HashMap<&'static str, logos::Logo>,
@@ -211,6 +213,7 @@ impl App {
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         Self {
             location,
+            pacer: pacing::Pacer::default(),
             logo: logos::wordmark(ctx),
             logos: logos::load(ctx),
             page_icons: logos::page_icons(ctx),
@@ -2083,6 +2086,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.pacer.wait();
         self.draw(ctx);
     }
 }
