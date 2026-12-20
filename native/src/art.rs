@@ -301,6 +301,45 @@ pub fn store_icon(path: &Path) -> Option<ColorImage> {
     }
 }
 
+pub fn lookup(game: &Game) -> Option<Lookup> {
+    match (&game.runner, game.install()) {
+        (_, Some(_)) => Some(Lookup {
+            system: game.system,
+            key: cache_key(game),
+            name: crate::providers::words(
+                &game.path.file_stem().unwrap_or_default().to_string_lossy(),
+            ),
+            url: None,
+        }),
+        // Only the art the store's catalog names. Steam games take theirs
+        // from Steam's cache, in `custom`.
+        (
+            Runner::Store {
+                cover: Some((key, url)),
+                ..
+            },
+            _,
+        ) => Some(Lookup {
+            system: game.system,
+            key: Some(key.clone()),
+            name: String::new(),
+            url: url.clone(),
+        }),
+        (Runner::Program(_), _) => match crate::ports::lookup(game) {
+            Some(lookup) => Some(lookup),
+            // Other games may be on Steam. Programs' names are never sent.
+            None if game.system == "pc" => Some(Lookup {
+                system: "steam",
+                key: None,
+                name: crate::steam::title(&game.name),
+                url: None,
+            }),
+            None => None,
+        },
+        _ => None,
+    }
+}
+
 pub fn local(
     game: &Game,
     legacy: &Path,
@@ -342,41 +381,8 @@ pub fn local_sized(
     if selected.is_some() {
         return (selected, None);
     }
-    let lookup = match (&game.runner, game.install()) {
-        (_, Some(_)) => Lookup {
-            system: game.system,
-            key: cache_key(game),
-            name: crate::providers::words(
-                &game.path.file_stem().unwrap_or_default().to_string_lossy(),
-            ),
-            url: None,
-        },
-        // Only the art the store's catalog names. Steam games take theirs
-        // from Steam's cache, in `custom`.
-        (
-            Runner::Store {
-                cover: Some((key, url)),
-                ..
-            },
-            _,
-        ) => Lookup {
-            system: game.system,
-            key: Some(key.clone()),
-            name: String::new(),
-            url: url.clone(),
-        },
-        (Runner::Program(_), _) => match crate::ports::lookup(game) {
-            Some(lookup) => lookup,
-            // Other games may be on Steam. Programs' names are never sent.
-            None if game.system == "pc" => Lookup {
-                system: "steam",
-                key: None,
-                name: crate::steam::title(&game.name),
-                url: None,
-            },
-            None => return (None, None),
-        },
-        _ => return (None, None),
+    let Some(lookup) = lookup(game) else {
+        return (None, None);
     };
     let cached = native.and_then(|root| lookup.file(root));
     if let Some(path) = &cached

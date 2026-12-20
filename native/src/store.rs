@@ -178,11 +178,13 @@ pub enum Change {
     Remove(Vec<PathBuf>, Vec<(usize, PathBuf, Edits)>),
     RemoveFolder(Folder),
     Locate(Folder, PathBuf),
+    LocateFile(PathBuf, PathBuf),
     Match(PathBuf, Option<GameMatch>),
     Edit(usize, PathBuf, Edits),
     EditAll(Vec<(usize, PathBuf, Edits)>),
     Launch(usize, PathBuf, String, LaunchSettings),
     Cover(usize, PathBuf, Option<PathBuf>),
+    CoverImage(usize, PathBuf, Vec<u8>),
     Downloads(bool),
     /// The `library::KINDS` to turn off; the rest are shown.
     Show(HashSet<&'static str>),
@@ -370,6 +372,10 @@ fn run_at(
     }
     if let Change::Cover(index, game, source) = change {
         db.set_cover(&game, source.as_deref())?;
+        return Ok(Update::Cover(index));
+    }
+    if let Change::CoverImage(index, game, png) = change {
+        db.set_cover_png(&game, &png)?;
         return Ok(Update::Cover(index));
     }
     let forgotten: HashSet<_> = match &change {
@@ -719,17 +725,22 @@ impl Store {
             .ok()
     }
 
+    pub fn set_cover_png(&self, game: &Path, png: &[u8]) -> Result<()> {
+        if png.len() > MAX_COVER_BYTES {
+            return Err("The chosen cover image is too large to save.".into());
+        }
+        self.0.execute(
+            "INSERT OR REPLACE INTO covers VALUES (?,?)",
+            params![key(game), png],
+        )?;
+        Ok(())
+    }
+
     pub fn set_cover(&self, game: &Path, source: Option<&Path>) -> Result<()> {
         if let Some(path) = source {
             let png = crate::art::chosen_cover(path)
                 .ok_or("Choose a valid PNG or JPEG up to 12 MB and 4096 pixels per side.")?;
-            if png.len() > MAX_COVER_BYTES {
-                return Err("The chosen cover image is too large to save.".into());
-            }
-            self.0.execute(
-                "INSERT OR REPLACE INTO covers VALUES (?,?)",
-                params![key(game), png],
-            )?;
+            self.set_cover_png(game, &png)?;
         } else {
             self.0
                 .execute("DELETE FROM covers WHERE id=?", [key(game)])?;
@@ -1265,7 +1276,7 @@ impl Store {
             Change::UseLive => {
                 recovery::save(&self.0, "before-live")?;
             }
-            Change::Locate(..) => {
+            Change::Locate(..) | Change::LocateFile(..) => {
                 recovery::save(&self.0, "before-move")?;
             }
             _ => {}
@@ -1361,6 +1372,85 @@ impl Store {
                     params![replacement, prefix, destination, original],
                 )?;
             }
+            Change::LocateFile(old, new) => {
+                if !new.is_absolute() || !new.is_file() {
+                    return Err("Choose a file that is available on disk.".into());
+                }
+                let new_str = new.to_str().ok_or("Invalid path")?;
+                let old_id = key(&old);
+                let new_id = key(&new);
+                let program: Option<(String, Option<String>)> = tx
+                    .query_row(
+                        "SELECT target, start_in FROM programs WHERE id=?",
+                        [&old_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let game_file = program.is_none()
+                    && tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM game_files WHERE id=?)",
+                        [&old_id],
+                        |r| r.get(0),
+                    )?;
+                if program.is_none() && !game_file {
+                    return Err("The saved file changed. Scan again.".into());
+                }
+                if program.is_some() {
+                    if !library::program_file(&new)
+                        || !new
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                    {
+                        return Err("Choose a program (.exe).".into());
+                    }
+                } else if !library::supported_file(&new) {
+                    return Err("Choose a supported game file.".into());
+                }
+                let duplicate: bool = new_id != old_id
+                    && tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM programs WHERE id=?1)
+                         OR EXISTS(SELECT 1 FROM game_files WHERE id=?1)",
+                        [&new_id],
+                        |r| r.get(0),
+                    )?;
+                if duplicate {
+                    return Err("That file is already in your library.".into());
+                }
+                if let Some((old_target, old_start_in)) = program {
+                    let old_folder = Path::new(&old_target)
+                        .parent()
+                        .map(|p| key(p).trim_end_matches('\\').to_owned());
+                    let start_in = old_start_in.filter(|dir| {
+                        let path = Path::new(dir);
+                        let dir_key = key(path);
+                        old_folder.as_deref() != Some(dir_key.trim_end_matches('\\'))
+                            && path.is_dir()
+                    });
+                    tx.execute(
+                        "UPDATE programs SET id=?, path=?, target=?, start_in=? WHERE id=?",
+                        params![new_id, new_str, new_str, start_in, old_id],
+                    )?;
+                } else {
+                    tx.execute(
+                        "UPDATE game_files SET id=?, path=? WHERE id=?",
+                        params![new_id, new_str, old_id],
+                    )?;
+                }
+                if new_id != old_id {
+                    for table in [
+                        "edits",
+                        "covers",
+                        "game_matches",
+                        "launch_settings",
+                        "view_orders",
+                    ] {
+                        tx.execute(
+                            &format!("UPDATE OR REPLACE {table} SET id=?1 WHERE id=?2"),
+                            params![new_id, old_id],
+                        )?;
+                    }
+                }
+            }
             Change::Match(path, Some(choice)) => {
                 tx.execute(
                     "INSERT OR REPLACE INTO game_matches VALUES (?,?,?)",
@@ -1397,7 +1487,8 @@ impl Store {
             | Change::Edit(..)
             | Change::EditAll(_)
             | Change::Launch(..)
-            | Change::Cover(..) => unreachable!(),
+            | Change::Cover(..)
+            | Change::CoverImage(..) => unreachable!(),
         }
         tx.commit()?;
         Ok(())

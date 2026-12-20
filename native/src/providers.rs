@@ -18,7 +18,9 @@ const DAT_LIMIT: u64 = 32 * 1024 * 1024;
 const JSON_LIMIT: u64 = 4 * 1024 * 1024;
 /// Riot changes its library cards with each season, and the Store its posters.
 const REFRESH_DAYS: u64 = 30;
+const MAX_CANDIDATES: usize = 12;
 
+#[derive(Clone)]
 pub struct Lookup {
     pub system: &'static str,
     pub key: Option<String>,
@@ -571,9 +573,60 @@ impl Downloader {
         }
     }
 
+    fn libretro_base(name: &str) -> String {
+        format!(
+            "{RAW}libretro-thumbnails/{}/master/Named_Boxarts/",
+            name.replace(' ', "_")
+        )
+    }
+
+    fn push_unique(out: &mut Vec<Vec<u8>>, seen: &mut HashSet<u32>, image: Vec<u8>) {
+        if out.len() >= MAX_CANDIDATES {
+            return;
+        }
+        let hash = crc32fast::hash(&image);
+        if seen.insert(hash) || !out.contains(&image) {
+            out.push(image);
+        }
+    }
+
+    fn collect_direct(
+        urls: &[(String, bool)],
+        get: &impl Fn(&str, u64) -> Fetch,
+        out: &mut Vec<Vec<u8>>,
+        seen: &mut HashSet<u32>,
+        failure: &mut Option<Failure>,
+    ) {
+        for (url, full) in urls {
+            if out.len() >= MAX_CANDIDATES {
+                return;
+            }
+            match get(url, IMAGE_LIMIT) {
+                Ok(Some(data)) => {
+                    if let Some(image) = art::normalized(&data, *full) {
+                        Self::push_unique(out, seen, image);
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    // An unreachable host would time out on each remaining URL too.
+                    let stop = err.retryable();
+                    failure.get_or_insert(err);
+                    if stop {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     /// The library card: the config names the game's theme manifest, which
     /// names the card.
-    fn riot(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+    fn riot_card(
+        &mut self,
+        lookup: &Lookup,
+        get: &impl Fn(&str, u64) -> Fetch,
+    ) -> Result<Option<String>, Failure> {
         let Some((product, patchline)) = lookup
             .key
             .as_deref()
@@ -590,37 +643,75 @@ impl Downloader {
         let Some(theme) = riot::theme(config, product, patchline) else {
             return Ok(None);
         };
-        let Some(card) = json(&theme, get)?.and_then(|manifest| riot::card(&manifest, &theme))
-        else {
+        Ok(json(&theme, get)?.and_then(|manifest| riot::card(&manifest, &theme)))
+    }
+
+    fn riot(&mut self, lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let Some(card) = self.riot_card(lookup, get)? else {
             return Ok(None);
         };
         Self::direct_images(&[(card, false)], get)
     }
 
     /// The Store's catalog names the game's poster.
-    fn microsoft(lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+    fn microsoft_poster(
+        lookup: &Lookup,
+        get: &impl Fn(&str, u64) -> Fetch,
+    ) -> Result<Option<String>, Failure> {
         let Some(id) = lookup.serial() else {
             return Ok(None);
         };
-        let Some(poster) =
-            json(&microsoft::product(id), get)?.and_then(|product| microsoft::poster(&product))
-        else {
+        Ok(json(&microsoft::product(id), get)?.and_then(|product| microsoft::poster(&product)))
+    }
+
+    fn microsoft(lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let Some(poster) = Self::microsoft_poster(lookup, get)? else {
             return Ok(None);
         };
         Self::direct_images(&[(poster, false)], get)
     }
 
     /// Steam's store search names the game's app.
-    fn steam(lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+    fn steam_urls(
+        lookup: &Lookup,
+        get: &impl Fn(&str, u64) -> Fetch,
+    ) -> Result<Vec<(String, bool)>, Failure> {
         let search = format!("{}{}", steam::SEARCH, encode(&lookup.name));
         let Some(results) = json(&search, get)? else {
-            return Ok(None);
+            return Ok(vec![]);
         };
-        let covers: Vec<_> = steam::covers(&results, &lookup.name)
+        Ok(steam::covers(&results, &lookup.name)
             .into_iter()
             .map(|url| (url, false))
-            .collect();
+            .collect())
+    }
+
+    fn steam(lookup: &Lookup, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let covers = Self::steam_urls(lookup, get)?;
         Self::direct_images(&covers, get)
+    }
+
+    fn github_title(base: &str, title: &str, get: &impl Fn(&str, u64) -> Fetch) -> Fetch {
+        let clean = title.replace(
+            ['&', '*', '/', ':', '\u{60}', '<', '>', '?', '\\', '|', '"'],
+            "_",
+        );
+        let url = format!("{base}{}.png", encode(&clean));
+        let Some(mut data) = get(&url, IMAGE_LIMIT)? else {
+            return Ok(None);
+        };
+        // GitHub sometimes returns a symlink as the bare sibling filename.
+        if data.len() <= 255
+            && let Ok(link) = std::str::from_utf8(&data)
+            && link.ends_with(".png")
+            && !link.contains(['/', '\\', '\r', '\n'])
+        {
+            let Some(other) = get(&format!("{base}{}", encode(link)), IMAGE_LIMIT)? else {
+                return Ok(None);
+            };
+            data = other;
+        }
+        Ok(art::normalized(&data, false))
     }
 
     fn github(
@@ -636,35 +727,77 @@ impl Downloader {
             return Ok(None);
         };
         let map = self.names(lookup, folder, name, get)?;
-        let base = format!(
-            "{RAW}libretro-thumbnails/{}/master/Named_Boxarts/",
-            name.replace(' ', "_")
-        );
+        let base = Self::libretro_base(name);
         for title in titles(map, lookup) {
-            let clean = title.replace(
-                ['&', '*', '/', ':', '\u{60}', '<', '>', '?', '\\', '|', '"'],
-                "_",
-            );
-            let url = format!("{base}{}.png", encode(&clean));
-            let Some(mut data) = get(&url, IMAGE_LIMIT)? else {
-                continue;
-            };
-            // GitHub sometimes returns a symlink as the bare sibling filename.
-            if data.len() <= 255
-                && let Ok(link) = std::str::from_utf8(&data)
-                && link.ends_with(".png")
-                && !link.contains(['/', '\\', '\r', '\n'])
-            {
-                let Some(other) = get(&format!("{base}{}", encode(link)), IMAGE_LIMIT)? else {
-                    continue;
-                };
-                data = other;
-            }
-            if let Some(image) = art::normalized(&data, false) {
+            if let Some(image) = Self::github_title(&base, title, get)? {
                 return Ok(Some(image));
             }
         }
         Ok(None)
+    }
+
+    fn find_all(
+        &mut self,
+        lookup: &Lookup,
+        get: &impl Fn(&str, u64) -> Fetch,
+    ) -> Result<Vec<Vec<u8>>, Failure> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut failure = None;
+        if lookup.url.is_some() || matches!(lookup.system, "riot" | "microsoft" | "steam") {
+            let urls = match &lookup.url {
+                Some(url) => Ok(vec![(url.clone(), false)]),
+                None if lookup.system == "riot" => self
+                    .riot_card(lookup, get)
+                    .map(|url| url.into_iter().map(|u| (u, false)).collect()),
+                None if lookup.system == "steam" => Self::steam_urls(lookup, get),
+                None => Self::microsoft_poster(lookup, get)
+                    .map(|url| url.into_iter().map(|u| (u, false)).collect()),
+            };
+            match urls {
+                Ok(urls) => Self::collect_direct(&urls, get, &mut out, &mut seen, &mut failure),
+                Err(err) => {
+                    failure.get_or_insert(err);
+                }
+            }
+        } else {
+            let direct = lookup.direct();
+            Self::collect_direct(&direct, get, &mut out, &mut seen, &mut failure);
+            if out.len() < MAX_CANDIDATES
+                && let Some((folder, name)) = catalog(lookup.system)
+            {
+                match self.names(lookup, folder, name, get) {
+                    Ok(map) => {
+                        let base = Self::libretro_base(name);
+                        for title in titles(map, lookup) {
+                            if out.len() >= MAX_CANDIDATES {
+                                break;
+                            }
+                            match Self::github_title(&base, title, get) {
+                                Ok(Some(image)) => Self::push_unique(&mut out, &mut seen, image),
+                                Ok(None) => {}
+                                Err(err) => {
+                                    let stop = err.retryable();
+                                    failure.get_or_insert(err);
+                                    if stop {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        failure.get_or_insert(err);
+                    }
+                }
+            }
+        }
+        if out.is_empty()
+            && let Some(err) = failure
+        {
+            return Err(err);
+        }
+        Ok(out)
     }
 
     fn download(
@@ -706,6 +839,16 @@ impl Downloader {
             Err(e) => Err(e),
         }
     }
+}
+
+pub fn candidates(
+    root: PathBuf,
+    legacy: PathBuf,
+    lookup: &Lookup,
+) -> Result<Vec<Vec<u8>>, Failure> {
+    let client = client();
+    let mut downloader = Downloader::new(root, legacy);
+    downloader.find_all(lookup, &|url, limit| fetch(&client, url, limit))
 }
 
 pub fn worker(

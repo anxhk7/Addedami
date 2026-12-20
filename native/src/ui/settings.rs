@@ -229,6 +229,29 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
+            section_divider(ui);
+            section_heading(ui, "STARTUP");
+            let mut open_at_sign_in = *self
+                .open_at_sign_in
+                .get_or_insert_with(crate::startup::enabled);
+            ui.scope(|ui| {
+                ui.spacing_mut().icon_width = 18.;
+                ui.spacing_mut().icon_spacing = 7.;
+                ui.spacing_mut().interact_size.y = 26.;
+                ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1_f32, colors().muted);
+                if ui
+                    .checkbox(
+                        &mut open_at_sign_in,
+                        "Open Addedami when you sign in to Windows",
+                    )
+                    .changed()
+                {
+                    if let Err(err) = crate::startup::set(open_at_sign_in) {
+                        self.message = Some(err);
+                    }
+                    self.open_at_sign_in = Some(crate::startup::enabled());
+                }
+            });
         });
         action
     }
@@ -332,31 +355,74 @@ impl App {
                         });
                     }
                     if !lib.sources.files.is_empty() {
-                        ui.collapsing(
-                            format!("Individual game files ({})", lib.sources.files.len()),
-                            |ui| {
-                                for path in &lib.sources.files {
-                                    ui.horizontal(|ui| {
-                                        if ui.add(theme::destructive("Remove")).clicked() {
-                                            action = Some(Change::RemoveFile(path.clone()));
-                                        }
-                                        ui.add(Label::new(path.display().to_string()).wrap());
-                                    });
-                                }
-                            },
-                        );
-                    }
-                    if !lib.sources.programs.is_empty() {
-                        ui.collapsing(format!("Programs ({})", lib.sources.programs.len()), |ui| {
-                            for saved in &lib.sources.programs {
+                        let any_missing = lib
+                            .sources
+                            .files
+                            .iter()
+                            .any(|path| lib.missing.contains(&library::key(path)));
+                        CollapsingHeader::new(format!(
+                            "Individual game files ({})",
+                            lib.sources.files.len()
+                        ))
+                        .default_open(any_missing)
+                        .show(ui, |ui| {
+                            for path in &lib.sources.files {
+                                let missing = lib.missing.contains(&library::key(path));
                                 ui.horizontal(|ui| {
-                                    if ui.add(theme::destructive("Remove")).clicked() {
-                                        action = Some(Change::RemoveFile(saved.path.clone()));
+                                    if missing
+                                        && ui
+                                            .button("Locate…")
+                                            .on_hover_text("Find the moved file")
+                                            .clicked()
+                                        && let Some(new) = rfd::FileDialog::new().pick_file()
+                                    {
+                                        action = Some(Change::LocateFile(path.clone(), new));
                                     }
-                                    ui.add(Label::new(saved.path.display().to_string()).wrap());
+                                    if ui.add(theme::destructive("Remove")).clicked() {
+                                        action = Some(Change::RemoveFile(path.clone()));
+                                    }
+                                    if missing {
+                                        ui.colored_label(colors().muted, "Missing");
+                                    }
+                                    ui.add(Label::new(path.display().to_string()).wrap());
                                 });
                             }
                         });
+                    }
+                    if !lib.sources.programs.is_empty() {
+                        let any_missing = lib
+                            .sources
+                            .programs
+                            .iter()
+                            .any(|saved| lib.missing.contains(&library::key(&saved.path)));
+                        CollapsingHeader::new(format!("Programs ({})", lib.sources.programs.len()))
+                            .default_open(any_missing)
+                            .show(ui, |ui| {
+                                for saved in &lib.sources.programs {
+                                    let missing = lib.missing.contains(&library::key(&saved.path));
+                                    ui.horizontal(|ui| {
+                                        if missing
+                                            && ui
+                                                .button("Locate…")
+                                                .on_hover_text("Find the moved file")
+                                                .clicked()
+                                            && let Some(new) = rfd::FileDialog::new()
+                                                .add_filter("Program", &["exe"])
+                                                .pick_file()
+                                        {
+                                            action =
+                                                Some(Change::LocateFile(saved.path.clone(), new));
+                                        }
+                                        if ui.add(theme::destructive("Remove")).clicked() {
+                                            action = Some(Change::RemoveFile(saved.path.clone()));
+                                        }
+                                        if missing {
+                                            ui.colored_label(colors().muted, "Missing");
+                                        }
+                                        ui.add(Label::new(saved.path.display().to_string()).wrap());
+                                    });
+                                }
+                            });
                     }
                 });
             }
