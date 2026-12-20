@@ -587,6 +587,38 @@ Choose **Scan again** after adding saves. For raw GameCube cards, the
 icon and palette must fit in the first block of the save. If an icon is
 unavailable, the app tries the imported icon and then the emulator icon.
 
+### Custom platform logos
+
+You can replace any platform's logo with your own PNG. Put the files under
+`%LOCALAPPDATA%\Addedami Native\logos` and restart Addedami:
+
+```text
+%LOCALAPPDATA%\Addedami Native\logos\
+    n64.png          the mark in the platform bar at the bottom
+    full\
+        n64.png      the logo in the header, under the wordmark
+```
+
+Each file is named after the platform's ID: `gamecube`, `wii`, `wiiu`,
+`ps1`, `ps2`, `psp`, `ps3`, `saturn`, `dreamcast`, `xbox`, `xbox360`,
+`nes`, `snes`, `n64`, `gb`, `gbc`, `gba`, `nds`, `n3ds`, `genesis`,
+`atari2600`, `atari5200`, `atari7800`, `jaguar`, `steam`, `epic`, `gog`,
+`riot` or `microsoft`. Either file can be left out. A platform without
+its own file keeps the bundled logo.
+
+- Use a PNG with a transparent background, at most 8 MB and 4096 pixels per
+  side. SVG isn't supported; export it as a PNG first.
+- Addedami trims the transparent margin and keeps the logo's proportions. It
+  sizes the logo to match the others and scales a logo taller than 320
+  pixels down once, when it loads. A logo at least 160 pixels tall stays
+  sharp at 200% display scaling.
+- Custom logos keep their colors. Black and gray parts take the theme's text
+  color so they read in light and dark mode. When a platform isn't
+  selected, its mark in the bar is drawn in one muted color, like the bundled
+  ones.
+- Files are read once when Addedami starts. Addedami names any file it skips
+  and says why.
+
 ## Bringing over a 0.3.0 library
 
 By default each scan reads the current 0.3.0 profile. When Addedami creates

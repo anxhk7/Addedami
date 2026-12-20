@@ -8,6 +8,8 @@ const TILE: Vec2 = vec2(74., 60.);
 /// From one platform to the next in the carousel.
 const SLOT: f32 = 82.;
 const PLATFORM_TILE: Vec2 = vec2(72., 56.);
+/// The side of a bar icon.
+const ICON: f32 = 24.;
 /// The side of the square a platform's mark looks as large as.
 const MARK: f32 = 28.;
 const MARK_WIDTH: f32 = 66.;
@@ -26,7 +28,7 @@ pub(super) enum Mark {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stop {
     Category(Category),
-    /// 0 is every platform, then `App::platforms` in order.
+    /// A place in `App::platforms`.
     Platform(usize),
     Scan,
     Settings,
@@ -34,11 +36,11 @@ pub(super) enum Stop {
 
 impl App {
     pub(super) fn stops(&self) -> usize {
-        Category::ALL.len() + self.platforms.len() + 3
+        Category::ALL.len() + self.platforms.len() + 2
     }
 
     pub(super) fn stop(&self, i: usize) -> Stop {
-        let platforms = self.platforms.len() + 1;
+        let platforms = self.platforms.len();
         match i {
             0..3 => Stop::Category(Category::ALL[i]),
             _ if i < 3 + platforms => Stop::Platform(i - 3),
@@ -47,21 +49,24 @@ impl App {
         }
     }
 
-    /// The open platform's place in the carousel, where focus enters the bar.
+    /// The open destination's stop, where focus enters the bar.
     pub(super) fn platform_stop(&self) -> usize {
-        let open = self.scope.platform.as_ref();
-        3 + open
-            .and_then(|open| self.platforms.iter().position(|p| p == open))
-            .map_or(0, |i| i + 1)
+        match &self.scope {
+            Scope::Category(open) => Category::ALL.iter().position(|c| c == open).unwrap_or(0),
+            Scope::Platform(open) => 3 + self.platforms.iter().position(|p| p == open).unwrap_or(0),
+        }
+    }
+
+    /// The open platform's place in `App::platforms`.
+    fn open_platform(&self) -> Option<usize> {
+        let open = self.scope.platform()?;
+        self.platforms.iter().position(|p| p == open)
     }
 
     pub(super) fn activate(&mut self, ctx: &Context, stop: Stop) {
         match stop {
-            Stop::Category(category) => self.open_category(category),
-            Stop::Platform(i) => {
-                let platform = i.checked_sub(1).map(|i| self.platforms[i].clone());
-                self.open_platform(platform);
-            }
+            Stop::Category(category) => self.open(Scope::Category(category)),
+            Stop::Platform(i) => self.open(Scope::Platform(self.platforms[i].clone())),
             Stop::Scan => self.run(ctx, Change::Refresh),
             Stop::Settings => {
                 if self.settings.take().is_none() {
@@ -69,6 +74,18 @@ impl App {
                 }
             }
         }
+    }
+
+    /// A Lucide icon as large as fits `rect`, in `color`.
+    pub(super) fn icon(&mut self, p: &Painter, id: &str, rect: Rect, color: Color32) {
+        let (key, png) = logos::icon_png(id);
+        let (align, tone) = (Align2::CENTER_CENTER, logos::Tone::Mono);
+        self.marks.paint(p, key, png, rect, align, tone, color);
+    }
+
+    /// Which controller's buttons the prompts show.
+    pub(super) fn family(&self) -> glyphs::Family {
+        glyphs::Family::of(self.buttons, self.input.vendor)
     }
 
     /// The icon for a page or a kind of program that has no logo.
@@ -82,12 +99,10 @@ impl App {
     }
 
     pub(super) fn platform_mark(&self, platform: Option<&str>) -> Option<Mark> {
-        match platform {
-            None => Some(Mark::Icon("library")),
-            Some(name) => logos::platform(name)
-                .map(Mark::Platform)
-                .or_else(|| self.platform_icon(name).map(Mark::Icon)),
-        }
+        let name = platform?;
+        logos::platform(name)
+            .map(|platform| Mark::Platform(self.marks.custom(platform)))
+            .or_else(|| self.platform_icon(name).map(Mark::Icon))
     }
 
     /// The size `mark` takes in a square of `side`, at most `max_width` wide.
@@ -148,18 +163,19 @@ impl App {
         for (i, category) in Category::ALL.into_iter().enumerate() {
             let tile = Rect::from_min_size(pos2(x, rect.center().y - TILE.y / 2.), TILE);
             x = tile.right() + 2.;
-            let active = self.settings.is_none() && self.scope.category == category;
+            let active = self.settings.is_none() && self.scope == Scope::Category(category);
+            let icon = match category {
+                Category::All => "layout-grid",
+                Category::Favorites => "star",
+                Category::Hidden => "eye-off",
+            };
             let response = tile_button(
                 ui,
                 tile,
                 category.label(),
                 active,
                 focus == Some(i),
-                |p, at, color| match category {
-                    Category::All => paint_grid_icon(p, at, color),
-                    Category::Favorites => paint_star_icon(p, at, color),
-                    Category::Hidden => paint_hidden_icon(p, at, color),
-                },
+                |p, at, color| self.icon(p, icon, at, color),
             );
             if response.clicked() {
                 chosen = Some(Stop::Category(category));
@@ -195,20 +211,17 @@ impl App {
                 focus == Some(at),
                 |p, at, color| {
                     if stop == Stop::Scan {
-                        paint_scan_icon(
-                            p,
-                            at,
-                            if scanning {
-                                color.gamma_multiply(0.5)
-                            } else {
-                                color
-                            },
-                        );
+                        let color = if scanning {
+                            color.gamma_multiply(0.5)
+                        } else {
+                            color
+                        };
+                        self.icon(p, "scan-line", at, color);
                         if issues > 0 {
-                            p.circle_filled(at + vec2(11., -10.), 3.5, colors().warning);
+                            p.circle_filled(at.right_top() + vec2(-1., 1.), 3.5, colors().warning);
                         }
                     } else {
-                        paint_gear_icon(p, at, color);
+                        self.icon(p, "settings", at, color);
                     }
                 },
             );
@@ -224,7 +237,7 @@ impl App {
 
         // Centered on the window, as far as the groups at either side allow.
         let half = (rect.center().x - left_end).min(right_start - rect.center().x) - 12.;
-        if half > SHOULDER.x + SLOT / 2. {
+        if half > SHOULDER.x + SLOT / 2. && !self.platforms.is_empty() {
             let strip = Rect::from_center_size(rect.center(), vec2(half * 2., rect.height()));
             chosen = self.platform_strip(ui, strip, focus, ready).or(chosen);
         }
@@ -266,8 +279,9 @@ impl App {
         let c = colors();
         let gamepad = self.cursor.gamepad;
         let keys = self.cursor.area != Area::Mouse;
+        let family = self.family();
         let mut chosen = None;
-        let count = self.platforms.len() + 1;
+        let count = self.platforms.len();
         // As many as fit, at most MAX_SHOWN, and an odd number when they scroll
         // so the open one has a middle to sit in.
         let fit = ((strip.width() - 2. * (SHOULDER.x + 8.)) / SLOT)
@@ -287,8 +301,7 @@ impl App {
             };
             let badge = Rect::from_center_size(center, SHOULDER);
             let label = match (keys, gamepad, side < 0.) {
-                (true, true, true) => "LB",
-                (true, true, false) => "RB",
+                (true, true, _) => "",
                 (true, false, true) => "Q",
                 (true, false, false) => "E",
                 (false, _, true) => "‹",
@@ -306,6 +319,20 @@ impl App {
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, tip));
             let lit = response.hovered() || response.has_focus();
             let p = ui.painter();
+            if keys && gamepad {
+                let pad = if side < 0. {
+                    glyphs::Pad::LeftBumper
+                } else {
+                    glyphs::Pad::RightBumper
+                };
+                let glyph = Rect::from_center_size(badge.center(), vec2(SHOULDER.x, 22.));
+                glyphs::paint(p, glyph, family, pad, c.muted);
+                if ready && response.clicked() {
+                    self.cursor.area = Area::Mouse;
+                    self.step_platform(step as isize);
+                }
+                continue;
+            }
             p.rect(
                 badge,
                 7,
@@ -334,11 +361,14 @@ impl App {
             }
         }
 
-        let open = self.platform_stop() - 3;
-        let centered = match focus {
-            Some(stop) if matches!(self.stop(stop), Stop::Platform(_)) => stop - 3,
-            _ => open,
-        };
+        let open = self.open_platform();
+        // While All, Favorites or Hidden is open the row stays where it was.
+        let centered = match focus.map(|stop| self.stop(stop)) {
+            Some(Stop::Platform(i)) => i,
+            _ => open.unwrap_or(self.strip_anchor),
+        }
+        .min(count - 1);
+        self.strip_anchor = centered;
         // Centered, except near either end, where the row stays full instead.
         let half = (shown - 1) as f32 / 2.;
         let centered = (centered as f32).clamp(half, (count - 1) as f32 - half);
@@ -347,9 +377,7 @@ impl App {
             ui.ctx()
                 .animate_value_with_time(Id::new("platform strip"), centered, animation);
         let painter = ui.painter().with_clip_rect(lane);
-        let names: Vec<Option<String>> = std::iter::once(None)
-            .chain(self.platforms.iter().cloned().map(Some))
-            .collect();
+        let names = self.platforms.clone();
         for (i, name) in names.iter().enumerate() {
             let x = lane.center().x + (i as f32 - shift) * SLOT;
             // How far inside the lane the tile is, in tiles: it fades at the edges.
@@ -366,16 +394,15 @@ impl App {
                     Sense::click(),
                 )
                 .on_hover_cursor(CursorIcon::PointingHand);
-            let mark = self.platform_mark(name.as_deref());
-            let title = match (&mark, name) {
-                (Some(Mark::Platform(platform)), _) => platform.full_name.to_owned(),
-                (_, Some(name)) => name.clone(),
-                (_, None) => "All Platforms".into(),
+            let mark = self.platform_mark(Some(name));
+            let title = match &mark {
+                Some(Mark::Platform(platform)) => platform.full_name.to_owned(),
+                _ => name.clone(),
             };
+            let active = Some(i) == open && self.settings.is_none();
             response.widget_info(|| {
-                WidgetInfo::selected(WidgetType::SelectableLabel, true, i == open, &title)
+                WidgetInfo::selected(WidgetType::SelectableLabel, true, active, &title)
             });
-            let active = i == open && self.settings.is_none();
             let lit = response.hovered() && self.cursor.area == Area::Mouse;
             let brand = match &mark {
                 Some(Mark::Platform(platform)) => logos::brand_or(platform, c.glow),
@@ -410,12 +437,7 @@ impl App {
             }
             if self.scan.is_none()
                 && !self.lib.recovery_needed
-                && let Some(page) = self
-                    .lib
-                    .pages
-                    .iter()
-                    .find(|p| Some(&p.name) == name.as_ref())
-                    .cloned()
+                && let Some(page) = self.lib.pages.iter().find(|p| p.name == *name).cloned()
             {
                 response.context_menu(|ui| {
                     theme::menu(ui);
@@ -454,7 +476,7 @@ fn tile_button(
     label: &str,
     active: bool,
     focused: bool,
-    icon: impl FnOnce(&Painter, Pos2, Color32),
+    icon: impl FnOnce(&Painter, Rect, Color32),
 ) -> Response {
     let response = ui
         .interact(rect, Id::new(("bar", label)), Sense::click())
@@ -476,7 +498,11 @@ fn tile_button(
     } else {
         c.text.gamma_multiply(0.8)
     };
-    icon(p, theme::snap_pos(p, rect.center() - vec2(0., 9.)), color);
+    icon(
+        p,
+        Rect::from_center_size(rect.center() - vec2(0., 9.), Vec2::splat(ICON)),
+        color,
+    );
     let font = if active {
         theme::semibold(12.5)
     } else {
@@ -489,66 +515,4 @@ fn tile_button(
     );
     p.galley(theme::snap_pos(p, at), galley, color);
     response
-}
-
-fn stroke(color: Color32) -> Stroke {
-    Stroke::new(1.7_f32, color)
-}
-
-pub(super) fn paint_grid_icon(p: &Painter, at: Pos2, color: Color32) {
-    for (dx, dy) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
-        let square = Rect::from_center_size(at + vec2(dx, dy) * 5.5, Vec2::splat(8.));
-        p.rect_stroke(square, 2, stroke(color), StrokeKind::Middle);
-    }
-}
-
-pub(super) fn paint_star_icon(p: &Painter, at: Pos2, color: Color32) {
-    let points = (0..10)
-        .map(|i| {
-            let angle = std::f32::consts::PI * (i as f32 / 5. - 0.5);
-            let radius = if i % 2 == 0 { 11. } else { 4.8 };
-            at + vec2(angle.cos(), angle.sin()) * radius + vec2(0., 1.)
-        })
-        .collect();
-    p.add(Shape::closed_line(points, stroke(color)));
-}
-
-pub(super) fn paint_hidden_icon(p: &Painter, at: Pos2, color: Color32) {
-    p.add(Shape::ellipse_stroke(at, vec2(10.5, 6.5), stroke(color)));
-    p.circle_stroke(at, 2.8, stroke(color));
-    p.line_segment([at + vec2(-9., -9.), at + vec2(9., 9.)], stroke(color));
-}
-
-pub(super) fn paint_scan_icon(p: &Painter, at: Pos2, color: Color32) {
-    let (w, h, arm) = (11., 9., 5.);
-    for (sx, sy) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
-        let corner = at + vec2(sx * w, sy * h);
-        let line = vec![
-            corner + vec2(0., -sy * arm),
-            corner,
-            corner + vec2(-sx * arm, 0.),
-        ];
-        p.add(Shape::line(line, stroke(color)));
-    }
-    p.line_segment([at - vec2(6., 0.), at + vec2(6., 0.)], stroke(color));
-}
-
-pub(super) fn paint_gear_icon(p: &Painter, at: Pos2, color: Color32) {
-    let teeth = 8;
-    let points = (0..teeth * 4)
-        .map(|i| {
-            // Each tooth: up its side, across its top, down, then along the rim.
-            let angle = std::f32::consts::TAU * (i as f32 - 1.5) / (teeth * 4) as f32;
-            let radius = if (i % 4) < 2 { 11. } else { 8.5 };
-            at + vec2(angle.cos(), angle.sin()) * radius
-        })
-        .collect();
-    p.add(Shape::closed_line(points, stroke(color)));
-    p.circle_stroke(at, 3.6, stroke(color));
-}
-
-pub(super) fn paint_menu_icon(p: &Painter, at: Pos2, color: Color32) {
-    for dy in [-5., 0., 5.] {
-        p.line_segment([at + vec2(-7., dy), at + vec2(7., dy)], stroke(color));
-    }
 }

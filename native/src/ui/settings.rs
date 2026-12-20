@@ -79,6 +79,32 @@ impl SettingsTab {
     }
 }
 
+/// Where a controller's first move in Settings lands: the open section's
+/// row in the list, or its chip when the window is narrow.
+pub(super) fn focus_target(ctx: &Context, tab: SettingsTab) -> Id {
+    let row = Id::new(tab.row_id());
+    if ctx.read_response(row).is_some() {
+        row
+    } else {
+        Id::new(tab.chip_id())
+    }
+}
+
+/// Scrolls the control that just took focus into sight, as a controller or
+/// the arrow keys move through a long section.
+pub(super) fn reveal_focus(ui: &Ui) {
+    let Some(id) = ui.memory(|m| m.focused()) else {
+        return;
+    };
+    if let Some(response) = ui.ctx().read_response(id)
+        && response.gained_focus()
+        && response.layer_id == ui.layer_id()
+        && ui.min_rect().contains_rect(response.rect)
+    {
+        ui.scroll_to_rect(response.rect.expand(8.), None);
+    }
+}
+
 impl App {
     pub(super) fn open_scan_notes(&mut self, ctx: &Context) {
         self.settings = Some(SettingsTab::Library);
@@ -169,7 +195,7 @@ impl App {
             .show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_max_width(inner_width);
-                    match tab {
+                    let change = match tab {
                         SettingsTab::General => self.settings_general(ui),
                         SettingsTab::Appearance => {
                             self.settings_appearance(ui);
@@ -182,7 +208,9 @@ impl App {
                             self.settings_about(ui);
                             None
                         }
-                    }
+                    };
+                    reveal_focus(ui);
+                    change
                 })
                 .inner
             })
@@ -253,6 +281,37 @@ impl App {
                 }
             });
         });
+        section_divider(ui);
+        section_heading(ui, "CONTROLLER BUTTONS");
+        let mut buttons = self.buttons;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().button_padding = vec2(10., 6.);
+            ui.spacing_mut().item_spacing = vec2(6., 6.);
+            ui.set_row_height(31.);
+            for choice in store::Buttons::ALL {
+                let active = buttons == choice;
+                let chip = ui.add(
+                    Button::new(RichText::new(choice.label()).font(theme::semibold(13.)))
+                        .selected(active)
+                        .corner_radius(15),
+                );
+                if active {
+                    theme::paint_aero_sheen(ui.painter(), chip.rect, 15., 18);
+                }
+                if chip.clicked() {
+                    buttons = choice;
+                }
+            }
+        });
+        ui.colored_label(
+            colors().muted,
+            "Automatic shows Xbox buttons for a Microsoft controller and plain shapes for \
+             others, as Windows can't tell PlayStation and Nintendo controllers apart.",
+        );
+        if buttons != self.buttons {
+            self.buttons = buttons;
+            self.save_choice(VIEWS[0], store::ViewChoice::Buttons(buttons));
+        }
         action
     }
 

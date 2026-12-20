@@ -26,35 +26,28 @@ impl PageDialog {
 }
 
 impl App {
-    /// The "Move to page" submenu. Returns the game's edits once it is moved.
-    pub(super) fn page_menu(&mut self, ui: &mut Ui, index: usize) -> Option<Edits> {
+    /// The "Move to page" choices. Returns the game's edits once it is moved.
+    pub(super) fn page_items(&mut self, ui: &mut Ui, index: usize) -> Option<Edits> {
         let game = &self.lib.games[index];
         let current = self.lib.page(game);
         let mut target = None;
-        ui.add_enabled_ui(!self.lib.recovery_needed, |ui| {
-            ui.menu_button("Move to page", |ui| {
-                theme::menu(ui);
-                ScrollArea::vertical().max_height(250.).show(ui, |ui| {
-                    for (i, Page { name, .. }) in self.lib.pages.iter().enumerate() {
-                        let here = current == Some(i);
-                        if ui.add(Button::new(name).selected(here)).clicked() && !here {
-                            target = Some(Some(name.clone()));
-                        }
-                    }
-                });
-                if current.is_some()
-                    && ui
-                        .button(format!("Back to {}", catalog::system_name(game.system)))
-                        .clicked()
-                {
-                    target = Some(None);
-                }
-                if ui.button("New page…").clicked() {
-                    self.page_dialog = Some(PageDialog::new_page(Some(index)));
-                    ui.close();
-                }
-            });
-        });
+        for (i, Page { name, .. }) in self.lib.pages.iter().enumerate() {
+            let here = current == Some(i);
+            if ui.add(Button::new(name).selected(here)).clicked() && !here {
+                target = Some(Some(name.clone()));
+            }
+        }
+        if current.is_some()
+            && ui
+                .button(format!("Back to {}", catalog::system_name(game.system)))
+                .clicked()
+        {
+            target = Some(None);
+        }
+        if ui.button("New page…").clicked() {
+            self.page_dialog = Some(PageDialog::new_page(Some(index)));
+            ui.close();
+        }
         target.map(|page| Edits {
             page,
             ..game.edits.clone()
@@ -190,7 +183,7 @@ impl App {
                 if let Some((index, _)) = game {
                     lib.games[index].edits.page = Some(name.clone());
                 } else {
-                    self.scope.platform = Some(name.clone());
+                    self.scope = Scope::Platform(name.clone());
                     self.query.clear();
                 }
                 lib.pages.push(page);
@@ -216,11 +209,9 @@ impl App {
                 if let Some(order) = lib.view_orders.remove(&old) {
                     lib.view_orders.insert(new.clone(), order);
                 }
-                let rename = |mut scope: Scope| {
-                    if scope.platform.as_ref() == Some(&old) {
-                        scope.platform = Some(new.clone());
-                    }
-                    scope
+                let rename = |scope: Scope| match scope {
+                    Scope::Platform(name) if name == old => Scope::Platform(new.clone()),
+                    scope => scope,
                 };
                 self.scope = rename(std::mem::take(&mut self.scope));
                 let positions = std::mem::take(&mut self.positions);

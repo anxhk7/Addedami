@@ -1,4 +1,5 @@
 mod pad;
+pub use pad::MICROSOFT;
 
 use eframe::egui::{Context, Event, Key, Modifiers, RawInput};
 use std::collections::HashSet;
@@ -222,6 +223,11 @@ pub struct Input {
     pub pending: Option<Action>,
     /// Alt was held, so the pending arrow moves the game, not the selection.
     pub arrange: bool,
+    /// The USB vendor of the controller last used, when Windows tells it.
+    pub vendor: Option<u16>,
+    /// A button press for the next frame, standing in for a real controller.
+    #[cfg(test)]
+    pub test_pad: Option<Action>,
 }
 
 impl Input {
@@ -231,6 +237,9 @@ impl Input {
             held: HashSet::new(),
             pending: None,
             arrange: false,
+            vendor: None,
+            #[cfg(test)]
+            test_pad: None,
         }
     }
 
@@ -240,6 +249,8 @@ impl Input {
         self.pending = None;
         self.arrange = false;
         let pad = self.pad.as_mut().and_then(|pad| pad.take(raw.focused));
+        #[cfg(test)]
+        let pad = pad.or(self.test_pad.take().map(|action| (action, None)));
         if !raw.focused {
             self.held.clear();
             return;
@@ -316,9 +327,10 @@ impl Input {
             });
         }
         if self.pending.is_none()
-            && let Some(action) = pad
+            && let Some((action, vendor)) = pad
         {
             cursor.gamepad = true;
+            self.vendor = vendor;
             self.pending = Some(action);
         }
     }

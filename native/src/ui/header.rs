@@ -1,7 +1,9 @@
 use super::*;
 
 /// Height of the header over the library and Settings.
-pub(super) const HEADER_HEIGHT: f32 = 84.;
+pub(super) const HEADER_HEIGHT: f32 = 56.;
+/// The tallest a platform's logo stands in the header.
+const LOGO_HEIGHT: f32 = 40.;
 
 // Fit the name in `bounds`. Returns where it is and whether it was cut off.
 pub(super) fn title(
@@ -55,71 +57,99 @@ impl App {
         ctx.memory_mut(|m| m.request_focus(Id::new(SEARCH)));
     }
 
-    /// The wordmark and the open platform, centered, with search at the left
-    /// and View options at the right. Shared by both layouts and Settings.
+    /// One row: the wordmark and search at the left, the open platform's
+    /// logo centered, Options at the right. Settings keeps only the wordmark.
     pub(super) fn header(&mut self, ui: &mut Ui) {
         let can_search = self.confirm.is_none() && !self.obstructed(ui.ctx());
         let (rect, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), HEADER_HEIGHT), Sense::hover());
         let c = colors();
-        let compact = rect.width() < 760.;
+        let compact = rect.width() < 1000.;
         let p = ui.painter().clone();
-        let wordmark =
-            Rect::from_center_size(pos2(rect.center().x, rect.top() + 21.), vec2(190., 33.));
-        self.marks
-            .wordmark(&p, wordmark, Align2::CENTER_CENTER, c.text);
-
-        // The platform's logo and full name, centered together under the wordmark.
-        let row = Rect::from_center_size(
-            pos2(rect.center().x, rect.top() + 61.),
-            vec2(rect.width() * 0.5, 30.),
+        let middle = rect.center().y;
+        let wordmark = Rect::from_min_size(
+            pos2(rect.left(), middle - 14.),
+            vec2(if compact { 136. } else { 170. }, 28.),
         );
-        let (name, platform) = self.platform_title();
-        let galley = p.layout_no_wrap(name.clone(), theme::semibold(19.), c.text);
-        let logo = self.mark_size(platform.as_ref(), 28., 120.);
-        let gap = if logo.x > 0. { 10. } else { 0. };
-        let width = (logo.x + gap + galley.size().x).min(row.width());
-        let left = row.center().x - width / 2.;
-        let logo_rect = Rect::from_min_size(pos2(left, row.center().y - logo.y / 2.), logo);
-        self.paint_mark(&p, platform.as_ref(), logo_rect, true, 1.);
-        let text = Rect::from_min_max(
-            pos2(logo_rect.right() + gap, row.top()),
-            pos2(row.right(), row.bottom()),
-        );
-        if title_semibold(&p, text, &name, c.text, 19.).1 {
-            ui.interact(text, Id::new("platform title"), Sense::hover())
-                .on_hover_text(&name);
+        let wordmark = self
+            .marks
+            .wordmark(&p, wordmark, Align2::LEFT_CENTER, c.text);
+        if self.settings.is_some() {
+            return;
         }
 
         let search = Rect::from_min_size(
-            rect.left_top() + vec2(0., 8.),
+            pos2(wordmark.right() + 16., middle - 18.),
             vec2(if compact { 168. } else { 220. }, 36.),
         );
+        // The platform's whole logo, or a page's or category's name when it
+        // has none: centered on the window, or in a narrow one between
+        // search and Options.
+        let options = Rect::from_center_size(pos2(rect.right() - 20., middle), Vec2::splat(40.));
+        let half = (rect.center().x - search.right() - 16.).min(180.);
+        let row = if half >= 60. {
+            Rect::from_center_size(pos2(rect.center().x, middle), vec2(2. * half, LOGO_HEIGHT))
+        } else {
+            Rect::from_x_y_ranges(
+                search.right() + 16.0..=(options.left() - 16.).max(search.right() + 16.),
+                middle - LOGO_HEIGHT / 2.0..=middle + LOGO_HEIGHT / 2.,
+            )
+        };
+        let (name, mark) = self.platform_title();
+        let logo = match &mark {
+            Some(bar::Mark::Platform(platform)) => Some(platform),
+            _ => None,
+        };
+        // Too narrow a window leaves the name to the platform bar.
+        let fits = row.width() >= 40.;
+        if fits && let Some(platform) = logo {
+            let natural = self.marks.natural(platform.full.0, platform.full.1);
+            // As heavy as a square LOGO_HEIGHT * 1.5 across, never taller than the row.
+            let size = logos::optical(natural, LOGO_HEIGHT * 1.5, row.width());
+            let size = size * (LOGO_HEIGHT / size.y).min(1.);
+            let at = Rect::from_center_size(row.center(), size);
+            self.marks.full_logo(&p, platform, at, c.text);
+            ui.interact(at, Id::new("platform title"), Sense::hover())
+                .on_hover_text(platform.full_name);
+        } else if fits {
+            let icon = self.mark_size(mark.as_ref(), 24., 24.);
+            let galley = p.layout_no_wrap(name.clone(), theme::semibold(20.), c.text);
+            let gap = if icon.x > 0. { 10. } else { 0. };
+            let width = (icon.x + gap + galley.size().x).min(row.width());
+            let left = row.center().x - width / 2.;
+            let icon_rect = Rect::from_min_size(pos2(left, row.center().y - icon.y / 2.), icon);
+            self.paint_mark(&p, mark.as_ref(), icon_rect, true, 1.);
+            let text = Rect::from_min_max(
+                pos2(icon_rect.right() + gap, row.top()),
+                pos2(row.right(), row.bottom()),
+            );
+            if title_semibold(&p, text, &name, c.text, 20.).1 {
+                ui.interact(text, Id::new("platform title"), Sense::hover())
+                    .on_hover_text(&name);
+            }
+        }
+
         ui.scope_builder(UiBuilder::new().max_rect(search), |ui| {
-            self.search_field(ui, search.width(), compact, can_search);
+            self.search_field(ui, search.width(), can_search);
         });
-        let options = Rect::from_min_size(
-            rect.right_top() + vec2(if compact { -44. } else { -150. }, 8.),
-            vec2(if compact { 44. } else { 150. }, 36.),
-        );
         ui.scope_builder(UiBuilder::new().max_rect(options), |ui| {
-            self.view_options_button(ui, options.size(), compact);
+            self.view_options_button(ui, options.size());
         });
     }
 
-    /// The header's name for the open platform, and its mark.
+    /// The header's name for the open destination, and its mark.
     pub(super) fn platform_title(&self) -> (String, Option<bar::Mark>) {
-        let platform = self.scope.platform.as_deref();
-        let mark = self.platform_mark(platform);
-        let name = match (&mark, platform) {
+        let mark = self.platform_mark(self.scope.platform());
+        let name = match (&mark, &self.scope) {
             (Some(bar::Mark::Platform(platform)), _) => platform.full_name.into(),
-            (_, Some(name)) => name.into(),
-            (_, None) => "All Platforms".into(),
+            (_, Scope::Platform(name)) => name.clone(),
+            (_, Scope::Category(Category::All)) => "All games".into(),
+            (_, Scope::Category(category)) => category.label().into(),
         };
         (name, mark)
     }
 
-    fn search_field(&mut self, ui: &mut Ui, width: f32, compact: bool, can_search: bool) {
+    fn search_field(&mut self, ui: &mut Ui, width: f32, can_search: bool) {
         let id = Id::new(SEARCH);
         let focused = ui.memory(|m| m.has_focus(id));
         let c = colors();
@@ -152,17 +182,12 @@ impl App {
             );
         }
 
-        let center = rect.left_center() + vec2(17., -1.5);
-        let stroke = Stroke::new(1.6_f32, tint);
-        p.circle_stroke(center, 4.8, stroke);
-        p.line_segment(
-            [center + Vec2::splat(3.4), center + Vec2::splat(7.6)],
-            stroke,
-        );
-        let shortcut = !compact && !focused && self.query.is_empty();
+        let p = p.clone();
+        let glass = Rect::from_center_size(rect.left_center() + vec2(18., 0.), Vec2::splat(18.));
+        self.icon(&p, "search", glass, tint);
         let mut field = rect.shrink2(vec2(0., 3.));
-        field.min.x += 33.;
-        field.max.x -= if shortcut { 60. } else { 34. };
+        field.min.x += 34.;
+        field.max.x -= 34.;
         let input = ui.place(
             field,
             TextEdit::singleline(&mut self.query)
@@ -181,23 +206,7 @@ impl App {
         if input.changed() {
             self.filter_games();
         }
-        if shortcut && self.query.is_empty() {
-            let cap = Rect::from_center_size(rect.right_center() - vec2(29., 0.), vec2(44., 21.));
-            ui.painter().rect(
-                cap,
-                5,
-                c.surface.gamma_multiply(0.85),
-                Stroke::new(1_f32, c.outline.gamma_multiply(0.6)),
-                StrokeKind::Inside,
-            );
-            ui.painter().text(
-                cap.center(),
-                Align2::CENTER_CENTER,
-                "Ctrl+F",
-                FontId::proportional(11.5),
-                c.muted,
-            );
-        } else if !self.query.is_empty() {
+        if !self.query.is_empty() {
             let clear =
                 Rect::from_center_size(rect.right_center() - vec2(18., 0.), Vec2::splat(26.));
             let response = ui

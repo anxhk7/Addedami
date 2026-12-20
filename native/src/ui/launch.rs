@@ -4,45 +4,38 @@ use crate::library::options::{boot_choice, display_flags};
 
 type Outcome<T = ()> = Result<T, String>;
 
-pub(super) fn start_menu(
+/// The "Start with" choices: the playlist or one disc.
+pub(super) fn start_items(
     ui: &mut Ui,
     game: &library::Game,
     install: &library::Install,
     mut choose: impl FnMut(Option<usize>),
 ) {
-    if game.discs.is_empty() {
-        return;
+    let native = game.native_playlist(install);
+    if native
+        && ui
+            .selectable_label(game.start_disc.is_none(), "M3U playlist")
+            .clicked()
+    {
+        choose(None);
+        ui.close();
     }
-    ui.menu_button("Start with", |ui| {
-        theme::menu(ui);
-        let native = game.native_playlist(install);
-        if native
-            && ui
-                .selectable_label(game.start_disc.is_none(), "M3U playlist")
-                .clicked()
+    for (i, path) in game.discs.iter().enumerate() {
+        let selected = game.start_disc.map_or(!native && i == 0, |disc| disc == i);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let button = Button::new(format!("Disc {}   /   {name}", i + 1))
+            .truncate()
+            .selected(selected);
+        if ui
+            .add_sized([270., 30.], button)
+            .on_hover_text(path.display().to_string())
+            .clicked()
         {
-            choose(None);
+            choose(Some(i));
             ui.close();
         }
-        ScrollArea::vertical().max_height(250.).show(ui, |ui| {
-            for (i, path) in game.discs.iter().enumerate() {
-                let selected = game.start_disc.map_or(!native && i == 0, |disc| disc == i);
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let button = Button::new(format!("Disc {}   /   {name}", i + 1))
-                    .truncate()
-                    .selected(selected);
-                if ui
-                    .add_sized([270., 30.], button)
-                    .on_hover_text(path.display().to_string())
-                    .clicked()
-                {
-                    choose(Some(i));
-                    ui.close();
-                }
-            }
-        });
-        ui.colored_label(colors().muted, "Resets on the next scan.");
-    });
+    }
+    ui.colored_label(colors().muted, "Resets on the next scan.");
 }
 
 pub(super) enum Shortcut {

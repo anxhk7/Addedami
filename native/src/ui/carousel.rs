@@ -590,9 +590,7 @@ impl App {
                 self.cursor.pos = slot;
             }
             if self.scan.is_none() {
-                response.context_menu(|ui| {
-                    self.game_context_menu(ui, index, &mut actions);
-                });
+                self.context_menu(&response, Some(index), &mut actions);
             }
             if self.cursor.area == Area::Mouse && response.hovered() {
                 response.on_hover_ui(|ui| self.game_hover_ui(ui, index));

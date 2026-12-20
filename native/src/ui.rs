@@ -12,6 +12,7 @@ mod bar;
 mod carousel;
 mod controls;
 mod covers;
+mod glyphs;
 mod header;
 mod launch;
 mod logos;
@@ -42,7 +43,10 @@ use theme::colors;
 const PEARL: Color32 = Color32::from_rgb(246, 245, 240);
 const SEARCH: &str = "library search";
 /// Height under each grid cover for a two-line name.
-const CARD_TEXT: f32 = 56.;
+const CARD_TEXT: f32 = 46.;
+/// Room above each grid cover for its lift and outline. The scroll area
+/// clips everything above its top, so the first row needs it inside.
+const CARD_ROOM: f32 = 10.;
 const NO_CORES: &str = "No compatible cores found. Install a core in RetroArch, then scan again.";
 const CORE_HELP: &str = "To set a default for a console, set its playlist core in RetroArch \
     and scan again. For one game, right-click its card and select ‘Choose console & emulator’.";
@@ -135,12 +139,28 @@ pub struct App {
     /// The icons a page can have, by ID.
     page_icons: HashMap<&'static str, logos::Icon>,
     cover_size: store::CoverSize,
+    /// Whose button names the controller prompts use.
+    buttons: store::Buttons,
     /// Open View options on the next frame, from Menu or M.
     open_menu: bool,
+    /// The Options level open in place of the first, if any.
+    submenu: Option<menu::Submenu>,
+    /// The row that opened `submenu`, to land on when going back.
+    menu_return: Option<Id>,
+    /// Focus to move to in Options this frame.
+    menu_focus: Option<Id>,
+    /// An arrow, Home or End for Options, set aside before egui sees it.
+    menu_step: Option<Action>,
+    /// Options was drawn last frame, so keys and buttons go to it.
+    menu_shown: bool,
+    /// Back was pressed on Options' first level.
+    menu_close: bool,
     /// Focus View options' first item, as it was opened without the mouse.
     focus_menu: bool,
     /// Wheel travel over the platform carousel not yet a whole step.
     platform_wheel: f32,
+    /// The platform the strip centers on while no platform is open.
+    strip_anchor: usize,
     lib: Box<Library>,
     scan: Option<Receiver<Loaded>>,
     saving: Option<store::PendingSave>,
@@ -247,16 +267,28 @@ impl App {
         theme::apply(ctx, accent, appearance);
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
         let cover_size = store::saved_cover_size(&location);
+        let buttons = store::saved_buttons(&location);
+        let (custom, skipped) = (location.root())
+            .map(|root| logos::custom_logos(&root))
+            .unwrap_or_default();
         let (bg_notices_tx, bg_notices_rx) = mpsc::channel();
         Self {
             location,
             pacer: pacing::Pacer::default(),
-            marks: logos::Marks::default(),
+            marks: logos::Marks::new(custom),
             page_icons: logos::page_icons(ctx),
             cover_size,
+            buttons,
             open_menu: false,
+            submenu: None,
+            menu_return: None,
+            menu_focus: None,
+            menu_step: None,
+            menu_shown: false,
+            menu_close: false,
             focus_menu: false,
             platform_wheel: 0.,
+            strip_anchor: 0,
             lib: Box::default(),
             scan: None,
             saving: None,
@@ -300,7 +332,8 @@ impl App {
             cursor: Cursor::default(),
             trust_selected: false,
             settings: None,
-            message: None,
+            message: (!skipped.is_empty())
+                .then(|| format!("Some custom logos were skipped:\n{}", skipped.join("\n"))),
             confirm: None,
             trusted: HashSet::new(),
             trusted_args: HashSet::new(),
@@ -351,12 +384,11 @@ impl App {
             .save(view, choice);
     }
 
-    /// A console's or store's tab has only its own games.
+    /// A console or store has only its own games.
     pub(super) fn many_sources(&self) -> bool {
         self.scope
-            .platform
-            .as_ref()
-            .is_none_or(|platform| self.lib.pages.iter().any(|page| page.name == *platform))
+            .platform()
+            .is_none_or(|platform| self.lib.pages.iter().any(|page| page.name == platform))
     }
 
     pub(super) fn sort(&self) -> store::ViewSort {
@@ -364,7 +396,7 @@ impl App {
         saved.copied().unwrap_or_default()
     }
 
-    /// Opens a category and platform, back at the game last selected there.
+    /// Opens a destination, back at the game last selected there.
     pub(super) fn open(&mut self, scope: Scope) {
         if let Some(&index) = self.visible.get(self.cursor.pos) {
             let game = self.lib.games[index].saved_as();
@@ -385,21 +417,12 @@ impl App {
         self.cursor.reveal_platform = true;
     }
 
-    pub(super) fn open_category(&mut self, category: Category) {
-        let platform = self.scope.platform.clone();
-        self.open(Scope { category, platform });
-    }
-
-    pub(super) fn open_platform(&mut self, platform: Option<String>) {
-        let category = self.scope.category;
-        self.open(Scope { category, platform });
-    }
-
     /// LB and RB: the platform before or after the open one.
     pub(super) fn step_platform(&mut self, step: isize) {
         let platforms: Vec<_> = self.platforms.iter().map(String::as_str).collect();
-        let platform = scope::step_platform(&platforms, self.scope.platform.as_deref(), step);
-        self.open_platform(platform);
+        if let Some(platform) = scope::step_platform(&platforms, self.scope.platform(), step) {
+            self.open(Scope::Platform(platform));
+        }
     }
 
     pub(super) fn set_sort(&mut self, sort: store::ViewSort) {
@@ -505,10 +528,9 @@ impl App {
                                 self.notice = Some(import_notice(&self.lib, &lib, report));
                                 self.settings = None;
                                 self.query.clear();
-                                self.scope = Scope {
-                                    platform: add_view.map(Into::into),
-                                    ..Scope::default()
-                                };
+                                self.scope = add_view
+                                    .map(|view| Scope::Platform(view.into()))
+                                    .unwrap_or_default();
                             } else if lib.restored {
                                 self.backups = None;
                                 self.restore = None;
@@ -622,10 +644,10 @@ impl App {
                     self.platforms = (self.lib.pages.iter().map(|page| page.name.clone()))
                         .chain(consoles.into_iter().chain(windows).map(String::from))
                         .collect();
-                    if let Some(platform) = &self.scope.platform
-                        && !self.platforms.contains(platform)
+                    if let Some(platform) = self.scope.platform()
+                        && !self.platforms.iter().any(|p| p == platform)
                     {
-                        self.scope.platform = None;
+                        self.scope = Scope::default();
                     }
                     self.filter_games();
                     if let Some(path) = selected {
@@ -747,6 +769,11 @@ impl App {
             }
         }
         self.lib.arrange(self.scope.view(), &mut self.visible);
+        if self.scope.favorites_first() {
+            // Stable, so each group keeps the platform's sort.
+            let games = &self.lib.games;
+            self.visible.sort_by_key(|&i| !games[i].favorite);
+        }
         self.keep_ticks_in_view();
         self.reset_scroll = true;
         self.cursor.pos = 0;
@@ -758,8 +785,9 @@ impl App {
         // Right-clicking empty space opens View options for the library alone.
         if self.scan.is_none() {
             let mut actions = GameActions::default();
-            ui.interact(ui.max_rect(), Id::new("library background"), Sense::click())
-                .context_menu(|ui| self.options_menu(ui, None, &mut actions));
+            let background =
+                ui.interact(ui.max_rect(), Id::new("library background"), Sense::click());
+            self.context_menu(&background, None, &mut actions);
             self.apply_game_actions(ui.ctx(), actions);
         }
         self.library_status(ui);
@@ -823,7 +851,7 @@ impl App {
                     ui.label(RichText::new("Looking for emulators and games…").font(theme::semibold(15.)));
                 } else if !self.query.trim().is_empty() {
                     ui.heading("No matching games");
-                    ui.colored_label(c.muted, match &self.scope.platform {
+                    ui.colored_label(c.muted, match self.scope.platform() {
                         Some(platform) => format!("Try another title on {platform}."),
                         None => "Try another title.".into(),
                     });
@@ -869,26 +897,27 @@ impl App {
                     // Hidden would be empty too, so lead to Settings instead.
                     let everything = self.scope == Scope::default();
                     let turned_off = everything && self.hidden == 0 && !self.lib.off.is_empty();
-                    let page = self.scope.platform.as_ref().is_some_and(|name| {
-                        self.lib.pages.iter().any(|page| page.name == *name)
+                    let page = self.scope.platform().is_some_and(|name| {
+                        self.lib.pages.iter().any(|page| page.name == name)
                     });
-                    let title = match (self.scope.category, &self.scope.platform) {
-                        (Category::Favorites, None) => "No favorites yet".into(),
-                        (Category::Favorites, Some(platform)) => format!("No {platform} favorites"),
-                        (Category::Hidden, None) => "No hidden games".into(),
-                        (Category::Hidden, Some(platform)) => format!("No hidden {platform} games"),
-                        (Category::All, _) if page => "Nothing to show on this page".into(),
-                        (Category::All, _) => "No visible games".into(),
-                    };
-                    let tip = match self.scope.category {
-                        Category::Favorites => "Right-click a game or press F to add it here.",
-                        Category::Hidden => "Games you hide will appear here.",
-                        Category::All if page => "Right-click a game and choose Move to page.",
-                        Category::All if turned_off => "Enable a source in Settings.",
-                        Category::All if !self.lib.off.is_empty() => {
-                            "Check Hidden or enable a source in Settings."
+                    let (title, tip) = match &self.scope {
+                        Scope::Category(Category::Favorites) => (
+                            "No favorites yet",
+                            "Right-click a game or press F to add it here.",
+                        ),
+                        Scope::Category(Category::Hidden) => {
+                            ("No hidden games", "Games you hide will appear here.")
                         }
-                        Category::All => "Check Hidden or add a games folder.",
+                        Scope::Platform(_) if page => (
+                            "Nothing to show on this page",
+                            "Right-click a game and choose Move to page.",
+                        ),
+                        _ if turned_off => ("No visible games", "Enable a source in Settings."),
+                        _ if !self.lib.off.is_empty() => (
+                            "No visible games",
+                            "Check Hidden or enable a source in Settings.",
+                        ),
+                        _ => ("No visible games", "Check Hidden or add a games folder."),
                     };
                     ui.heading(title);
                     ui.colored_label(c.muted, tip);
@@ -902,10 +931,11 @@ impl App {
                         .clicked()
                     {
                         self.query.clear();
-                        self.open(Scope {
-                            category: if everything { Category::Hidden } else { Category::All },
-                            platform: None,
-                        });
+                        self.open(Scope::Category(if everything {
+                            Category::Hidden
+                        } else {
+                            Category::All
+                        }));
                     }
                 }
             });
@@ -920,9 +950,7 @@ impl App {
         // Keep row heights stable while images arrive. A single console can
         // use its usual box shape without disturbing the mixed library grid.
         let (pitch, ratio) = match self.lib.games[self.visible[0]].system {
-            system if self.scope.platform.as_deref() != Some(catalog::system_name(system)) => {
-                (172., 1.33)
-            }
+            system if self.scope.platform() != Some(catalog::system_name(system)) => (172., 1.33),
             "snes" | "n64" => (265., 0.72),
             "ps1" | "dreamcast" | "nds" | "n3ds" | "gb" | "gbc" | "gba" => (215., 1.0),
             // Steam's and Microsoft's posters are 2:3, GOG Galaxy's 342x482.
@@ -940,7 +968,7 @@ impl App {
             };
         let columns = ((width + gap) / pitch).floor().max(1.) as usize;
         let w = (width + gap) / columns as f32 - gap;
-        let h = (w * ratio).round() + CARD_TEXT;
+        let h = CARD_ROOM + (w * ratio).round() + CARD_TEXT;
         // Full width, so the bar sits in the gutter and not on the last column.
         let mut scroll = ScrollArea::vertical()
             .id_salt("games")
@@ -982,8 +1010,8 @@ impl App {
                         break;
                     };
                     let card = Rect::from_min_size(
-                        rect.min + vec2(col as f32 * (w + gap), 0.),
-                        vec2(w, h),
+                        rect.min + vec2(col as f32 * (w + gap), CARD_ROOM),
+                        vec2(w, h - CARD_ROOM),
                     );
                     if self.carry.as_ref().is_some_and(|c| c.index == index) {
                         let game = &self.lib.games[index];
@@ -1046,9 +1074,7 @@ impl App {
                         continue;
                     }
                     if self.scan.is_none() {
-                        response.context_menu(|ui| {
-                            self.game_context_menu(ui, index, &mut actions);
-                        });
+                        self.context_menu(&response, Some(index), &mut actions);
                     }
                     if self.cursor.area == Area::Mouse && response.hovered() && self.carry.is_none()
                     {
@@ -1058,7 +1084,8 @@ impl App {
             }
         });
         self.cursor.scrolled(result.state.offset.y);
-        self.carry_card(ui, result.inner_rect, columns, vec2(w, h), pitch);
+        let card = vec2(w, h - CARD_ROOM);
+        self.carry_card(ui, result.inner_rect, columns, card, pitch);
         self.apply_game_actions(ui.ctx(), actions);
     }
 
@@ -1672,7 +1699,7 @@ impl App {
         let screen = ctx.content_rect();
         let p = ctx.layer_painter(LayerId::background());
         theme::paint_vertical_gradient(&p, screen, c.canvas_top, c.canvas_bottom);
-        let tint = match self.platform_mark(self.scope.platform.as_deref()) {
+        let tint = match self.platform_mark(self.scope.platform()) {
             Some(bar::Mark::Platform(platform)) => logos::brand_or(&platform, c.ambient),
             _ => c.ambient,
         };
@@ -1697,6 +1724,11 @@ impl App {
             ctx.all_styles_mut(|style| style.animation_time = animation_time);
         }
         self.check_startup();
+        // Options draws itself again below if it is still open.
+        self.menu_shown = false;
+        if !Popup::is_any_open(ctx) {
+            self.submenu = None;
+        }
         if self.cover_picker.is_some() {
             if self.input.pending.take() == Some(Action::Back) {
                 self.cover_picker = None;
@@ -1711,16 +1743,17 @@ impl App {
             self.open_at_sign_in = None;
         }
         self.backdrop(ctx);
-        TopBottomPanel::bottom("bar")
-            .exact_height(bar::BAR_HEIGHT)
-            .resizable(false)
-            .frame(
-                Frame::new()
-                    .fill(colors().panel_bottom.gamma_multiply(0.6))
-                    .inner_margin(Margin::symmetric(16, 0)),
-            )
-            .show(ctx, |ui| self.bottom_bar(ui));
+        // Settings is a screen of its own: no platform bar or library tools.
         if self.settings.is_none() {
+            TopBottomPanel::bottom("bar")
+                .exact_height(bar::BAR_HEIGHT)
+                .resizable(false)
+                .frame(
+                    Frame::new()
+                        .fill(colors().panel_bottom.gamma_multiply(0.6))
+                        .inner_margin(Margin::symmetric(16, 0)),
+                )
+                .show(ctx, |ui| self.bottom_bar(ui));
             self.selection_bar(ctx);
         }
         TopBottomPanel::top("header")
@@ -1737,7 +1770,10 @@ impl App {
                 bottom: 12,
             }))
             .show(ctx, |ui| {
-                if self.settings.is_none() && self.cursor.area != Area::Mouse {
+                if self.settings.is_none()
+                    && self.cursor.area != Area::Mouse
+                    && !Popup::is_any_open(ui.ctx())
+                {
                     self.hints(ui);
                 }
                 if let Some(tab) = self.settings {

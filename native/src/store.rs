@@ -103,6 +103,44 @@ impl CoverSize {
     }
 }
 
+/// Whose button names and symbols the controller prompts show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Buttons {
+    /// Xbox for a Microsoft controller, neutral shapes for any other.
+    #[default]
+    Automatic,
+    Xbox,
+    PlayStation,
+    Nintendo,
+}
+
+impl Buttons {
+    pub const ALL: [Self; 4] = [
+        Self::Automatic,
+        Self::Xbox,
+        Self::PlayStation,
+        Self::Nintendo,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Automatic => "Automatic",
+            Self::Xbox => "Xbox",
+            Self::PlayStation => "PlayStation",
+            Self::Nintendo => "Nintendo",
+        }
+    }
+
+    fn saved(self) -> Option<&'static str> {
+        match self {
+            Self::Automatic => None,
+            Self::Xbox => Some("xbox"),
+            Self::PlayStation => Some("playstation"),
+            Self::Nintendo => Some("nintendo"),
+        }
+    }
+}
+
 /// What can be chosen for each view, or for the whole app.
 pub enum ViewChoice {
     Layout(ViewLayout),
@@ -110,6 +148,7 @@ pub enum ViewChoice {
     Accent([u8; 3]),
     Appearance(Appearance),
     CoverSize(CoverSize),
+    Buttons(Buttons),
 }
 
 pub const VIEWS: [&str; 3] = ["All games", "Favorites", "Hidden"];
@@ -467,6 +506,9 @@ impl ViewSaver {
                                     db.save_appearance(appearance)
                                 }
                                 ViewChoice::CoverSize(size) => db.save_cover_size(size),
+                                ViewChoice::Buttons(buttons) => {
+                                    db.save_setting("buttons", buttons.saved())
+                                }
                             };
                             if let Err(err) = saved {
                                 let _ = report.send(err.to_string());
@@ -526,6 +568,15 @@ pub fn saved_appearance(location: &Location) -> Appearance {
 pub fn saved_cover_size(location: &Location) -> CoverSize {
     let path = location.root().map(|root| root.join("library.sqlite3"));
     path.and_then(|path| Store::reader(&path).ok()?.cover_size().ok())
+        .unwrap_or_default()
+}
+
+pub fn saved_buttons(location: &Location) -> Buttons {
+    let path = location.root().map(|root| root.join("library.sqlite3"));
+    let saved = path.and_then(|path| Store::reader(&path).ok()?.setting("buttons").ok()?);
+    // Anything unknown, as from a newer version, falls back to Automatic.
+    (Buttons::ALL.into_iter())
+        .find(|buttons| buttons.saved().is_some() && buttons.saved() == saved.as_deref())
         .unwrap_or_default()
 }
 
@@ -1089,16 +1140,26 @@ impl Store {
         Ok(())
     }
 
-    pub fn cover_size(&self) -> Result<CoverSize> {
-        let saved: Option<String> = self
+    fn setting(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
             .0
-            .query_row(
-                "SELECT value FROM settings WHERE id='cover_size'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(match saved.as_deref() {
+            .query_row("SELECT value FROM settings WHERE id=?", [id], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// Saves a choice; `None` is the default, kept by saving nothing.
+    fn save_setting(&self, id: &str, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(value) => self
+                .0
+                .execute("INSERT OR REPLACE INTO settings VALUES (?,?)", [id, value]),
+            None => self.0.execute("DELETE FROM settings WHERE id=?", [id]),
+        }?;
+        Ok(())
+    }
+
+    pub fn cover_size(&self) -> Result<CoverSize> {
+        Ok(match self.setting("cover_size")?.as_deref() {
             Some("small") => CoverSize::Small,
             Some("large") => CoverSize::Large,
             _ => CoverSize::Medium,
@@ -1111,16 +1172,7 @@ impl Store {
             CoverSize::Medium => None,
             CoverSize::Large => Some("large"),
         };
-        if let Some(value) = value {
-            self.0.execute(
-                "INSERT OR REPLACE INTO settings VALUES ('cover_size',?)",
-                [value],
-            )?;
-        } else {
-            self.0
-                .execute("DELETE FROM settings WHERE id='cover_size'", [])?;
-        }
-        Ok(())
+        self.save_setting("cover_size", value)
     }
 
     /// The views that don't use the default.

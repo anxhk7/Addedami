@@ -26,9 +26,26 @@ impl App {
         let trust = self.confirm.is_some();
         let keyboard = !blocked && (trust || focused.is_none());
         self.input.read(raw, &mut self.cursor, keyboard);
+        if blocked && self.menu_shown && Popup::is_any_open(ctx) {
+            return self.menu_controls(ctx, raw);
+        }
         if blocked {
             let settings_only = self.settings.is_some() && !self.dialog_open(ctx);
-            let mut close = self.input.pending.take() == Some(Action::Back);
+            let pending = self.input.pending.take();
+            let mut close = pending == Some(Action::Back);
+            // Settings and dialogs: a controller walks their controls as the
+            // arrow keys and Enter do.
+            if let Some(key) = pending.and_then(arrow_or_enter)
+                && raw.focused
+            {
+                if settings_only && focused.is_none() && key != Key::Enter {
+                    let tab = self.settings.unwrap_or(SettingsTab::General);
+                    let target = settings::focus_target(ctx, tab);
+                    ctx.memory_mut(|m| m.request_focus(target));
+                } else {
+                    press(raw, key);
+                }
+            }
             if settings_only && raw.focused {
                 raw.events.retain(|event| {
                     if matches!(
@@ -110,6 +127,68 @@ impl App {
             && let Some(id) = focused
         {
             ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+    }
+
+    /// Keys and buttons while Options is open. Only the menu moves: arrows
+    /// are taken out before egui's own focus search, which spans every layer,
+    /// could reach the library behind it.
+    fn menu_controls(&mut self, ctx: &Context, raw: &mut RawInput) {
+        use Action::*;
+        let submenu = self.submenu.is_some();
+        let mut step = None;
+        let mut back = false;
+        if raw.focused {
+            raw.events.retain(|event| {
+                let Event::Key {
+                    key,
+                    pressed,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                if !modifiers.is_none() {
+                    return true;
+                }
+                let action = match key {
+                    Key::ArrowUp => Up,
+                    Key::ArrowDown => Down,
+                    Key::Home => First,
+                    Key::End => Last,
+                    Key::ArrowLeft => Left,
+                    Key::ArrowRight => Right,
+                    // Escape closes every level at once in egui.
+                    Key::Escape if submenu => Back,
+                    _ => return true,
+                };
+                if *pressed {
+                    match action {
+                        Left | Back => back = submenu,
+                        Right => {}
+                        _ => step = Some(action),
+                    }
+                }
+                false
+            });
+        }
+        match self.input.pending.take() {
+            Some(action @ (Up | Down | First | Last)) => step = Some(action),
+            Some(Accept) => press(raw, Key::Enter),
+            Some(Left) => back = submenu,
+            Some(Back) => back = true,
+            // The button that opened it closes it.
+            Some(Menu) => self.menu_close = true,
+            _ => {}
+        }
+        self.menu_step = step;
+        if back {
+            self.menu_back();
+        }
+        if std::mem::take(&mut self.menu_close) {
+            Popup::close_all(ctx);
+            self.submenu = None;
         }
     }
 
@@ -245,55 +324,47 @@ impl App {
     /// What the keys and buttons do here, over the library's lower right
     /// corner while the keyboard or a controller is in use.
     pub(super) fn hints(&self, ui: &Ui) {
+        use glyphs::Pad;
         let in_bar = self.cursor.area == Area::Bar;
         let gamepad = self.cursor.gamepad;
-        let key = |keyboard, pad| if gamepad { pad } else { keyboard };
-        let other_layout = if self.layout() == store::ViewLayout::Carousel {
-            "Grid"
-        } else {
-            "Carousel"
+        let key = |keyboard, pad| {
+            if gamepad {
+                Prompt::Pad(pad)
+            } else {
+                Prompt::Key(keyboard)
+            }
         };
+        // Only what is worth knowing at a glance; the rest is in Options.
         let mut hints = vec![];
         if in_bar {
-            hints.push((key("Enter", "A"), "Open"));
-            hints.push((key("Esc", "B"), "Games"));
-        } else {
-            if let Some(&index) = self.visible.get(self.cursor.pos) {
-                hints.push((
-                    key("Enter", "A"),
-                    match &self.selection {
-                        None => "Play",
-                        Some(s) if s.ticked.contains(&index) => "Deselect",
-                        Some(_) => "Select",
-                    },
-                ));
-                if self.selection.is_none() {
-                    let favorite = self.lib.games[index].favorite;
-                    hints.push((
-                        key("F", "X"),
-                        if favorite { "Unfavorite" } else { "Favorite" },
-                    ));
-                }
-            }
-            hints.push((key("Ctrl+F", "Y"), "Search"));
-            hints.push((key("M", "Menu"), "Options"));
-            if !self.lib.recovery_needed {
-                hints.push((key("V", "View"), other_layout));
-            }
-            if !gamepad && self.own_order() && self.visible.len() > 1 {
-                hints.push(("Alt + arrows", "Move"));
-            }
+            hints.push((key("Enter", Pad::South), "Open"));
+        } else if let Some(&index) = self.visible.get(self.cursor.pos) {
             hints.push((
-                key("Esc", "B"),
-                if self.selection.is_some() {
-                    "Stop selecting"
-                } else if self.query.is_empty() {
-                    "Platforms"
-                } else {
-                    "Clear search"
+                key("Enter", Pad::South),
+                match &self.selection {
+                    None => "Play",
+                    Some(s) if s.ticked.contains(&index) => "Deselect",
+                    Some(_) => "Select",
                 },
             ));
+            if self.selection.is_none() {
+                let favorite = self.lib.games[index].favorite;
+                hints.push((
+                    key("F", Pad::West),
+                    if favorite { "Unfavorite" } else { "Favorite" },
+                ));
+                hints.push((key("M", Pad::Start), "Options"));
+            } else {
+                hints.push((key("Esc", Pad::East), "Stop selecting"));
+            }
+            if !gamepad && self.own_order() && self.visible.len() > 1 {
+                hints.push((Prompt::Key("Alt + arrows"), "Move"));
+            }
         }
+        if hints.is_empty() {
+            return;
+        }
+        let family = self.family();
         let c = colors();
         egui::Area::new(Id::new("hints"))
             .order(Order::Foreground)
@@ -308,8 +379,8 @@ impl App {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(12., 0.);
-                            for (button, description) in hints {
-                                hint(ui, button, description);
+                            for (prompt, description) in hints {
+                                hint(ui, prompt, family, description);
                             }
                         });
                     });
@@ -317,35 +388,82 @@ impl App {
     }
 }
 
+enum Prompt {
+    Key(&'static str),
+    Pad(glyphs::Pad),
+}
+
 /// A key or button and what it does.
-fn hint(ui: &mut Ui, button: &str, description: &str) {
+fn hint(ui: &mut Ui, prompt: Prompt, family: glyphs::Family, description: &str) {
     let c = colors();
-    let key = ui
-        .painter()
-        .layout_no_wrap(button.into(), theme::semibold(11.5), c.glow);
     let label = ui
         .painter()
-        .layout_no_wrap(description.into(), FontId::proportional(13.), c.muted);
-    let key_width = key.size().x + 14.;
+        .layout_no_wrap(description.into(), FontId::proportional(13.), c.text);
+    let key = match &prompt {
+        Prompt::Key(key) => Some(ui.painter().layout_no_wrap(
+            (*key).into(),
+            theme::semibold(11.5),
+            c.text,
+        )),
+        Prompt::Pad(_) => None,
+    };
+    let key_width = match (&prompt, &key) {
+        (Prompt::Pad(pad), _) => glyphs::width(*pad, 20.),
+        (_, Some(key)) => key.size().x + 14.,
+        _ => 0.,
+    };
     let size = vec2(key_width + 6. + label.size().x, 23.);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let badge = theme::snap_rect(ui.painter(), rect.with_max_x(rect.left() + key_width));
     let p = ui.painter();
-    p.rect(
-        badge,
-        6,
-        c.surface,
-        Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.42)),
-        StrokeKind::Inside,
-    );
-    p.galley(
-        theme::snap_pos(p, badge.center() - key.size() / 2.),
-        key,
-        c.glow,
-    );
+    match (prompt, key) {
+        (Prompt::Pad(pad), _) => {
+            let glyph = Rect::from_center_size(badge.center(), vec2(key_width, 20.));
+            glyphs::paint(p, glyph, family, pad, c.text);
+        }
+        (_, Some(key)) => {
+            p.rect_stroke(
+                badge,
+                6,
+                Stroke::new(1_f32, c.muted.gamma_multiply(0.6)),
+                StrokeKind::Inside,
+            );
+            p.galley(
+                theme::snap_pos(p, badge.center() - key.size() / 2.),
+                key,
+                c.text,
+            );
+        }
+        _ => {}
+    }
     p.galley(
         theme::snap_pos(p, badge.right_center() + vec2(6., -label.size().y / 2.)),
         label,
-        c.muted,
+        c.text.gamma_multiply(0.85),
     );
+}
+
+/// The key a controller's move or A stands for in Settings and dialogs.
+fn arrow_or_enter(action: Action) -> Option<Key> {
+    Some(match action {
+        Action::Up => Key::ArrowUp,
+        Action::Down => Key::ArrowDown,
+        Action::Left => Key::ArrowLeft,
+        Action::Right => Key::ArrowRight,
+        Action::Accept => Key::Enter,
+        _ => return None,
+    })
+}
+
+/// Presses and releases `key` as if typed, for egui to handle this frame.
+fn press(raw: &mut RawInput, key: Key) {
+    for pressed in [true, false] {
+        raw.events.push(Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+    }
 }

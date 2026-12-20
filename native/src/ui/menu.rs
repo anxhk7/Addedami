@@ -1,66 +1,106 @@
-//! View options: one menu for the selected game and the library's look. It
-//! opens from its button, from a right-click, and from Menu or M.
+//! Options: one menu for the selected game and the library's look. It opens
+//! from its button, from a right-click, and from Menu or M.
+//!
+//! Its submenus open in place, one level at a time, as on a console: the
+//! menu stays one list in one scroll area that a controller can walk, and
+//! never spills off a small window.
 use super::*;
 use crate::store::{CoverSize, ViewLayout, ViewSort};
 
-const VIEW_OPTIONS: &str = "view options";
+pub(super) const OPTIONS: &str = "view options";
+
+/// A level of Options below the first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Submenu {
+    More,
+    Customize,
+    MoveToPage,
+    StartWith,
+    Sort,
+    Filters,
+    CoverSize,
+}
+
+impl Submenu {
+    fn label(self) -> &'static str {
+        match self {
+            Self::More => "More actions",
+            Self::Customize => "Customize",
+            Self::MoveToPage => "Move to page",
+            Self::StartWith => "Start with",
+            Self::Sort => "Sort by",
+            Self::Filters => "Filters",
+            Self::CoverSize => "Cover size",
+        }
+    }
+
+    fn parent(self) -> Option<Self> {
+        match self {
+            Self::MoveToPage => Some(Self::Customize),
+            Self::StartWith => Some(Self::More),
+            _ => None,
+        }
+    }
+
+    /// Whether it lists the selected game's actions.
+    fn for_game(self) -> bool {
+        matches!(
+            self,
+            Self::More | Self::Customize | Self::MoveToPage | Self::StartWith
+        )
+    }
+}
 
 impl App {
-    pub(super) fn view_options_button(&mut self, ui: &mut Ui, size: Vec2, compact: bool) {
+    pub(super) fn view_options_button(&mut self, ui: &mut Ui, size: Vec2) {
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "View options"));
+        let response = response
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text("Options");
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Options"));
         let c = colors();
-        let open = Popup::is_id_open(ui.ctx(), Id::new(VIEW_OPTIONS));
+        let open = Popup::is_id_open(ui.ctx(), Id::new(OPTIONS));
         let lit = open || response.hovered() || response.has_focus();
-        let p = ui.painter();
-        p.rect(
-            rect,
-            10,
-            if lit {
-                c.hovered.gamma_multiply(0.5)
-            } else {
-                Color32::TRANSPARENT
-            },
-            Stroke::new(1_f32, c.outline.gamma_multiply(if lit { 1. } else { 0.8 })),
-            StrokeKind::Inside,
-        );
-        let icon = if compact {
-            rect.center()
-        } else {
-            rect.left_center() + vec2(20., 0.)
-        };
-        bar::paint_menu_icon(p, theme::snap_pos(p, icon), c.text);
-        if !compact {
-            let text = Rect::from_min_max(pos2(rect.left() + 38., rect.top()), rect.max);
-            header::title_semibold(p, text, "View options", c.text, 14.5);
+        let p = ui.painter().clone();
+        if lit {
+            p.rect_filled(rect, 10, c.hovered.gamma_multiply(0.5));
         }
-        let response = if compact {
-            response.on_hover_text("View options")
+        let glyph = Rect::from_center_size(rect.center(), Vec2::splat(24.));
+        // The button that opens it: Menu, Options or Plus with a controller.
+        if self.cursor.gamepad && self.cursor.area != Area::Mouse {
+            glyphs::paint(&p, glyph, self.family(), glyphs::Pad::Start, c.text);
         } else {
-            response
-        };
+            self.icon(&p, "menu", glyph, c.text);
+        }
         if std::mem::take(&mut self.open_menu) {
             self.focus_menu = true;
-            Popup::open_id(ui.ctx(), Id::new(VIEW_OPTIONS));
+            self.submenu = None;
+            Popup::open_id(ui.ctx(), Id::new(OPTIONS));
         }
         let game = self.visible.get(self.cursor.pos).copied();
         let mut actions = GameActions::default();
         Popup::menu(&response)
-            .id(Id::new(VIEW_OPTIONS))
+            .id(Id::new(OPTIONS))
             .align(RectAlign::BOTTOM_END)
+            // Opening a submenu is a click inside; only one outside closes it.
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| self.options_menu(ui, game, &mut actions));
         self.apply_game_actions(ui.ctx(), actions);
     }
 
     /// Right-clicking a game shows the same menu, for that game.
-    pub(super) fn game_context_menu(
+    pub(super) fn context_menu(
         &mut self,
-        ui: &mut Ui,
-        index: usize,
+        response: &Response,
+        game: Option<usize>,
         actions: &mut GameActions,
     ) {
-        self.options_menu(ui, Some(index), actions);
+        if response.secondary_clicked() {
+            self.submenu = None;
+        }
+        Popup::context_menu(response)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| self.options_menu(ui, game, actions));
     }
 
     pub(super) fn options_menu(
@@ -69,36 +109,200 @@ impl App {
         game: Option<usize>,
         actions: &mut GameActions,
     ) {
+        self.menu_shown = true;
         theme::menu(ui);
         ui.set_min_width(240.);
         let game = game
             .filter(|_| self.scan.is_none() && self.selection.is_none() && self.settings.is_none());
+        if game.is_none() && self.submenu.is_some_and(Submenu::for_game) {
+            self.submenu = None;
+        }
         // A small window scrolls the menu instead of cutting off its last items.
         let room = ui.ctx().content_rect().height() - 48.;
+        // egui sizes a popup by its last contents (or 400 px the first
+        // time), which would hold a long list to a short submenu's height.
+        ui.set_max_height(room);
         ScrollArea::vertical().max_height(room).show(ui, |ui| {
-            if let Some(index) = game {
-                section(ui, &self.lib.games[index].name);
-                self.main_actions(ui, index, actions);
-                // Submenus keep the first level short enough to read at a glance.
-                ui.menu_button("More actions", |ui| {
-                    theme::menu(ui);
-                    self.game_actions(ui, index, actions);
-                });
-                ui.menu_button("Customize", |ui| {
-                    theme::menu(ui);
-                    self.organize(ui, index, actions);
-                });
-                ui.separator();
+            match (self.submenu, game) {
+                (Some(submenu), _) => {
+                    let back = ui.add(
+                        Button::new(RichText::new(format!("‹   {}", submenu.label())).strong())
+                            .frame(false),
+                    );
+                    if back.clicked() {
+                        self.menu_back();
+                    }
+                    ui.separator();
+                    self.submenu_items(ui, submenu, game, actions);
+                }
+                (None, Some(index)) => {
+                    section(ui, &self.lib.games[index].name);
+                    self.main_actions(ui, index, actions);
+                    self.drill(ui, true, Submenu::More);
+                    self.drill(ui, true, Submenu::Customize);
+                    ui.separator();
+                    section(ui, "Library and view");
+                    self.library_options(ui);
+                }
+                (None, None) => {
+                    section(ui, "Library and view");
+                    self.library_options(ui);
+                }
             }
-            section(ui, "Library and view");
-            self.library_options(ui);
+            self.walk_menu(ui);
         });
+    }
+
+    fn submenu_items(
+        &mut self,
+        ui: &mut Ui,
+        submenu: Submenu,
+        game: Option<usize>,
+        actions: &mut GameActions,
+    ) {
+        match (submenu, game) {
+            (Submenu::More, Some(index)) => self.game_actions(ui, index, actions),
+            (Submenu::Customize, Some(index)) => self.organize(ui, index, actions),
+            (Submenu::MoveToPage, Some(index)) => {
+                if let Some(edits) = self.page_items(ui, index) {
+                    let path = self.lib.games[index].saved_as();
+                    actions.change = Some(Change::Edit(index, path, edits));
+                    ui.close();
+                }
+            }
+            (Submenu::StartWith, Some(index)) => {
+                let game = &self.lib.games[index];
+                if let Some(install) = game.install().map(|install| &self.lib.installs[install]) {
+                    launch::start_items(ui, game, install, |disc| {
+                        actions.start_with = Some((index, disc));
+                    });
+                }
+            }
+            (Submenu::Sort, _) => {
+                let mut sorts = vec![(ViewSort::Name, "A to Z"), (ViewSort::Own, "Your order")];
+                if self.many_sources() {
+                    sorts.push((ViewSort::Source, "By source"));
+                }
+                for (sort, label) in sorts {
+                    if ui
+                        .add(Button::selectable(self.sort() == sort, label))
+                        .clicked()
+                    {
+                        self.set_sort(sort);
+                        ui.close();
+                    }
+                }
+            }
+            (Submenu::Filters, _) => {
+                for (id, label) in library::KINDS {
+                    let shown = !self.lib.off.contains(id);
+                    if ui.add(Button::selectable(shown, label)).clicked() {
+                        let mut off = self.lib.off.clone();
+                        if shown {
+                            off.insert(id);
+                        } else {
+                            off.remove(id);
+                        }
+                        self.run(ui.ctx(), Change::Show(off));
+                        ui.close();
+                    }
+                }
+            }
+            (Submenu::CoverSize, _) => {
+                for size in [CoverSize::Small, CoverSize::Medium, CoverSize::Large] {
+                    if ui
+                        .add(Button::selectable(self.cover_size == size, size.label()))
+                        .clicked()
+                    {
+                        self.set_cover_size(size);
+                        ui.close();
+                    }
+                }
+            }
+            (_, None) => {}
+        }
+    }
+
+    /// A row that opens `to` in place of the list.
+    fn drill(&mut self, ui: &mut Ui, enabled: bool, to: Submenu) {
+        let response = ui.add_enabled(enabled, Button::new(to.label()).right_text("›"));
+        if response.clicked() {
+            self.submenu = Some(to);
+            self.menu_return = Some(response.id);
+            // Keys and buttons go on to the first item; a click leaves focus be.
+            self.focus_menu = !ui.input(|i| i.pointer.any_click());
+        }
+    }
+
+    /// One level up, back on the row that opened this one; or closed.
+    pub(super) fn menu_back(&mut self) {
+        match self.submenu.take() {
+            Some(submenu) => {
+                self.submenu = submenu.parent();
+                self.menu_focus = self.menu_return.take();
+                self.focus_menu = self.menu_focus.is_none();
+            }
+            None => self.menu_close = true,
+        }
+    }
+
+    /// Moves focus along the menu for the keys and buttons `read_controls`
+    /// set aside, and keeps the focused item in sight. Only this menu's items
+    /// can take focus, so nothing behind it moves.
+    fn walk_menu(&mut self, ui: &mut Ui) {
+        // egui lays a new popup out once unseen, with its rows disabled:
+        // keep any request for the frame that shows them.
+        if ui.is_sizing_pass() {
+            return;
+        }
+        let width = ui.min_rect().width();
+        let wide: Vec<(Id, Rect)> = ui.ctx().viewport(|viewport| {
+            (viewport.this_pass.widgets.get_layer(ui.layer_id()))
+                // The scroll bar is narrow; the menu's rows span its width.
+                .filter(|w| w.enabled && w.sense.is_focusable() && w.rect.width() > width * 0.6)
+                .map(|w| (w.id, w.rect))
+                .collect()
+        });
+        // The popup and its scroll area take clicks too; a row holds no other.
+        let mut items: Vec<(Id, Rect)> = (wide.iter().copied())
+            .filter(|(id, rect)| {
+                !wide
+                    .iter()
+                    .any(|(other, inner)| other != id && rect.contains_rect(*inner))
+            })
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        items.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+        let focused = ui.memory(|m| m.focused());
+        let at = items.iter().position(|item| Some(item.0) == focused);
+        let target = if let Some(id) = self.menu_focus.take() {
+            items.iter().position(|item| item.0 == id)
+        } else if std::mem::take(&mut self.focus_menu) {
+            // The first item, past the row that leads back.
+            Some(usize::from(self.submenu.is_some()).min(items.len().saturating_sub(1)))
+        } else {
+            let last = items.len().checked_sub(1);
+            match (self.menu_step.take(), at) {
+                (Some(Action::Up), Some(at)) => Some(at.saturating_sub(1)),
+                (Some(Action::Down), Some(at)) => Some((at + 1).min(last.unwrap_or(0))),
+                (Some(Action::First), _) => Some(0),
+                (Some(Action::Last), _) => last,
+                // Nothing focused yet, as after opening it with the mouse.
+                (Some(Action::Up | Action::Down), None) => Some(0),
+                _ => None,
+            }
+        };
+        if let Some(&(id, rect)) = target.and_then(|i| items.get(i)) {
+            ui.memory_mut(|m| m.request_focus(id));
+            ui.scroll_to_rect(rect, None);
+        }
     }
 
     /// What most visits to the menu are for: play, look closer, or favorite.
     fn main_actions(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
         let launch = ui.button("Launch game");
-        self.focus_first(&launch);
         if launch.clicked() {
             actions.clicked = Some(index);
             ui.close();
@@ -124,6 +328,10 @@ impl App {
     fn game_actions(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
         let game = &self.lib.games[index];
         let install = game.install().map(|install| &self.lib.installs[install]);
+        // Whether a shortcut can start it without extracting first.
+        let direct =
+            install.map(|install| game.archive.as_ref().is_none_or(|m| m.direct(install.emu)));
+        let discs = !game.discs.is_empty();
         if ui
             .add_enabled(game.system != "microsoft", Button::new("Show in folder"))
             .on_disabled_hover_text("Windows keeps Store games' files out of sight.")
@@ -132,10 +340,11 @@ impl App {
             actions.show_in_folder = Some(index);
             ui.close();
         }
-        if let Some(install) = install {
-            launch::start_menu(ui, game, install, |disc| {
-                actions.start_with = Some((index, disc));
-            });
+        if let Some(direct) = direct {
+            if discs {
+                self.drill(ui, true, Submenu::StartWith);
+            }
+            let game = &self.lib.games[index];
             if ui
                 .add_enabled(!self.lib.recovery_needed, Button::new("Launch settings…"))
                 .clicked()
@@ -143,7 +352,6 @@ impl App {
                 self.launch_editor = Some((index, game.launch.clone()));
                 ui.close();
             }
-            let direct = game.archive.as_ref().is_none_or(|m| m.direct(install.emu));
             if ui
                 .add_enabled(
                     self.shortcut.is_none() && direct,
@@ -159,7 +367,8 @@ impl App {
                 self.matching = Some(MatchDialog::Game(index));
                 ui.close();
             }
-        } else if game.program().is_some() {
+        } else if self.lib.games[index].program().is_some() {
+            let game = &self.lib.games[index];
             if ui.button("Launch as administrator").clicked() {
                 actions.run_as_admin = Some(index);
                 ui.close();
@@ -204,11 +413,7 @@ impl App {
             actions.change = Some(Change::Cover(index, game.saved_as(), None));
             ui.close();
         }
-        if let Some(edits) = self.page_menu(ui, index) {
-            let path = self.lib.games[index].saved_as();
-            actions.change = Some(Change::Edit(index, path, edits));
-            ui.close();
-        }
+        self.drill(ui, !self.lib.recovery_needed, Submenu::MoveToPage);
         let game = &self.lib.games[index];
         let mut edits = game.edits.clone();
         let hide = if game.hidden {
@@ -239,62 +444,16 @@ impl App {
         } else {
             "Switch to Carousel"
         };
-        let switch = ui.add_enabled(!locked, Button::new(other).shortcut_text("V"));
-        self.focus_first(&switch);
-        if switch.clicked() {
+        if ui
+            .add_enabled(!locked, Button::new(other).shortcut_text("V"))
+            .clicked()
+        {
             self.toggle_layout();
             ui.close();
         }
-        ui.add_enabled_ui(!locked, |ui| {
-            ui.menu_button("Sort by", |ui| {
-                theme::menu(ui);
-                let mut sorts = vec![(ViewSort::Name, "A to Z"), (ViewSort::Own, "Your order")];
-                if self.many_sources() {
-                    sorts.push((ViewSort::Source, "By source"));
-                }
-                for (sort, label) in sorts {
-                    if ui
-                        .add(Button::selectable(self.sort() == sort, label))
-                        .clicked()
-                    {
-                        self.set_sort(sort);
-                        ui.close();
-                    }
-                }
-            });
-        });
-        ui.add_enabled_ui(self.scan.is_none(), |ui| {
-            ui.menu_button("Filters", |ui| {
-                theme::menu(ui);
-                for (id, label) in library::KINDS {
-                    let shown = !self.lib.off.contains(id);
-                    if ui.add(Button::selectable(shown, label)).clicked() {
-                        let mut off = self.lib.off.clone();
-                        if shown {
-                            off.insert(id);
-                        } else {
-                            off.remove(id);
-                        }
-                        self.run(ui.ctx(), Change::Show(off));
-                        ui.close();
-                    }
-                }
-            });
-        });
-        ui.add_enabled_ui(!carousel, |ui| {
-            ui.menu_button("Cover size", |ui| {
-                theme::menu(ui);
-                for size in [CoverSize::Small, CoverSize::Medium, CoverSize::Large] {
-                    if ui
-                        .add(Button::selectable(self.cover_size == size, size.label()))
-                        .clicked()
-                    {
-                        self.set_cover_size(size);
-                        ui.close();
-                    }
-                }
-            });
-        });
+        self.drill(ui, !locked, Submenu::Sort);
+        self.drill(ui, self.scan.is_none(), Submenu::Filters);
+        self.drill(ui, !carousel, Submenu::CoverSize);
         let selecting = self.selection.is_some();
         if ui
             .add_enabled(
@@ -318,13 +477,6 @@ impl App {
         if issues > 0 && ui.button(format!("Scan notes ({issues})")).clicked() {
             self.open_scan_notes(ui.ctx());
             ui.close();
-        }
-    }
-
-    /// Opened from the keyboard or a controller, the menu starts on its first item.
-    fn focus_first(&mut self, item: &Response) {
-        if std::mem::take(&mut self.focus_menu) {
-            item.request_focus();
         }
     }
 

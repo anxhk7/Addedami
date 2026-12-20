@@ -11,19 +11,28 @@ macro_rules! images {
     ($folder:literal: $($id:literal)*) => {
         [$((
             $id,
+            concat!($folder, "/", $id),
             include_bytes!(concat!("../../assets/", $folder, "/", $id, ".png")).as_slice(),
         )),*]
     };
 }
 
+/// ID, texture key, PNG.
+type Bundled = (&'static str, &'static str, &'static [u8]);
+
 /// A console or store, as the header and the platform carousel show it.
 pub(super) struct Platform {
     pub id: &'static str,
-    /// The name the header shows beside the logo.
+    /// For tooltips and screen readers.
     pub full_name: &'static str,
+    /// The compact symbol the platform carousel shows.
     png: &'static [u8],
-    /// Draw the logo in its own colors when selected, not in `brand`.
+    /// The whole logo, wordmark included, for the header, and its key.
+    pub(super) full: (&'static str, &'static [u8]),
+    /// Draw the compact logo in its own colors when selected, not in `brand`.
     own_colors: bool,
+    /// Draw the full logo in its own colors, not in the text color.
+    full_colors: bool,
     /// Tints a one-color logo when selected, and the platform's background.
     brand: Option<Color32>,
 }
@@ -36,43 +45,56 @@ const fn rgb(hex: u32) -> Option<Color32> {
     ))
 }
 
-const PNGS: [(&str, &[u8]); 29] = images!["platforms":
+const PNGS: [Bundled; 29] = images!["platforms":
     "gamecube" "wii" "wiiu" "ps1" "ps2" "psp" "ps3" "saturn" "dreamcast" "xbox" "xbox360" "nes"
     "snes" "n64" "gb" "gbc" "gba" "nds" "n3ds" "genesis" "atari2600" "atari5200" "atari7800"
     "jaguar" "steam" "epic" "gog" "riot" "microsoft"
 ];
 
-/// By system ID: full name, whether the logo keeps its colors, and the brand color.
-const PLATFORMS: [(&str, &str, bool, Option<Color32>); 29] = [
-    ("gamecube", "Nintendo GameCube", false, rgb(0x6a4fd0)),
-    ("wii", "Nintendo Wii", true, None),
-    ("wiiu", "Nintendo Wii U", true, rgb(0x009ac7)),
-    ("ps1", "PlayStation", false, rgb(0x2a63c4)),
-    ("ps2", "PlayStation 2", true, rgb(0x2a63c4)),
-    ("psp", "PlayStation Portable", false, None),
-    ("ps3", "PlayStation 3", false, None),
-    ("saturn", "Sega Saturn", false, None),
-    ("dreamcast", "Sega Dreamcast", true, rgb(0xe2541c)),
-    ("xbox", "Xbox", true, rgb(0x6fb52c)),
-    ("xbox360", "Xbox 360", true, rgb(0x6fb52c)),
-    ("nes", "Nintendo Entertainment System", false, rgb(0xd9262c)),
-    ("snes", "Super Nintendo", true, rgb(0xd9262c)),
-    ("n64", "Nintendo 64", true, rgb(0xe8352a)),
-    ("gb", "Game Boy", false, None),
-    ("gbc", "Game Boy Color", true, rgb(0x5a4fb0)),
-    ("gba", "Game Boy Advance", true, rgb(0x2b2bd0)),
-    ("nds", "Nintendo DS", false, None),
-    ("n3ds", "Nintendo 3DS", false, rgb(0xce181e)),
-    ("genesis", "Sega Genesis", false, None),
-    ("atari2600", "Atari 2600", true, rgb(0xd9262c)),
-    ("atari5200", "Atari 5200", true, rgb(0x5b8de0)),
-    ("atari7800", "Atari 7800", true, rgb(0xa51c1c)),
-    ("jaguar", "Atari Jaguar", true, rgb(0xd9262c)),
-    ("steam", "Steam", true, rgb(0x1a9fff)),
-    ("epic", "Epic Games", false, None),
-    ("gog", "GOG", false, rgb(0x8a3fd1)),
-    ("riot", "Riot Games", false, rgb(0xd13639)),
-    ("microsoft", "Microsoft Store", true, rgb(0x00a4ef)),
+const FULL: [Bundled; 29] = images!["platforms/full":
+    "gamecube" "wii" "wiiu" "ps1" "ps2" "psp" "ps3" "saturn" "dreamcast" "xbox" "xbox360" "nes"
+    "snes" "n64" "gb" "gbc" "gba" "nds" "n3ds" "genesis" "atari2600" "atari5200" "atari7800"
+    "jaguar" "steam" "epic" "gog" "riot" "microsoft"
+];
+
+/// By system ID: full name, whether the compact and the full logo keep their
+/// colors, and the brand color.
+const PLATFORMS: [(&str, &str, bool, bool, Option<Color32>); 29] = [
+    ("gamecube", "Nintendo GameCube", false, false, rgb(0x6a4fd0)),
+    ("wii", "Nintendo Wii", true, true, None),
+    ("wiiu", "Nintendo Wii U", true, true, rgb(0x009ac7)),
+    ("ps1", "PlayStation", false, false, rgb(0x2a63c4)),
+    ("ps2", "PlayStation 2", true, true, rgb(0x2a63c4)),
+    ("psp", "PlayStation Portable", false, false, None),
+    ("ps3", "PlayStation 3", false, false, None),
+    ("saturn", "Sega Saturn", false, false, None),
+    ("dreamcast", "Sega Dreamcast", true, true, rgb(0xe2541c)),
+    ("xbox", "Xbox", true, true, rgb(0x6fb52c)),
+    ("xbox360", "Xbox 360", true, true, rgb(0x6fb52c)),
+    (
+        "nes",
+        "Nintendo Entertainment System",
+        false,
+        false,
+        rgb(0xd9262c),
+    ),
+    ("snes", "Super Nintendo", true, true, rgb(0xd9262c)),
+    ("n64", "Nintendo 64", false, true, rgb(0xe8352a)),
+    ("gb", "Game Boy", false, false, None),
+    ("gbc", "Game Boy Color", true, true, rgb(0x5a4fb0)),
+    ("gba", "Game Boy Advance", true, true, rgb(0x2b2bd0)),
+    ("nds", "Nintendo DS", false, false, None),
+    ("n3ds", "Nintendo 3DS", false, false, rgb(0xce181e)),
+    ("genesis", "Sega Genesis", false, false, None),
+    ("atari2600", "Atari 2600", true, true, rgb(0xd9262c)),
+    ("atari5200", "Atari 5200", true, true, rgb(0x5b8de0)),
+    ("atari7800", "Atari 7800", true, true, rgb(0xa51c1c)),
+    ("jaguar", "Atari Jaguar", true, true, rgb(0xd9262c)),
+    ("steam", "Steam", true, true, rgb(0x1a9fff)),
+    ("epic", "Epic Games", false, false, None),
+    ("gog", "GOG", false, false, rgb(0x8a3fd1)),
+    ("riot", "Riot Games", false, false, rgb(0xd13639)),
+    ("microsoft", "Microsoft Store", true, true, rgb(0x00a4ef)),
 ];
 
 impl Platform {
@@ -81,31 +103,163 @@ impl Platform {
     }
 }
 
+/// A bundled image and the key its textures are cached under.
+fn bundled(table: &[Bundled], id: &str) -> (&'static str, &'static [u8]) {
+    table
+        .iter()
+        .find(|png| png.0 == id)
+        .map_or(("", &[]), |png| (png.1, png.2))
+}
+
 /// The platform of a source, by the name its tab has.
 pub(super) fn platform(name: &str) -> Option<Platform> {
     PLATFORMS
         .iter()
         .find(|platform| catalog::system_name(platform.0) == name)
-        .map(|&(id, full_name, own_colors, brand)| Platform {
-            id,
-            full_name,
-            png: PNGS
-                .iter()
-                .find(|png| png.0 == id)
-                .map(|png| png.1)
-                .unwrap_or(&[]),
-            own_colors,
-            brand,
-        })
+        .map(
+            |&(id, full_name, own_colors, full_colors, brand)| Platform {
+                id,
+                full_name,
+                png: bundled(&PNGS, id).1,
+                full: bundled(&FULL, id),
+                own_colors,
+                full_colors,
+                brand,
+            },
+        )
+}
+
+/// Logos saved in place of the bundled ones, by platform ID and whether it
+/// is the header's full logo.
+pub(super) type Custom = HashMap<(&'static str, bool), &'static [u8]>;
+
+/// Largest custom logo file read.
+const CUSTOM_BYTES: u64 = 8 << 20;
+/// Largest custom logo side decoded, in pixels.
+const CUSTOM_SIDE: u32 = 4096;
+/// Height a taller custom logo is scaled to once; bundled logos are 160.
+const CUSTOM_HEIGHT: u32 = 320;
+
+/// Reads `logos\<id>.png` (the platform bar) and `logos\full\<id>.png` (the
+/// header) under `root`, and says why any file there was skipped.
+pub(super) fn custom_logos(root: &std::path::Path) -> (Custom, Vec<String>) {
+    let mut custom = Custom::new();
+    let mut skipped = vec![];
+    let dir = root.join("logos");
+    if !dir.is_dir() {
+        return (custom, skipped);
+    }
+    for &(id, ..) in &PLATFORMS {
+        for full in [false, true] {
+            let (folder, shown) = match full {
+                false => (dir.clone(), format!("logos\\{id}")),
+                true => (dir.join("full"), format!("logos\\full\\{id}")),
+            };
+            let path = folder.join(format!("{id}.png"));
+            if !path.is_file() {
+                if folder.join(format!("{id}.svg")).is_file() {
+                    skipped.push(format!(
+                        "{shown}.svg: SVG isn't supported. Save it as a PNG."
+                    ));
+                }
+                continue;
+            }
+            match read_logo(&path) {
+                // Kept for the whole run, like the bundled logos.
+                Ok(png) => {
+                    custom.insert((id, full), Box::leak(png.into_boxed_slice()));
+                }
+                Err(why) => skipped.push(format!("{shown}.png: {why}")),
+            }
+        }
+    }
+    (custom, skipped)
+}
+
+/// A custom logo as PNG bytes, trimmed to its edges and at most
+/// `CUSTOM_HEIGHT` tall.
+fn read_logo(path: &std::path::Path) -> Result<Vec<u8>, &'static str> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|_| "it can't be opened.")?;
+    let mut bytes = vec![];
+    file.take(CUSTOM_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "it can't be read.")?;
+    if bytes.len() as u64 > CUSTOM_BYTES {
+        return Err("it is larger than 8 MB.");
+    }
+    if image::guess_format(&bytes).ok() != Some(image::ImageFormat::Png) {
+        return Err("it isn't a PNG.");
+    }
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(CUSTOM_SIDE);
+    limits.max_image_height = Some(CUSTOM_SIDE);
+    reader.limits(limits);
+    let image = reader
+        .decode()
+        .map_err(|_| "it isn't a readable PNG of at most 4096 pixels a side.")?
+        .to_rgba8();
+    let mut image = trimmed(&image).ok_or("it is fully transparent.")?;
+    if image.height() > CUSTOM_HEIGHT {
+        let width = (image.width() * CUSTOM_HEIGHT / image.height()).max(1);
+        image = resized(&image, width, CUSTOM_HEIGHT);
+    }
+    let mut png = vec![];
+    image
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|_| "it can't be converted.")?;
+    Ok(png)
+}
+
+/// The image cut to its visible pixels, as the bundled logos are, so optical
+/// sizing sees the logo and not its margin.
+fn trimmed(image: &RgbaImage) -> Option<RgbaImage> {
+    let visible = |x, y| image.get_pixel(x, y)[3] > 2;
+    let (w, h) = image.dimensions();
+    let rows: Vec<u32> = (0..h).filter(|&y| (0..w).any(|x| visible(x, y))).collect();
+    let cols: Vec<u32> = (0..w).filter(|&x| (0..h).any(|y| visible(x, y))).collect();
+    let (&top, &bottom, &left, &right) = (rows.first()?, rows.last()?, cols.first()?, cols.last()?);
+    Some(imageops::crop_imm(image, left, top, right - left + 1, bottom - top + 1).to_image())
+}
+
+/// Lanczos on premultiplied pixels, so clear pixels' color doesn't fringe
+/// the edges.
+fn resized(image: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+    let mut image = image.clone();
+    for pixel in image.pixels_mut() {
+        let a = pixel[3] as u16;
+        for channel in &mut pixel.0[..3] {
+            *channel = (*channel as u16 * a / 255) as u8;
+        }
+    }
+    let mut image = imageops::resize(&image, w, h, imageops::FilterType::Lanczos3);
+    for pixel in image.pixels_mut() {
+        let a = pixel[3] as u16;
+        for channel in &mut pixel.0[..3] {
+            *channel = (*channel as u16 * 255 / a.max(1)).min(255) as u8;
+        }
+    }
+    image
 }
 
 /// The wordmark, white on clear so it takes the text color.
 const WORDMARK: &[u8] = include_bytes!("../../../src/assets/branding/Addedami-Pearl.png");
 
 /// By the ID in `store::PAGE_ICONS`.
-const PAGE_ICONS: [(&str, &[u8]); 8] = images!["page-icons":
+const PAGE_ICONS: [Bundled; 8] = images!["page-icons":
     "library" "games" "apps" "work" "star" "music" "film" "code"
 ];
+
+/// Lucide icons for the bar, search and Options, by ID.
+const ICONS: [Bundled; 7] = images!["icons":
+    "layout-grid" "star" "eye-off" "scan-line" "settings" "menu" "search"
+];
+
+pub(super) fn icon_png(id: &str) -> (&'static str, &'static [u8]) {
+    bundled(&ICONS, id)
+}
 
 pub(super) struct Icon {
     pub(super) texture: TextureHandle,
@@ -116,7 +270,7 @@ pub(super) fn page_icons(ctx: &Context) -> HashMap<&'static str, Icon> {
     let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
     PAGE_ICONS
         .iter()
-        .map(|&(id, png)| {
+        .map(|&(id, _, png)| {
             let image = image::load_from_memory(png)
                 .expect("bundled image")
                 .to_rgba8();
@@ -136,16 +290,26 @@ pub(super) fn page_icon_png(id: &str) -> Option<&'static [u8]> {
     PAGE_ICONS
         .iter()
         .find(|icon| icon.0 == id)
-        .map(|icon| icon.1)
+        .map(|icon| icon.2)
 }
 
 /// How a mark is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Tone {
-    /// In its own colors.
-    Color,
     /// As one color: dark ink and color become the tint, light parts clear.
     Mono,
+    /// In its own colors, without the black and gray parts `Neutrals` draws.
+    Hues,
+    /// Only the black and gray parts, as a mask for the tint.
+    Neutrals,
+}
+
+/// Black or gray, like most logos' lettering: it reads on light and dark
+/// themes only once recolored. White stays, as it is usually set in a color.
+fn neutral(p: &image::Rgba<u8>) -> bool {
+    let max = p[0].max(p[1]).max(p[2]) as f32;
+    let min = p[0].min(p[1]).min(p[2]) as f32;
+    max < 0.8 * 255. && max - min < 0.25 * max.max(1.)
 }
 
 /// Marks scaled for the display, made on first use at each pixel height.
@@ -153,9 +317,32 @@ pub(super) enum Tone {
 pub(super) struct Marks {
     textures: HashMap<(&'static str, u32, Tone), TextureHandle>,
     sizes: HashMap<&'static str, Vec2>,
+    custom: Custom,
 }
 
 impl Marks {
+    pub(super) fn new(custom: Custom) -> Self {
+        Self {
+            custom,
+            ..Self::default()
+        }
+    }
+
+    /// The platform with any logo the user saved in place of a bundled one.
+    /// A custom logo keeps its own colors, as one-color marks can't be told
+    /// from color ones.
+    pub(super) fn custom(&self, mut platform: Platform) -> Platform {
+        if let Some(&png) = self.custom.get(&(platform.id, false)) {
+            platform.png = png;
+            platform.own_colors = true;
+        }
+        if let Some(&png) = self.custom.get(&(platform.id, true)) {
+            platform.full.1 = png;
+            platform.full_colors = true;
+        }
+        platform
+    }
+
     /// Draws the mark of `key` as large as fits `bounds`, placed by `align`,
     /// and returns where it went.
     #[allow(clippy::too_many_arguments)]
@@ -201,8 +388,50 @@ impl Marks {
         })
     }
 
-    pub(super) fn wordmark(&mut self, p: &Painter, bounds: Rect, align: Align2, color: Color32) {
-        self.paint(p, "wordmark", WORDMARK, bounds, align, Tone::Mono, color);
+    pub(super) fn wordmark(
+        &mut self,
+        p: &Painter,
+        bounds: Rect,
+        align: Align2,
+        color: Color32,
+    ) -> Rect {
+        self.paint(p, "wordmark", WORDMARK, bounds, align, Tone::Mono, color)
+    }
+
+    /// The logo's colors kept and its black and gray parts in `ink`, so it
+    /// reads on the light and the dark theme alike.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn adaptive(
+        &mut self,
+        p: &Painter,
+        key: &'static str,
+        png: &'static [u8],
+        bounds: Rect,
+        align: Align2,
+        ink: Color32,
+        opacity: f32,
+    ) -> Rect {
+        let white = Color32::WHITE.gamma_multiply(opacity);
+        self.paint(p, key, png, bounds, align, Tone::Hues, white);
+        let ink = ink.gamma_multiply(opacity);
+        self.paint(p, key, png, bounds, align, Tone::Neutrals, ink)
+    }
+
+    /// The header's whole logo: its own colors with theme-colored lettering,
+    /// or all in `ink` for a one-color logo.
+    pub(super) fn full_logo(
+        &mut self,
+        p: &Painter,
+        platform: &Platform,
+        bounds: Rect,
+        ink: Color32,
+    ) -> Rect {
+        let (key, png) = platform.full;
+        if platform.full_colors {
+            self.adaptive(p, key, png, bounds, Align2::CENTER_CENTER, ink, 1.)
+        } else {
+            self.paint(p, key, png, bounds, Align2::CENTER_CENTER, Tone::Mono, ink)
+        }
     }
 
     /// A platform's logo: its own or brand colors when `active`, else `muted`.
@@ -216,7 +445,10 @@ impl Marks {
         opacity: f32,
     ) -> Rect {
         let (tone, tint) = match active {
-            true if platform.own_colors => (Tone::Color, Color32::WHITE),
+            true if platform.own_colors => {
+                let (key, png, text) = (platform.id, platform.png, colors().text);
+                return self.adaptive(p, key, png, bounds, Align2::CENTER_CENTER, text, opacity);
+            }
             true => (Tone::Mono, brand_or(platform, colors().text)),
             false => (Tone::Mono, muted),
         };
@@ -264,18 +496,30 @@ fn scaled(png: &[u8], [w, h]: [u32; 2], tone: Tone) -> ColorImage {
         .to_rgba8();
     let filter = imageops::FilterType::Lanczos3;
     let size = [w as usize, h as usize];
+    let mask = |gray: &GrayImage| {
+        let mask = imageops::resize(gray, w, h, filter);
+        let pixels = mask
+            .iter()
+            .map(|&a| Color32::from_rgba_premultiplied(a, a, a, a))
+            .collect();
+        ColorImage::new(size, pixels)
+    };
     match tone {
-        Tone::Mono => {
-            let mask = imageops::resize(&ink(&image), w, h, filter);
-            let pixels = mask
-                .iter()
-                .map(|&a| Color32::from_rgba_premultiplied(a, a, a, a))
-                .collect();
-            ColorImage::new(size, pixels)
-        }
-        Tone::Color => {
+        Tone::Mono => mask(&ink(&image)),
+        Tone::Neutrals => mask(&GrayImage::from_fn(
+            image.width(),
+            image.height(),
+            |x, y| {
+                let p = image.get_pixel(x, y);
+                image::Luma([if neutral(p) { p[3] } else { 0 }])
+            },
+        )),
+        Tone::Hues => {
             // Premultiplied, so clear pixels' black doesn't fringe the edges.
             let mut image = image;
+            for pixel in image.pixels_mut().filter(|p| neutral(p)) {
+                pixel[3] = 0;
+            }
             for pixel in image.pixels_mut() {
                 let a = pixel[3] as u16;
                 for channel in &mut pixel.0[..3] {
@@ -368,10 +612,72 @@ mod tests {
         image
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
-        let scaled = scaled(&png, [4, 4], Tone::Color);
+        let scaled = scaled(&png, [4, 4], Tone::Hues);
         for pixel in scaled.pixels.iter().filter(|p| p.a() > 0) {
             let [r, g, b, a] = pixel.to_srgba_unmultiplied();
             assert!(r > 200 && g == 0 && b == 0, "{r} {g} {b} {a}");
         }
+    }
+
+    #[test]
+    fn custom_logos_replace_bundled_ones_trimmed_and_bad_files_are_named() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("logos");
+        std::fs::create_dir_all(dir.join("full")).unwrap();
+        let png = |image: &RgbaImage| {
+            let mut bytes = vec![];
+            image
+                .write_to(
+                    &mut std::io::Cursor::new(&mut bytes),
+                    image::ImageFormat::Png,
+                )
+                .unwrap();
+            bytes
+        };
+        // A 20x10 logo in a wide clear margin.
+        let padded = RgbaImage::from_fn(100, 50, |x, y| {
+            let inside = (40..60).contains(&x) && (20..30).contains(&y);
+            image::Rgba([200, 0, 0, if inside { 255 } else { 0 }])
+        });
+        std::fs::write(dir.join("n64.png"), png(&padded)).unwrap();
+        let tall = RgbaImage::from_pixel(100, 1000, image::Rgba([0, 0, 200, 255]));
+        std::fs::write(dir.join("full").join("n64.png"), png(&tall)).unwrap();
+        std::fs::write(dir.join("snes.png"), b"not a picture").unwrap();
+        let clear = RgbaImage::new(8, 8);
+        std::fs::write(dir.join("gb.png"), png(&clear)).unwrap();
+        std::fs::write(dir.join("full").join("wii.svg"), "<svg/>").unwrap();
+        std::fs::write(dir.join("unknown.png"), png(&padded)).unwrap();
+
+        let (custom, skipped) = custom_logos(root.path());
+        assert_eq!(custom.len(), 2);
+        use image::GenericImageView;
+        let size = |png: &[u8]| image::load_from_memory(png).unwrap().dimensions();
+        assert_eq!(size(custom[&("n64", false)]), (20, 10));
+        assert_eq!(size(custom[&("n64", true)]), (32, CUSTOM_HEIGHT));
+        assert_eq!(skipped.len(), 3, "{skipped:?}");
+        assert!(
+            skipped
+                .iter()
+                .any(|s| s.starts_with("logos\\snes.png: it isn't a PNG"))
+        );
+        assert!(
+            skipped
+                .iter()
+                .any(|s| s.starts_with("logos\\gb.png: it is fully transparent"))
+        );
+        assert!(
+            skipped
+                .iter()
+                .any(|s| s.starts_with("logos\\full\\wii.svg"))
+        );
+
+        let marks = Marks::new(custom);
+        let n64 = marks.custom(platform("Nintendo 64").unwrap());
+        assert!(n64.own_colors && n64.full_colors);
+        assert_eq!(size(n64.png), (20, 10));
+        let bundled = platform("Nintendo 64").unwrap();
+        assert!(!bundled.own_colors && bundled.full_colors);
+        let wii = marks.custom(platform("Wii").unwrap());
+        assert_eq!(wii.full.1, platform("Wii").unwrap().full.1);
     }
 }
