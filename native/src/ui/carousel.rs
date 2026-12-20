@@ -66,7 +66,15 @@ impl State {
             self.position = Some(target);
             return target;
         }
-        let dt = ctx.input(|i| i.stable_dt);
+        // A glide starting from rest follows an idle gap, and a controller's
+        // wake-up makes egui report that whole gap as the frame time.
+        let dt = ctx.input(|i| {
+            if current.fract() == 0.0 {
+                i.predicted_dt
+            } else {
+                i.stable_dt
+            }
+        });
         let next = glide_step(current, target, dt, animations_enabled());
         self.position = Some(next);
         if (next - target).abs() > 0.0 {
@@ -852,6 +860,31 @@ mod tests {
         assert!(mid > 1.2 && mid < 1.35);
         assert_eq!(glide_step(1.999, 2.0, 0.016, true), 2.0);
         assert_eq!(glide_step(0.0, 5.0, 0.016, false), 5.0);
+    }
+
+    #[test]
+    fn a_step_after_a_controller_wakes_the_app_still_glides() {
+        if !animations_enabled() {
+            return;
+        }
+        let ctx = Context::default();
+        let mut state = State::default();
+        let frame = |time: f64, state: &mut State, target: usize| {
+            let raw = RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut position = 0.0;
+            let _ = ctx.run(raw, |ctx| position = state.advance(ctx, target));
+            position
+        };
+        assert_eq!(frame(0.0, &mut state, 0), 0.0);
+        // The controller thread wakes the idle app the way pad.rs does.
+        ctx.request_repaint();
+        let first = frame(2.0, &mut state, 1);
+        assert!(first > 0.0 && first < 0.5, "{first}");
+        let second = frame(2.004, &mut state, 1);
+        assert!(second > first && second < 1.0, "{second}");
     }
 
     #[test]
