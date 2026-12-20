@@ -1,7 +1,7 @@
 # Addedami for emulators
 
 The [first Windows x64 beta](https://github.com/anxhk7/Addedami/releases/tag/v0.4.0-beta.1)
-is available. This branch includes changes for **0.4.0-beta.2**. The main screen
+is available. This branch includes changes for **0.4.0-beta.3**. The main screen
 puts game covers, console filters and search together. The launcher runs as
 a single native process using Rust and egui through eframe. It replaces
 the Electron app, whose last release was 0.3.0.
