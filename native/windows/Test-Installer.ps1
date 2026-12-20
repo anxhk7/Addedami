@@ -40,6 +40,17 @@ function Assert-PreviewInstalled {
     $check = Start-Process -FilePath $app -ArgumentList '--check-migration' -WindowStyle Hidden -PassThru
     if (-not $check.WaitForExit(30000)) { throw 'Installed migration check timed out.' }
     if ($check.ExitCode -ne 0) { throw "Installed migration check failed with exit code $($check.ExitCode)." }
+    # Windows or antivirus can hold the exe for a moment after the check exits;
+    # the steps that follow lock, replace or delete it.
+    for ($try = 1; ; $try++) {
+        try {
+            [IO.File]::Open($app, 'Open', 'Read', 'None').Dispose()
+            break
+        } catch {
+            if ($try -ge 40) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
 }
 
 if ((Get-Item -LiteralPath $Setup).VersionInfo.ProductName -ne $name) {
