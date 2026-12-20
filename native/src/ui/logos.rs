@@ -44,7 +44,6 @@ pub(super) struct Logo {
 /// (GameCube, GBA).
 fn optical_bounds(id: &str) -> (f32, f32) {
     let (height, width) = match id {
-        "dreamcast" => (17., 21.),
         // A tall badge whose "GAMES" is small.
         "epic" => (20.5, 30.),
         // Badge and lettering side by side, so it's wide.

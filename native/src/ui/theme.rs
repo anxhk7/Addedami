@@ -216,6 +216,9 @@ pub(super) fn sync(ctx: &Context) {
 }
 
 pub(super) const FAVORITE_GOLD: Color32 = Color32::from_rgb(248, 204, 92);
+/// Strip kept clear at the right of a list for the widest floating scroll bar
+/// (10), always, so nothing moves when the bar appears.
+pub(super) const SCROLL_GUTTER: f32 = 14.;
 
 /// Hardware-interpolated vertical gradient quad.
 pub(super) fn paint_vertical_gradient(p: &Painter, rect: Rect, top: Color32, bottom: Color32) {
