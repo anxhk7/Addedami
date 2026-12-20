@@ -288,7 +288,9 @@ fn added_programs_start_with_their_raw_arguments_move_and_remove() -> Result<()>
     assert_eq!(lib.games[failing].name, "Fails");
     let plan = lib.plan(failing)?;
     assert_eq!(plan.program.as_ref().unwrap().arguments, "/c exit 3");
-    let error = plan.start().unwrap_err();
+    // On a busy machine cmd.exe can take over the app's one second to exit,
+    // which the app rightly treats as started; wait until it exits.
+    let error = plan.start_program(60_000).unwrap_err();
     assert!(error.contains("closed during startup"), "{error}");
     lib.plan(index(&lib, &works))?.start()?;
 

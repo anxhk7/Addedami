@@ -232,7 +232,7 @@ impl Plan {
 
     pub fn start(&self) -> Result<(), String> {
         if self.program.is_some() {
-            return self.start_program();
+            return self.start_program(1000);
         }
         let reader = self.checked_reader()?;
         let staged = match (&self.archive, reader) {
@@ -335,7 +335,8 @@ fn start_error(name: &str, e: io::Error) -> String {
 }
 
 impl Plan {
-    fn start_program(&self) -> Result<(), String> {
+    /// `wait_ms` is how long an error exit still counts as a failed start.
+    pub(crate) fn start_program(&self, wait_ms: u32) -> Result<(), String> {
         self.check()?;
         let mut child =
             self.command_for(&self.game)?
@@ -347,9 +348,9 @@ impl Plan {
                     _ => start_error("it", e),
                 })?;
         // A launcher that hands off and exits cleanly is fine. Only an error
-        // exit inside the first second is reported.
+        // exit inside the wait is reported; Addedami waits one second.
         // SAFETY: child owns the process handle for the entire bounded wait.
-        if unsafe { WaitForSingleObject(child.as_raw_handle(), 1000) } == WAIT_OBJECT_0 {
+        if unsafe { WaitForSingleObject(child.as_raw_handle(), wait_ms) } == WAIT_OBJECT_0 {
             let status = child.wait().map_err(|e| e.to_string())?;
             // Explorer reports an error even when it opened what it was given.
             let explorer = self
