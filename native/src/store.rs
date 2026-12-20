@@ -424,8 +424,11 @@ impl ViewSaver {
         let (queue, saves) = mpsc::channel::<(String, ViewChoice)>();
         let (report, failed) = mpsc::channel();
         let worker = thread::spawn(move || {
-            for (view, choice) in saves {
-                // Opened for each save so a restore can replace the file between them.
+            while let Ok(first) = saves.recv() {
+                // Everything queued meanwhile goes in one write: a library change
+                // waiting for the lock times out behind many small writes in a row.
+                let batch: Vec<_> = std::iter::once(first).chain(saves.try_iter()).collect();
+                // Opened for each batch so a restore can replace the file between them.
                 let saved = location
                     .root()
                     .ok_or_else(|| "Local AppData is unavailable".into())
@@ -433,11 +436,23 @@ impl ViewSaver {
                         fs::create_dir_all(&root)?;
                         Store::open(&root.join("library.sqlite3"))
                     })
-                    .and_then(|db| match choice {
-                        ViewChoice::Layout(layout) => db.save_view_layout(&view, layout),
-                        ViewChoice::Sort(sort) => db.save_view_sort(&view, sort),
-                        ViewChoice::Accent(accent) => db.save_accent(accent),
-                        ViewChoice::Appearance(appearance) => db.save_appearance(appearance),
+                    .and_then(|db| {
+                        let tx = db.0.unchecked_transaction()?;
+                        for (view, choice) in batch {
+                            let saved = match choice {
+                                ViewChoice::Layout(layout) => db.save_view_layout(&view, layout),
+                                ViewChoice::Sort(sort) => db.save_view_sort(&view, sort),
+                                ViewChoice::Accent(accent) => db.save_accent(accent),
+                                ViewChoice::Appearance(appearance) => {
+                                    db.save_appearance(appearance)
+                                }
+                            };
+                            if let Err(err) = saved {
+                                let _ = report.send(err.to_string());
+                            }
+                        }
+                        tx.commit()?;
+                        Ok(())
                     });
                 if let Err(err) = saved {
                     let _ = report.send(err.to_string());
