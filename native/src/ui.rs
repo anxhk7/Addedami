@@ -9,6 +9,7 @@ use eframe::egui::{self, *};
 mod arrange;
 mod carousel;
 mod controls;
+mod covers;
 mod header;
 mod launch;
 mod logos;
@@ -138,11 +139,15 @@ pub struct App {
     hidden: usize,
     order: Vec<usize>,
     rename: Option<(usize, String)>,
+    cover_picker: Option<covers::CoverPicker>,
     matching: Option<MatchDialog>,
     review: bool,
     backups: Option<Vec<store::BackupFile>>,
     restore: Option<usize>,
     notice: Option<String>,
+    bg_notices_tx: mpsc::Sender<String>,
+    bg_notices_rx: Receiver<String>,
+    open_at_sign_in: Option<bool>,
     visible: Vec<usize>,
     reset_scroll: bool,
     carousel: carousel::State,
@@ -213,6 +218,7 @@ impl App {
         theme::install_fonts(ctx);
         theme::apply(ctx, accent, appearance);
         let input = Input::new(matches!(location, store::Location::User).then(|| ctx.clone()));
+        let (bg_notices_tx, bg_notices_rx) = mpsc::channel();
         Self {
             location,
             pacer: pacing::Pacer::default(),
@@ -234,11 +240,15 @@ impl App {
             hidden: 0,
             order: Vec::new(),
             rename: None,
+            cover_picker: None,
             matching: None,
             review: false,
             backups: None,
             restore: None,
             notice: None,
+            bg_notices_tx,
+            bg_notices_rx,
+            open_at_sign_in: None,
             visible: vec![],
             reset_scroll: false,
             carousel: carousel::State::default(),
@@ -394,6 +404,7 @@ impl App {
                         Update::Scanned(mut lib) => {
                             self.details = None;
                             self.launch_editor = None;
+                            self.cover_picker = None;
                             // It goes by place in the library that this replaces.
                             let selecting = self.selection.take().is_some();
                             if let Some(report) = lib.add_report.take() {
@@ -537,6 +548,9 @@ impl App {
         }
         if let Some(err) = self.view_saver.as_ref().and_then(|saver| saver.failure()) {
             self.message = Some(format!("Could not save the layout, order or color. {err}"));
+        }
+        while let Ok(text) = self.bg_notices_rx.try_recv() {
+            self.notice = Some(text);
         }
         let target = crate::thumbnails::target_size(
             self.layout() == store::ViewLayout::Carousel,
@@ -1102,8 +1116,22 @@ impl App {
                 actions.start_with = Some((index, disc));
             });
         }
+        if game.program().is_some() && ui.button("Launch as administrator").clicked() {
+            actions.run_as_admin = Some(index);
+            ui.close();
+            return;
+        }
         if ui.button("Launch details…").clicked() {
             actions.inspect = Some(index);
+            ui.close();
+            return;
+        }
+        if ui
+            .add_enabled(game.system != "microsoft", Button::new("Show in folder"))
+            .on_disabled_hover_text("Windows keeps Store games' files out of sight.")
+            .clicked()
+        {
+            actions.show_in_folder = Some(index);
             ui.close();
             return;
         }
@@ -1174,12 +1202,7 @@ impl App {
             return;
         }
         if ui.button("Choose cover…").clicked() {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Cover image", &["png", "jpg", "jpeg"])
-                .pick_file()
-            {
-                actions.change = Some(Change::Cover(index, game.saved_as(), Some(path)));
-            }
+            actions.choose_cover = Some(index);
             ui.close();
             return;
         }
@@ -1298,11 +1321,89 @@ impl App {
         if let Some(change) = actions.change {
             self.run(ctx, change);
         }
+        if let Some(index) = actions.choose_cover {
+            self.open_cover_picker(ctx, index);
+        }
+        if let Some(index) = actions.show_in_folder {
+            self.show_in_folder(ctx, index);
+        }
+        if let Some(index) = actions.run_as_admin {
+            self.run_as_admin(ctx, index);
+        }
         if let Some(index) = actions.inspect {
             self.inspect(ctx, index);
         } else if let Some(index) = actions.clicked {
             self.launch(ctx, index);
         }
+    }
+
+    fn show_in_folder(&mut self, ctx: &Context, index: usize) {
+        let Some(game) = self.lib.games.get(index) else {
+            return;
+        };
+        if game.system == "microsoft" {
+            return;
+        }
+        let name = game.name.clone();
+        let target = if let Some(member) = &game.archive {
+            member.path.clone()
+        } else if let Some(program) = game.program() {
+            program.target.clone()
+        } else {
+            game.path.clone()
+        };
+        let tx = self.bg_notices_tx.clone();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let notice = if !target.exists() {
+                Some(format!(
+                    "{name} isn't at {} anymore. It may have been moved or deleted.",
+                    target.display()
+                ))
+            } else {
+                crate::shell::show_in_folder(&target)
+                    .err()
+                    .map(|err| format!("Couldn't show {name}: {err}"))
+            };
+            if let Some(notice) = notice {
+                let _ = tx.send(notice);
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    fn run_as_admin(&mut self, ctx: &Context, index: usize) {
+        let Some(game) = self.lib.games.get(index) else {
+            return;
+        };
+        let Some(program) = game.program().cloned() else {
+            return;
+        };
+        let name = game.name.clone();
+        let tx = self.bg_notices_tx.clone();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let notice = if !program.target.is_file() {
+                Some(format!(
+                    "{name} isn't at {} anymore. It may have been moved or deleted.",
+                    program.target.display()
+                ))
+            } else {
+                match crate::shell::run_as_admin(&program) {
+                    Ok(()) => None,
+                    Err(crate::shell::RunAs::Canceled) => Some(format!(
+                        "{name} wasn't started: the administrator prompt was canceled."
+                    )),
+                    Err(crate::shell::RunAs::Failed(err)) => {
+                        Some(format!("Couldn't start {name} as administrator: {err}"))
+                    }
+                }
+            };
+            if let Some(notice) = notice {
+                let _ = tx.send(notice);
+                ctx.request_repaint();
+            }
+        });
     }
 
     fn choose_match(&mut self, ctx: &Context) {
@@ -1619,6 +1720,7 @@ impl App {
         }
         let blocked = self.scan.is_some()
             || self.confirm.is_some()
+            || self.cover_picker.is_some()
             || self.dialog_open(ctx)
             || self.lib.recovery_needed;
         if hover {
@@ -1764,9 +1866,19 @@ impl App {
             ctx.all_styles_mut(|style| style.animation_time = animation_time);
         }
         self.check_startup();
+        if self.cover_picker.is_some() {
+            if self.input.pending.take() == Some(Action::Back) {
+                self.cover_picker = None;
+            } else {
+                self.input.pending = None;
+            }
+        }
         self.navigate(ctx);
         self.refresh(ctx);
         self.handle_drop(ctx);
+        if self.settings.is_none() {
+            self.open_at_sign_in = None;
+        }
         SidePanel::left("navigation")
             .exact_width(226.)
             .resizable(false)
@@ -1810,6 +1922,7 @@ impl App {
         }
         self.backup_dialog(ctx);
         self.rename_game(ctx);
+        self.cover_picker_window(ctx);
         self.edit_page(ctx);
         self.choose_match(ctx);
         self.edit_launch(ctx);
@@ -2047,6 +2160,9 @@ pub(super) struct GameActions {
     pub clicked: Option<usize>,
     pub start_with: Option<(usize, Option<usize>)>,
     pub inspect: Option<usize>,
+    pub show_in_folder: Option<usize>,
+    pub run_as_admin: Option<usize>,
+    pub choose_cover: Option<usize>,
     pub retry: Option<usize>,
     pub change: Option<Change>,
 }

@@ -364,6 +364,7 @@ pub struct Library {
     pub games: Vec<Game>,
     pub(crate) playlists: HashMap<String, sets::Playlist>,
     pub pending: Vec<Pending>,
+    pub missing: HashSet<String>,
     pub issues: Vec<String>,
     pub elapsed: Duration,
     pub covers: PathBuf,
@@ -827,9 +828,13 @@ pub(crate) fn collect_with_stores(
                 &mut seen,
                 &mut cache,
             ),
-            _ => lib
-                .issues
-                .push(format!("Game file unavailable. {}", target.display())),
+            _ => {
+                lib.missing.insert(key(target));
+                lib.issues.push(format!(
+                    "Game file unavailable. {} Locate it in Settings > Library.",
+                    target.display()
+                ));
+            }
         }
     }
     lib.reused_archives = cache.archives.hits;
@@ -837,8 +842,9 @@ pub(crate) fn collect_with_stores(
     lib.group_discs();
     for saved in &lib.sources.programs {
         if !saved.program.target.is_file() {
+            lib.missing.insert(key(&saved.path));
             lib.issues.push(format!(
-                "Program unavailable. {}",
+                "Program unavailable. {} Locate it in Settings > Library.",
                 saved.program.target.display()
             ));
             continue;

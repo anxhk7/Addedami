@@ -120,6 +120,8 @@ Section "Uninstall"
     ${EndIf}
     Delete "$INSTDIR\Uninstall.exe"
     DeleteRegKey HKCU "${REGKEY}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Addedami"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Addedami"
     ; Keep unrelated files and never remove either application's data directory.
     RMDir "$INSTDIR"
 SectionEnd

@@ -521,3 +521,138 @@ fn live_steam_covers() {
         assert_eq!(size, listed.then_some([480, 720]), "{name}");
     }
 }
+
+fn solid_png(r: u8, g: u8, b: u8) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(40, 60, image::Rgb([r, g, b]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn candidates_collects_unique_covers_across_sources_without_touching_cache() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("native");
+    let legacy = dir.path().join("legacy");
+    let mut dl = Downloader::new(root.clone(), legacy);
+    let lookup = game("ps1", "ps1-SLES-12345");
+    let dat = "\ngame (\n name \"Game (USA)\"\n serial \"SLES-12345\"\n)\n\
+               game (\n name \"Game (Europe)\"\n serial \"SLES-12345\"\n)";
+    let a = solid_png(200, 10, 10);
+    let b = solid_png(10, 200, 10);
+    let c = solid_png(10, 10, 200);
+    let results = dl
+        .find_all(&lookup, &|url, _| {
+            if url.ends_with(".dat") {
+                return Ok(Some(dat.as_bytes().to_vec()));
+            }
+            if url.contains("xlenore") {
+                return Ok(Some(a.clone()));
+            }
+            if url.ends_with("Game%20%28USA%29.png") {
+                // Symlink to another file, returning a duplicate of `a`.
+                return Ok(Some(b"Link.png".to_vec()));
+            }
+            if url.ends_with("Link.png") {
+                return Ok(Some(a.clone()));
+            }
+            if url.ends_with("Game%20%28Europe%29.png") {
+                return Ok(Some(b.clone()));
+            }
+            Ok(Some(c.clone()))
+        })
+        .unwrap();
+    // xlenore (`a`) + Europe (`b`); USA symlink was an exact duplicate of `a`.
+    assert_eq!(results.len(), 2);
+    assert!(results.iter().all(|png| art::decode(png).is_some()));
+    assert!(!root.join("covers").exists());
+    assert!(dl.missed.is_empty());
+}
+
+#[test]
+fn candidates_ignores_partial_failures_and_reports_total_failure() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    let lookup = game("gamecube", "GALE01");
+    let dat = "\ngame (\n name \"Melee (USA)\"\n serial \"GALE01\"\n)";
+    let a = solid_png(50, 100, 150);
+    // GameTDB fails, libretro succeeds -> returns the libretro image.
+    let found = dl
+        .find_all(&lookup, &|url, _| {
+            if url.starts_with(TDB) {
+                return Err(Failure::Timeout);
+            }
+            if url.ends_with(".dat") {
+                return Ok(Some(dat.as_bytes().to_vec()));
+            }
+            Ok(Some(a.clone()))
+        })
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(dl.missed.is_empty());
+
+    // GameTDB fails and libretro finds nothing -> returns the failure.
+    let err = dl
+        .find_all(&lookup, &|url, _| {
+            if url.starts_with(TDB) {
+                return Err(Failure::Timeout);
+            }
+            if url.ends_with(".dat") {
+                return Ok(Some(dat.as_bytes().to_vec()));
+            }
+            Ok(None)
+        })
+        .unwrap_err();
+    assert!(matches!(err, Failure::Timeout));
+}
+
+#[test]
+fn candidates_collects_all_steam_covers_and_caps_at_twelve() {
+    let dir = tempdir().unwrap();
+    let mut dl = Downloader::new(dir.path().into(), dir.path().into());
+    let results = serde_json::json!({"items": [
+        {"type": "app", "id": 1, "name": "Same Game"},
+        {"type": "app", "id": 2, "name": "Same Game"},
+        {"type": "app", "id": 3, "name": "Same Game"}
+    ]});
+    let found = dl
+        .find_all(&steam_game("Same Game"), &|url, _| {
+            if url.starts_with(steam::SEARCH) {
+                return Ok(Some(results.to_string().into_bytes()));
+            }
+            let id: u8 = url
+                .strip_prefix(steam::COVERS)
+                .unwrap()
+                .split('/')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            Ok(Some(solid_png(id * 60, 255 - id * 50, id * 40)))
+        })
+        .unwrap();
+    assert_eq!(found.len(), 3);
+    assert!(!dir.path().join("covers").exists());
+
+    // Direct collection stops once MAX_CANDIDATES (12) unique covers are collected.
+    let urls: Vec<_> = (1..=15)
+        .map(|i| (format!("{TDB}wii/cover/US/G{i:05}.png"), false))
+        .collect();
+    let fetched = std::cell::Cell::new(0u8);
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut failure = None;
+    Downloader::collect_direct(
+        &urls,
+        &|_, _| {
+            let n = fetched.get() + 1;
+            fetched.set(n);
+            Ok(Some(solid_png(n * 15, 255 - n * 10, n * 5)))
+        },
+        &mut out,
+        &mut seen,
+        &mut failure,
+    );
+    assert_eq!(out.len(), 12);
+    assert_eq!(fetched.get(), 12);
+}

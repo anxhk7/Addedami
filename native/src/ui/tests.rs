@@ -2891,3 +2891,223 @@ fn settings_categories_fit_horizontally_at_minimum_window() {
         }
     }
 }
+
+#[test]
+fn context_menu_shows_admin_only_for_programs_and_disables_folder_for_store_apps() {
+    let root = Arc::new(tempfile::tempdir().unwrap());
+    let path = root.path();
+    let app = path.join("MyTool.exe");
+    fs::write(&app, []).unwrap();
+    let explorer = path.join("explorer.exe");
+    fs::write(&explorer, []).unwrap();
+    let stores = library::Stores {
+        microsoft: Some((
+            explorer,
+            vec![crate::microsoft::Game {
+                name: "Store Game".into(),
+                app: "Microsoft.Example_8wekyb3d8bbwe!App".into(),
+                icon: None,
+                store_id: None,
+            }],
+        )),
+        ..Default::default()
+    };
+    let mut ui = Preview::isolated(root.clone());
+    ui.app
+        .location
+        .run(Change::AddPrograms(vec![app.clone()], true), None)
+        .unwrap();
+    let mut db =
+        store::Store::open(&ui.app.location.root().unwrap().join("library.sqlite3")).unwrap();
+    let lib = library::collect_with_stores(path, Some(&mut db), vec![], vec![], stores);
+    drop(db);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok((Update::Scanned(Box::new(lib)), None))).unwrap();
+    ui.app.scan = Some(rx);
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+
+    let open_menu = |ui: &mut Preview, title: &str| {
+        let frame = ui.frame_at(size, vec![]);
+        let pos = text_positions(&frame, title)[0].center();
+        ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            ui.frame_at(
+                size,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Secondary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        ui.frame_at(size, vec![]);
+        ui.frame_at(size, vec![])
+    };
+
+    // Added program: has both Launch as administrator and Show in folder.
+    let menu = open_menu(&mut ui, "MyTool");
+    let admin = text_positions(&menu, "Launch as administrator")[0];
+    let details = text_positions(&menu, "Launch details…")[0];
+    let folder = text_positions(&menu, "Show in folder")[0];
+    assert!(admin.top() < details.top() && details.top() < folder.top());
+    ui.press(Key::Escape);
+
+    // Microsoft Store game: no Launch as administrator; Show in folder is present (disabled).
+    let menu = open_menu(&mut ui, "Store Game");
+    assert!(text_positions(&menu, "Launch as administrator").is_empty());
+    let folder = text_positions(&menu, "Show in folder")[0];
+    ui.click(size, folder.center());
+    assert!(ui.app.notice.is_none());
+    ui.press(Key::Escape);
+
+    // A missing program is reported before any shell call.
+    fs::remove_file(&app).unwrap();
+    let prog_index = ui
+        .app
+        .lib
+        .games
+        .iter()
+        .position(|g| g.name == "MyTool")
+        .unwrap();
+    let ctx = ui.ctx.clone();
+    ui.app.show_in_folder(&ctx, prog_index);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.notice.is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame_at(size, vec![]);
+    }
+    let notice = ui.app.notice.take().unwrap();
+    assert!(
+        notice.contains("MyTool isn't at") && notice.contains("anymore."),
+        "{notice}"
+    );
+
+    ui.app.run_as_admin(&ctx, prog_index);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.notice.is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame_at(size, vec![]);
+    }
+    let notice = ui.app.notice.take().unwrap();
+    assert!(
+        notice.contains("MyTool isn't at") && notice.contains("anymore."),
+        "{notice}"
+    );
+}
+
+#[test]
+fn cover_picker_keeps_fixed_size_across_states_and_saves_clicked_cover() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let game_path = ui.app.lib.games[0].saved_as();
+    let title = ui.app.lib.games[0].name.clone();
+    let (tx, rx) = mpsc::channel();
+    ui.app.cover_picker = Some(covers::CoverPicker::with_receiver(
+        0,
+        game_path.clone(),
+        title.clone(),
+        rx,
+    ));
+    ui.frame_at(size, vec![]);
+    let loading = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&loading, "Looking for covers…").is_empty());
+    let cancel_loading = text_positions(&loading, "Cancel")[0];
+
+    // Failure state keeps the same Cancel button position and shows Retry.
+    tx.send(Err("Artwork request timed out.".into())).unwrap();
+    ui.frame_at(size, vec![]);
+    let failed = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&failed, "Artwork request timed out.").is_empty());
+    assert!(!text_positions(&failed, "Retry").is_empty());
+    let cancel_failed = text_positions(&failed, "Cancel")[0];
+    assert_eq!(cancel_failed, cancel_loading);
+
+    // Empty state keeps the same Cancel button position.
+    let (tx, rx) = mpsc::channel();
+    ui.app.cover_picker = Some(covers::CoverPicker::with_receiver(
+        0,
+        game_path.clone(),
+        title.clone(),
+        rx,
+    ));
+    tx.send(Ok(vec![])).unwrap();
+    ui.frame_at(size, vec![]);
+    let empty = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&empty, "No covers found online for this game.").is_empty());
+    assert_eq!(text_positions(&empty, "Cancel")[0], cancel_loading);
+
+    // Escape closes the picker.
+    ui.press(Key::Escape);
+    assert!(ui.app.cover_picker.is_none());
+
+    // Results state keeps the same Cancel button position and saves a clicked cover.
+    let sample = include_bytes!("../../../src/assets/branding/Addedami-Pearl.png");
+    let png = crate::art::normalized(sample, false).unwrap();
+    let img = crate::art::decode_bounded(&png, [240, 360]).unwrap();
+    let (tx, rx) = mpsc::channel();
+    ui.app.cover_picker = Some(covers::CoverPicker::with_receiver(
+        0,
+        game_path.clone(),
+        title,
+        rx,
+    ));
+    tx.send(Ok(vec![(png.clone(), img)])).unwrap();
+    ui.frame_at(size, vec![]);
+    let ready = ui.frame_at(size, vec![]);
+    assert_eq!(text_positions(&ready, "Cancel")[0], cancel_loading);
+    let heading = text_positions(&ready, "Choose cover")[0];
+    let first_tile = pos2(heading.left() + 60., heading.bottom() + 90.);
+    ui.click(size, first_tile);
+    assert!(ui.app.cover_picker.is_none());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.scan.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame_at(size, vec![]);
+    }
+    let db =
+        store::Store::reader(&ui.app.location.root().unwrap().join("library.sqlite3")).unwrap();
+    assert_eq!(db.cover(&game_path), Some(png));
+}
+
+#[test]
+fn settings_shows_missing_sources_with_locate_and_caches_sign_in_state() {
+    let mut ui = Preview::new();
+    let missing_rom = PathBuf::from(r"C:\Missing\Lost.gba");
+    let missing_exe = PathBuf::from(r"C:\Missing\Lost.exe");
+    ui.app.lib.sources.files.push(missing_rom.clone());
+    ui.app.lib.missing.insert(library::key(&missing_rom));
+    ui.app.lib.sources.programs.push(library::SavedProgram {
+        path: missing_exe.clone(),
+        game: false,
+        program: Arc::new(library::Program {
+            target: missing_exe.clone(),
+            arguments: String::new(),
+            start_in: None,
+        }),
+    });
+    ui.app.lib.missing.insert(library::key(&missing_exe));
+
+    let size = vec2(1180., 760.);
+    ui.app.settings = Some(SettingsTab::Library);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    // Both sections auto-open and display Locate… and Missing.
+    assert_eq!(text_positions(&frame, "Locate…").len(), 2);
+    assert_eq!(text_positions(&frame, "Missing").len(), 2);
+
+    // General tab shows the sign-in checkbox and caches the startup state until Settings closes.
+    ui.app.settings = Some(SettingsTab::General);
+    assert!(ui.app.open_at_sign_in.is_none());
+    ui.frame_at(size, vec![]);
+    let general = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&general, "Open Addedami when you sign in to Windows").is_empty());
+    assert!(ui.app.open_at_sign_in.is_some());
+    ui.app.settings = None;
+    ui.frame_at(size, vec![]);
+    assert!(ui.app.open_at_sign_in.is_none());
+}
