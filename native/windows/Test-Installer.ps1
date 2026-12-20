@@ -8,10 +8,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$name = "Addedami Native Preview Test $TestId"
+$name = "Addedami Test $TestId"
 $folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "Programs\$name"
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk"
-$key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AddedamiNativePreview Test $TestId"
+$key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AddedamiNative Test $TestId"
 $app = Join-Path $folder 'addedami.exe'
 $uninstall = Join-Path $folder 'Uninstall.exe'
 $license = Join-Path $folder 'LICENSE.txt'
@@ -19,12 +19,12 @@ $marker = Join-Path $folder 'unrelated.txt'
 $expected = (Get-FileHash -LiteralPath $Payload).Hash
 $version = (Get-Item -LiteralPath $Payload).VersionInfo.ProductVersion
 
-function Invoke-PreviewSetup([string]$File, [int]$ExpectedExit = 0) {
+function Invoke-Setup([string]$File, [int]$ExpectedExit = 0) {
     $process = Start-Process -FilePath $File -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne $ExpectedExit) { throw "$File exited with $($process.ExitCode), expected $ExpectedExit" }
 }
 
-function Wait-PreviewUnlocked {
+function Wait-Unlocked {
     for ($try = 1; ; $try++) {
         try {
             [IO.File]::Open($app, 'Open', 'Read', 'None').Dispose()
@@ -36,7 +36,7 @@ function Wait-PreviewUnlocked {
     }
 }
 
-function Assert-PreviewInstalled {
+function Assert-Installed {
     if ((Get-FileHash -LiteralPath $app).Hash -ne $expected) { throw 'Installed executable differs from the release build.' }
     if (-not (Test-Path -LiteralPath $license)) { throw 'License missing.' }
     $entry = Get-ItemProperty -LiteralPath $key
@@ -54,7 +54,7 @@ function Assert-PreviewInstalled {
     if ($check.ExitCode -ne 0) { throw "Installed migration check failed with exit code $($check.ExitCode)." }
     # Windows or antivirus can hold the exe for a moment after the check exits;
     # the steps that follow lock, replace or delete it.
-    Wait-PreviewUnlocked
+    Wait-Unlocked
 }
 
 if ((Get-Item -LiteralPath $Setup).VersionInfo.ProductName -ne $name) {
@@ -65,19 +65,19 @@ foreach ($item in @($folder, $shortcut, $key)) {
 }
 
 try {
-    Invoke-PreviewSetup $Setup
-    Assert-PreviewInstalled
+    Invoke-Setup $Setup
+    Assert-Installed
     Set-Content -LiteralPath $marker -Value $TestId -Encoding Ascii
     $lock = [IO.File]::Open($app, 'Open', 'Read', 'None')
     try {
-        Invoke-PreviewSetup $Setup 1
+        Invoke-Setup $Setup 1
     } finally {
         $lock.Dispose()
     }
-    Assert-PreviewInstalled
+    Assert-Installed
     Set-Content -LiteralPath $license -Value 'Repair test' -Encoding Ascii
-    Invoke-PreviewSetup $Setup
-    Assert-PreviewInstalled
+    Invoke-Setup $Setup
+    Assert-Installed
     if ((Get-FileHash -LiteralPath $license).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '..\..\LICENSE')).Hash) {
         throw 'Reinstall did not restore the license.'
     }
@@ -105,13 +105,13 @@ try {
         Get-Process -Name 'addedami' -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -eq $app } |
             Stop-Process -Force -ErrorAction SilentlyContinue
-        Wait-PreviewUnlocked
+        Wait-Unlocked
     }
 } finally {
-    if (Test-Path -LiteralPath $uninstall) { Invoke-PreviewSetup $uninstall }
+    if (Test-Path -LiteralPath $uninstall) { Invoke-Setup $uninstall }
 }
 
-Invoke-PreviewSetup $Setup 1
+Invoke-Setup $Setup 1
 foreach ($item in @($app, $uninstall, $license, $shortcut, $key)) {
     if (Test-Path -LiteralPath $item) { throw "Uninstall left $item" }
 }

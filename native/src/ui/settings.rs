@@ -627,7 +627,7 @@ impl App {
         let c = colors();
         section_heading(ui, "APPLICATION");
         ui.label(
-            RichText::new("Addedami Native Preview")
+            RichText::new("Addedami")
                 .font(theme::semibold(16.))
                 .color(c.text),
         );

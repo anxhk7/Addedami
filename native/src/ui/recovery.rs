@@ -86,7 +86,7 @@ impl App {
                     Stroke::new(1_f32, Color32::from_white_alpha(38)),
                 );
                 ui.label(
-                    RichText::new("Welcome to Addedami Native Preview")
+                    RichText::new("Welcome to Addedami")
                         .font(theme::semibold(19.))
                         .color(c.glow),
                 );

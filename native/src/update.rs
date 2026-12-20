@@ -19,8 +19,7 @@ const INSTALLER_LIMIT: u64 = 64 * 1024 * 1024;
 const CHECKSUM_LIMIT: u64 = 1024;
 const API_TIMEOUT: Duration = Duration::from_secs(15);
 const INSTALLER_TIMEOUT: Duration = Duration::from_secs(120);
-const UNINSTALL_KEY: &str =
-    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AddedamiNativePreview";
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AddedamiNative";
 const TEMP_FOLDER: &str = "Addedami update";
 
 pub enum Event {
@@ -165,7 +164,7 @@ fn newest(releases: &serde_json::Value, current: &str) -> Option<Release> {
         let Some(assets) = item.get("assets").and_then(serde_json::Value::as_array) else {
             continue;
         };
-        let installer_name = format!("Addedami-Native-Preview-{version_str}-x64-Setup.exe");
+        let installer_name = format!("Addedami-{version_str}-x64-Setup.exe");
         let checksum_name = format!("{installer_name}.sha256");
         let mut installer_url = None;
         let mut checksum_url = None;
@@ -442,7 +441,7 @@ mod tests {
 
     fn release_json(tag: &str, draft: bool) -> serde_json::Value {
         let ver = tag.strip_prefix('v').unwrap_or(tag);
-        let exe = format!("Addedami-Native-Preview-{ver}-x64-Setup.exe");
+        let exe = format!("Addedami-{ver}-x64-Setup.exe");
         let sha = format!("{exe}.sha256");
         json!({
             "tag_name": tag,
@@ -535,12 +534,12 @@ mod tests {
             "draft": false,
             "assets": [
                 {
-                    "name": "Addedami-Native-Preview-0.9.0-x64-Setup.exe",
-                    "browser_download_url": "https://example.com/Addedami-Native-Preview-0.9.0-x64-Setup.exe"
+                    "name": "Addedami-0.9.0-x64-Setup.exe",
+                    "browser_download_url": "https://example.com/Addedami-0.9.0-x64-Setup.exe"
                 },
                 {
-                    "name": "Addedami-Native-Preview-0.9.0-x64-Setup.exe.sha256",
-                    "browser_download_url": "https://example.com/Addedami-Native-Preview-0.9.0-x64-Setup.exe.sha256"
+                    "name": "Addedami-0.9.0-x64-Setup.exe.sha256",
+                    "browser_download_url": "https://example.com/Addedami-0.9.0-x64-Setup.exe.sha256"
                 }
             ]
         });
@@ -549,8 +548,8 @@ mod tests {
             "draft": false,
             "assets": [
                 {
-                    "name": "Addedami-Native-Preview-0.9.1-x64-Setup.exe",
-                    "browser_download_url": format!("{DOWNLOAD_PREFIX}v0.9.1/Addedami-Native-Preview-0.9.1-x64-Setup.exe")
+                    "name": "Addedami-0.9.1-x64-Setup.exe",
+                    "browser_download_url": format!("{DOWNLOAD_PREFIX}v0.9.1/Addedami-0.9.1-x64-Setup.exe")
                 }
             ]
         });
@@ -571,10 +570,7 @@ mod tests {
 
         let picked = newest(&releases, "0.4.0-beta.2").unwrap();
         assert_eq!(picked.version, "0.4.0");
-        assert_eq!(
-            picked.installer_name,
-            "Addedami-Native-Preview-0.4.0-x64-Setup.exe"
-        );
+        assert_eq!(picked.installer_name, "Addedami-0.4.0-x64-Setup.exe");
         assert!(newest(&releases, "0.4.0").is_none());
         assert!(newest(&releases, "0.4.1").is_none());
         assert!(newest(&releases, "not-a-version").is_none());
@@ -593,7 +589,7 @@ mod tests {
     #[test]
     fn checksum_line_requires_exact_lowercase_hash_name_and_newline() {
         let hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        let name = "Addedami-Native-Preview-0.4.0-x64-Setup.exe";
+        let name = "Addedami-0.4.0-x64-Setup.exe";
         let good = format!("{hash}  {name}\n");
         assert!(checksum_matches(good.as_bytes(), hash, name));
 
@@ -601,7 +597,7 @@ mod tests {
             format!("0000000000000000000000000000000000000000000000000000000000000000  {name}\n");
         assert!(!checksum_matches(wrong_hash.as_bytes(), hash, name));
 
-        let wrong_name = format!("{hash}  Addedami-Native-Preview-0.4.1-x64-Setup.exe\n");
+        let wrong_name = format!("{hash}  Addedami-0.4.1-x64-Setup.exe\n");
         assert!(!checksum_matches(wrong_name.as_bytes(), hash, name));
 
         let no_newline = format!("{hash}  {name}");
@@ -663,15 +659,13 @@ mod tests {
 
     #[test]
     fn matches_install_dir_compares_folder_case_insensitively() {
-        let exe = Path::new(
-            r"C:\Users\Player\AppData\Local\Programs\Addedami Native Preview\addedami.exe",
-        );
+        let exe = Path::new(r"C:\Users\Player\AppData\Local\Programs\Addedami\addedami.exe");
         assert!(matches_install_dir(
-            Some(r"c:\users\player\appdata\local\programs\addedami native preview"),
+            Some(r"c:\users\player\appdata\local\programs\addedami"),
             exe
         ));
         assert!(matches_install_dir(
-            Some(r"C:\Users\Player\AppData\Local\Programs\Addedami Native Preview\"),
+            Some(r"C:\Users\Player\AppData\Local\Programs\Addedami\"),
             exe
         ));
         assert!(!matches_install_dir(

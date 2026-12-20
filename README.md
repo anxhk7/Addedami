@@ -12,31 +12,23 @@
   &nbsp;·&nbsp;
   <a href="#consoles-and-emulators">Consoles and emulators</a>
   &nbsp;·&nbsp;
-  <a href="native/README.md">Native preview guide</a>
+  <a href="native/README.md">Guide</a>
 </p>
 
 Addedami finds installed emulators and their games, shows box art and
-icons, and launches a game from its cover. The new Windows x64 app is
+icons, and launches a game from its cover. The Windows x64 app is
 written in Rust. Browse by console, search with **Ctrl+F**, or pick a
 favorite with an XInput controller.
 
-![Addedami Native Preview showing a sample library with ten covers, console filters and search](docs/readme/native-grid.png)
+![Addedami showing a sample library with ten covers, console filters and search](docs/readme/native-grid.png)
 
-## Choose a version
+## Try it
 
-- **[Stable 0.3.0](https://github.com/anxhk7/Addedami/releases/tag/v0.3.0)**
-  supports PC games, desktop apps and emulators.
-  [Read the 0.3.0 guide](https://github.com/anxhk7/Addedami/blob/v0.3.0/README.md).
-- **[Native preview](https://github.com/anxhk7/Addedami/releases)** focuses
-  on emulators. Choose the latest Windows x64 prerelease.
-  [Read the first beta notes](native/releases/v0.4.0-beta.1.md).
-
-## Try the native preview
-
-1. Download the **Native Preview x64 Setup** executable and its
-   `.sha256` file. [Verify the checksum](native/README.md#install-the-windows-preview)
-   and run setup. The installer is unsigned. Open **Addedami Native Preview**
-   from Start. You can keep 0.3.0 installed.
+1. Download the **x64 Setup** executable and its `.sha256` file from the
+   [latest release](https://github.com/anxhk7/Addedami/releases).
+   [Verify the checksum](native/README.md#install) and run setup. The
+   installer is unsigned. Open **Addedami** from Start. It checks for
+   updates when it starts and offers to restart into a new version.
 2. Bring your own emulators and games. Addedami checks common install
    locations, emulator settings and nearby game folders. Open **Emulators
    & folders** to add more paths or resolve uncertain matches.
@@ -45,9 +37,10 @@ favorite with an XInput controller.
    trusting it. Right-click a cover to inspect the launch, choose artwork
    or edit the title.
 
-**Already using 0.3.0?** Follow changes to your old profile or review a
-snapshot to import. Addedami keeps native edits and backups in a separate
-library. See [import and recovery](native/README.md#bringing-over-a-030-library).
+**Coming from the preview or 0.3.0?** Uninstall **Addedami Native
+Preview** first; its library carries over. A 0.3.0 library can be
+imported. See [moving over](native/README.md#install) and
+[import and recovery](native/README.md#bringing-over-a-030-library).
 
 **Artwork** downloads automatically for visible games. Requests may
 include a public game ID, serial or catalog title. File paths and game
@@ -137,7 +130,7 @@ and a Windows SDK. From the repository root, run
 cargo run --manifest-path native/Cargo.toml --release --locked
 ```
 
-See the [native guide](native/README.md) for tests, performance checks,
+See the [guide](native/README.md) for tests, performance checks,
 installer builds and the [roadmap](native/README.md#roadmap).
 
 ## License

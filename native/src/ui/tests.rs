@@ -2005,7 +2005,7 @@ fn welcome_banner_glow_stays_clipped_inside_its_card() {
     let size = vec2(1180., 760.);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
-    let welcome_title = text_positions(&frame, "Welcome to Addedami Native Preview")[0];
+    let welcome_title = text_positions(&frame, "Welcome to Addedami")[0];
     let header_title = text_positions(&frame, "All games")
         .into_iter()
         .find(|r| r.left() > 226.)

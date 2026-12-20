@@ -3,37 +3,43 @@
 The [first Windows x64 beta](https://github.com/anxhk7/Addedami/releases/tag/v0.4.0-beta.1)
 is available. This branch includes changes for **0.4.0-beta.2**. The main screen
 puts game covers, console filters and search together. The launcher runs as
-a single native process using Rust and egui through eframe. The 0.3.0
-installer, updater and Electron app remain separate.
+a single native process using Rust and egui through eframe. It replaces
+the Electron app, whose last release was 0.3.0.
 
 ## Try it
 
-### Install the Windows preview
+### Install
 
-Find the [prerelease](https://github.com/anxhk7/Addedami/releases) for
+Find the [release](https://github.com/anxhk7/Addedami/releases) for
 your version. Download the installer and its matching `.sha256` file
 into the same folder. In PowerShell, check the download from that folder.
 Set `$setup` to the exact filename of the version you downloaded.
 
 ```powershell
-$setup = 'Addedami-Native-Preview-0.4.0-beta.1-x64-Setup.exe'
+$setup = 'Addedami-0.4.0-beta.3-x64-Setup.exe'
 $expected = (Get-Content -LiteralPath "$setup.sha256" -Raw).Trim()
 $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
 if ($expected -ne "$actual  $setup") { throw 'Checksum mismatch. Stop and download both files again.' }
 ```
 
-If the check succeeds, run the installer and open **Addedami
-Native Preview** from Start. Setup installs for the current user under
-`%LOCALAPPDATA%\Programs\Addedami Native Preview`. The package includes the
-runtime and app icon. Installed copies can run without the Rust toolchain.
-The preview installer is unsigned and Windows may show a warning.
+If the check succeeds, run the installer and open **Addedami** from
+Start. Setup installs for the current user under
+`%LOCALAPPDATA%\Programs\Addedami`. The package includes the runtime and
+app icon. Installed copies can run without the Rust toolchain. The
+installer is unsigned and Windows may show a warning.
 
-To update or repair the preview, close it and run the new installer. It
-uses the same Start menu entry. The 0.3.0 updater does not deliver preview
-updates. To remove the preview, open **Settings → Apps → Installed apps**
-and uninstall **Addedami Native Preview**. Uninstall keeps the native
-library, covers, games and emulator settings. It leaves the existing
-Electron installation and profile in place.
+The installed app checks GitHub for a newer release when it starts and
+under **Settings → About**. It downloads the installer, checks it against
+the release's `.sha256` file and offers **Restart to update**. To repair
+Addedami, close it and run the installer again. To remove it, open
+**Settings → Apps → Installed apps** and uninstall **Addedami**. Uninstall
+keeps the library, covers, games and emulator settings.
+
+**Coming from the preview (0.4.0-beta.2 or earlier) or 0.3.0?** Uninstall
+**Addedami Native Preview**, then install this one. The preview's library
+carries over. To bring over a 0.3.0 library, import it from **Settings →
+Advanced** before you uninstall 0.3.0, which is the **Addedami** entry
+with version 0.3.0 in Installed apps.
 
 ### Run from source
 
@@ -448,9 +454,11 @@ checksum go into `native/target/installer`. Local builds never publish files.
 
 `-Test` also builds a disposable installer with a unique name. It checks
 the installed executable, shortcut, Installed apps registration, in-use
-file handling, reinstall and uninstall. It checks that an unrelated file
-survives removal and that setup refuses an occupied folder. Omit `-Test`
-to build only. Both setup and uninstall support silent mode with `/S`.
+file handling, reinstall, a silent update and uninstall. It checks that an
+unrelated file survives removal and that setup refuses an occupied folder.
+Omit `-Test` to build only. Both setup and uninstall support silent mode
+with `/S`. The update step starts the installed copy, so close Addedami
+before a local run.
 
 The installer test runs the installed executable with `--check-migration`
 after setup and repair. It draws the actual egui library and dialogs
@@ -470,14 +478,14 @@ The check returns zero after the temporary profile closes and is removed.
 For a visual review, repeat these steps on a test Windows account with a
 disposable 0.3.0 profile. Check that the dialogs fit at your display scale.
 
-### Prepare a prerelease
+### Prepare a release
 
 Update the package version in `native/Cargo.toml` and `native/Cargo.lock`.
 Add notes at `native/releases/v<version>.md`. After building the installer,
 verify the intended tag from the repository root.
 
 ```powershell
-.\native\windows\Test-PreviewRelease.ps1 -Tag v0.4.0-beta.2
+.\native\windows\Test-Release.ps1 -Tag v0.4.0-beta.3
 ```
 
 Pull requests and pushes to main run the Rust checks, Windows launch
@@ -485,13 +493,12 @@ recorder, installer smoke test and package verification. The verifier
 checks the version, notes, installer metadata and checksum. It uses the
 Cargo version as the expected tag when you omit `-Tag`.
 
-After reviewing the merged commit, push its matching `vX.Y.Z-beta.N`
-or `vX.Y.Z-rc.N` tag to publish. The [Checks workflow](../.github/workflows/pr-checks.yml)
+After reviewing the merged commit, push its matching `vX.Y.Z`,
+`vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` tag to publish. The [Checks workflow](../.github/workflows/pr-checks.yml)
 rebuilds and tests that commit. Only the publishing job has write access.
 It rechecks the downloaded installer against its checksum and publishes
-both files as a GitHub prerelease. The stable download stays on 0.3.0.
-The [Electron workflow](../.github/workflows/release.yml) excludes these
-tags. Switching stable releases to Rust is a separate step.
+both files. Beta and rc tags become prereleases; a `vX.Y.Z` tag becomes
+the latest release. Installed copies find either kind through the updater.
 
 ## Keyboard and controller navigation
 
@@ -614,7 +621,7 @@ download setting, what Addedami shows and any imported snapshot. Games, emulator
 artwork and the original 0.3.0 profile stay separate. Restoring a backup
 made in live mode reads the **current** 0.3.0 profile again.
 
-1. Close other copies of the preview. Open **Backups** or choose
+1. Close other copies of Addedami. Open **Backups** or choose
    **Review backups** if Addedami reports a library error.
 2. Check the local date, time, reason and size. Select **Restore** and
    confirm with **Restore library**. Only use backups you trust because
@@ -634,7 +641,7 @@ Older builds that support only earlier versions cannot open version 6.
 Version 7 added programs, version 8 what Addedami shows, version 9 pages,
 version 10 their icons, version 11 how each view is sorted, version 12 the
 order you arrange it in and version 13 the accent color.
-When you restore an older backup, the preview upgrades a working copy and
+When you restore an older backup, Addedami upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 
 ## Discovery and launch
@@ -811,8 +818,7 @@ throughout the run. Repeat on the same machine and compare medians.
 
 ### Release plan
 
-Release when the build is ready. Keep 0.3.0 available while the native
-preview is in testing. The first beta shipped on December 11, 2026.
+Release when the build is ready. The first beta shipped on December 11, 2026.
 
 - **Next beta** — Desktop shortcuts with miniature save icons, expanded
   discovery, file and folder imports, multi-disc games, M3U playlists,
@@ -821,7 +827,7 @@ preview is in testing. The first beta shipped on December 11, 2026.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
   outstanding release blockers.
-- **Stable 0.4.0** — Switch stable publishing to Rust once the release
+- **Stable 0.4.0** — Tag `v0.4.0` once the release
   candidate passes compatibility and migration checks.
 
 ### Feature priorities
@@ -836,7 +842,7 @@ These priorities guide development independently of release dates.
    core discovery and selection. Per-game launch settings include display
    and boot controls for supported emulators and custom arguments.
 3. **Library maintenance.** Detect duplicates across folders, reduce
-   repeated scanning and provide automatic updates for the native app.
+   repeated scanning. Automatic updates are available.
 4. **Browsing and personalization.** Add recently played games and playtime,
    richer game metadata, artwork selection, custom collections and sorting.
 5. **Later controller work.** Build a fullscreen interface navigable
