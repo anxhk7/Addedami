@@ -41,12 +41,14 @@ pub(super) enum Pad {
     Start,
     LeftBumper,
     RightBumper,
+    LeftTrigger,
+    RightTrigger,
 }
 
 /// How wide a glyph `height` tall is.
 pub(super) fn width(pad: Pad, height: f32) -> f32 {
     match pad {
-        Pad::LeftBumper | Pad::RightBumper => height * 1.6,
+        Pad::LeftBumper | Pad::RightBumper | Pad::LeftTrigger | Pad::RightTrigger => height * 1.6,
         _ => height,
     }
 }
@@ -93,6 +95,34 @@ pub(super) fn paint(p: &Painter, rect: Rect, family: Family, pad: Pad, color: Co
                 Align2::CENTER_CENTER,
                 text,
                 theme::semibold(h * 0.42),
+                color,
+            );
+        }
+        Pad::LeftTrigger | Pad::RightTrigger => {
+            let left = pad == Pad::LeftTrigger;
+            let body =
+                Rect::from_center_size(c, vec2(width(pad, h), h * 0.86)).shrink(stroke.width / 2.);
+            // A trigger is round across its whole top, unlike a shoulder button.
+            let corners = CornerRadius {
+                nw: (h * 0.4) as u8,
+                ne: (h * 0.4) as u8,
+                sw: (h * 0.14) as u8,
+                se: (h * 0.14) as u8,
+            };
+            p.rect_stroke(body, corners, stroke, StrokeKind::Middle);
+            let text = match (family, left) {
+                (Family::PlayStation, true) => "L2",
+                (Family::PlayStation, false) => "R2",
+                (Family::Nintendo, true) => "ZL",
+                (Family::Nintendo, false) => "ZR",
+                (_, true) => "LT",
+                (_, false) => "RT",
+            };
+            p.text(
+                c + vec2(0., h * 0.03),
+                Align2::CENTER_CENTER,
+                text,
+                theme::semibold(h * 0.46),
                 color,
             );
         }

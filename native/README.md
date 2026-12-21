@@ -510,18 +510,27 @@ mouse returns to pointer controls.
 | --------------------------------------------- | ------------------- | ------------------- |
 | Browse games or sidebar entries               | Arrow keys          | D-pad or left stick |
 | Play the highlighted game or enter the grid   | Enter               | A                   |
-| Inspect launch details from the grid          | I                   | Y                   |
+| Inspect launch details from the grid          | I                   | Menu, then Details  |
+| Search                                        | Ctrl+F              | Y                   |
 | Clear search, return to the sidebar or cancel | Esc                 | B                   |
 | Toggle a favorite                             | F                   | X                   |
+| Open the highlighted game's menu              | M                   | Menu (Start)        |
+| Open or close the library menu                |                     | LT                  |
+| Open or leave Settings                        |                     | RT                  |
 | Switch between Grid and Carousel              | V                   | View (Back)         |
 | Move a game, in Your order                    | Alt + arrow keys    | Not available       |
-| Cycle through pages, consoles and All games   | Page Up / Page Down | LB / RB             |
+| Cycle through pages, consoles and All games   | Q / E               | LB / RB             |
+| Scroll a page of games                        | Page Up / Page Down |                     |
 | Jump to the first or last item                | Home / End          |                     |
 
 Move left from the first column to reach the sidebar. Choose a view with
 up or down, then move right to browse its games. Press **Ctrl+F** to
 search. **Enter** or **Down** leaves the search field and selects a
 result. Press **Enter** again to play.
+
+With a controller, the triggers wait for an open dialog, menu or text
+field, and **RT** in Settings returns to the same game, platform and
+scroll position. A trigger counts once per pull, however long it is held.
 
 The first launch through an automatically detected emulator starts with
 **Cancel** selected. Check the executable path, then move right and press

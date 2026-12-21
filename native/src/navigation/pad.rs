@@ -10,6 +10,10 @@ use windows_sys::Win32::UI::Input::XboxController::*;
 // XInput leaves these button bits unused, so a pulled trigger can count as one.
 const LEFT_TRIGGER: u16 = 0x0400;
 const RIGHT_TRIGGER: u16 = 0x0800;
+// A trigger counts as pulled past half its travel and as let go only near
+// rest, so a finger resting at one point never opens and closes a screen.
+const TRIGGER_PULLED: u8 = 128;
+const TRIGGER_RELEASED: u8 = XINPUT_GAMEPAD_TRIGGER_THRESHOLD as u8;
 
 /// Microsoft's USB vendor ID. XInput reports every controller as an Xbox
 /// one, so the vendor is the only sign of what is really in the user's hand.
@@ -138,6 +142,8 @@ struct Slot {
     vendor: Option<u16>,
     previous: u16,
     blocked: u16,
+    /// The triggers pulled at the last sample, before blocking.
+    triggers: u16,
     repeat: Option<(u16, Instant)>,
 }
 
@@ -150,13 +156,18 @@ impl Slot {
     fn sample(&mut self, pad: XINPUT_GAMEPAD, now: Instant) -> Option<Action> {
         use Action::*;
         let mut held = pad.wButtons;
-        let pulled = |trigger: u8| trigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD as u8;
-        if pulled(pad.bLeftTrigger) {
-            held |= LEFT_TRIGGER;
+        for (bit, value) in [
+            (LEFT_TRIGGER, pad.bLeftTrigger),
+            (RIGHT_TRIGGER, pad.bRightTrigger),
+        ] {
+            let was = self.triggers & bit != 0;
+            if value >= TRIGGER_PULLED || (was && value > TRIGGER_RELEASED) {
+                self.triggers |= bit;
+            } else {
+                self.triggers &= !bit;
+            }
         }
-        if pulled(pad.bRightTrigger) {
-            held |= RIGHT_TRIGGER;
-        }
+        held |= self.triggers;
         let (x, y) = (pad.sThumbLX as i32, pad.sThumbLY as i32);
         if held & DIRECTIONS == 0 && x.abs().max(y.abs()) >= 16384 {
             held |= if x.abs() > y.abs() {
@@ -211,8 +222,8 @@ impl Slot {
             (XINPUT_GAMEPAD_Y, Search),
             (XINPUT_GAMEPAD_START, Menu),
             (XINPUT_GAMEPAD_BACK, ToggleLayout),
-            (LEFT_TRIGGER, PageUp),
-            (RIGHT_TRIGGER, PageDown),
+            (LEFT_TRIGGER, LibraryMenu),
+            (RIGHT_TRIGGER, Settings),
         ];
         buttons
             .into_iter()
@@ -250,21 +261,31 @@ mod tests {
     }
 
     #[test]
-    fn a_pulled_trigger_pages_once_past_its_dead_zone() {
+    fn a_trigger_fires_once_per_pull_however_it_wavers() {
         let mut slot = Slot::default();
         let start = Instant::now();
         slot.sample(Default::default(), start);
-        let mut pad = XINPUT_GAMEPAD {
-            bLeftTrigger: 20,
+        let at = |ms| start + Duration::from_millis(ms);
+        let left = |value| XINPUT_GAMEPAD {
+            bLeftTrigger: value,
             ..Default::default()
         };
-        assert_eq!(slot.sample(pad, start), None);
-        pad.bLeftTrigger = 255;
-        assert_eq!(slot.sample(pad, start), Some(PageUp));
-        assert_eq!(slot.sample(pad, start + Duration::from_secs(1)), None);
-        pad.bLeftTrigger = 0;
-        pad.bRightTrigger = 200;
-        assert_eq!(slot.sample(pad, start), Some(PageDown));
+        // A light touch, then past half way: once.
+        assert_eq!(slot.sample(left(100), at(1)), None);
+        assert_eq!(slot.sample(left(200), at(2)), Some(LibraryMenu));
+        // Held, wavering around the half way mark, for seconds: nothing more.
+        for (i, value) in [120, 140, 90, 200, 60, 255].into_iter().enumerate() {
+            assert_eq!(slot.sample(left(value), at(10 + 500 * i as u64)), None);
+        }
+        // Let go to rest, pulled again: once more.
+        assert_eq!(slot.sample(left(20), at(4000)), None);
+        assert_eq!(slot.sample(left(255), at(4001)), Some(LibraryMenu));
+        let right = XINPUT_GAMEPAD {
+            bRightTrigger: 200,
+            ..Default::default()
+        };
+        assert_eq!(slot.sample(right, at(5000)), Some(Settings));
+        assert_eq!(slot.sample(right, at(6000)), None);
     }
 
     #[test]

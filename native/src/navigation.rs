@@ -22,9 +22,13 @@ pub enum Action {
     Favorite,
     Details,
     Search,
-    /// Opens View options.
+    /// Opens the selected game's menu.
     Menu,
     ToggleLayout,
+    /// Opens or closes the library's menu (LT).
+    LibraryMenu,
+    /// Opens or leaves Settings (RT).
+    Settings,
 }
 
 impl Action {
