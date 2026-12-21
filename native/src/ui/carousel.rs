@@ -20,6 +20,9 @@ pub const MAX_STAGE: f32 = MAX_CASE * (1.5 + REFLECTION + HEADROOM);
 const WHEEL_STEP: f32 = 60.0;
 /// Glide time constant in seconds: quick, never floaty.
 const GLIDE_SECONDS: f32 = 0.065;
+/// Beyond one cover the glide speeds up with the distance, up to this many
+/// times, so held or fast input trails less; within one cover it is unchanged.
+const GLIDE_CATCH_UP: f32 = 2.0;
 /// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
 const STRIPS: usize = 8;
 /// Height reserved below the stage for the title and the scroll bar.
@@ -106,8 +109,14 @@ pub fn glide_step(current: f32, target: f32, dt: f32, animate: bool) -> f32 {
     if !animate {
         return target;
     }
-    let dt = dt.max(0.0);
-    let eased = target + (current - target) * (-dt / GLIDE_SECONDS).exp();
+    // Small fixed substeps, so the speed-up is the same at any frame rate.
+    let steps = (dt.max(0.0) / 0.002).ceil().clamp(1.0, 100.0);
+    let h = dt.max(0.0) / steps;
+    let mut eased = current;
+    for _ in 0..steps as usize {
+        let rate = (eased - target).abs().clamp(1.0, GLIDE_CATCH_UP) / GLIDE_SECONDS;
+        eased = target + (eased - target) * (-h * rate).exp();
+    }
     if (eased - target).abs() < 0.002 {
         target
     } else {
@@ -933,10 +942,33 @@ mod tests {
 
     #[test]
     fn glide_eases_toward_target_and_jumps_without_animations() {
-        let mid = glide_step(0.0, 2.0, 0.065, true);
-        assert!(mid > 1.2 && mid < 1.35);
+        // One step glides exactly as it always has.
+        let one = glide_step(0.0, 1.0, 0.065, true);
+        assert!((one - (1.0 - (-1.0f32).exp())).abs() < 1e-3, "{one}");
         assert_eq!(glide_step(1.999, 2.0, 0.016, true), 2.0);
         assert_eq!(glide_step(0.0, 5.0, 0.016, false), 5.0);
+    }
+
+    #[test]
+    fn a_far_glide_catches_up_smoothly_at_any_frame_rate() {
+        // Faster than a plain ease when far, never past the target.
+        let plain = 10.0 - 10.0 * (-0.016f32 / GLIDE_SECONDS).exp();
+        let fast = glide_step(0.0, 10.0, 0.016, true);
+        assert!(fast > plain && fast < 10.0, "{fast} vs {plain}");
+        // The same travel in one 48 ms frame as in three 16 ms ones.
+        let three = (0..3).fold(0.0, |at, _| glide_step(at, 10.0, 0.016, true));
+        assert!((glide_step(0.0, 10.0, 0.048, true) - three).abs() < 0.02);
+        // A reversal turns at once: the next frame moves toward the new target.
+        let at = glide_step(0.0, 6.0, 0.016, true);
+        assert!(glide_step(at, 0.0, 0.016, true) < at);
+        // A long jump keeps moving forward every frame and lands exactly.
+        let mut at = 0.0;
+        for _ in 0..200 {
+            let next = glide_step(at, 30.0, 1.0 / 60.0, true);
+            assert!(next >= at && next <= 30.0);
+            at = next;
+        }
+        assert_eq!(at, 30.0);
     }
 
     #[test]
