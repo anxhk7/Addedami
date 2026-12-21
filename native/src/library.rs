@@ -439,14 +439,35 @@ fn read<T: serde::de::DeserializeOwned + Default>(file: PathBuf, issues: &mut Ve
     match fs::File::open(&file) {
         Ok(f) => match serde_json::from_reader(io::BufReader::new(f)) {
             Ok(data) => return data,
-            Err(e) => issues.push(format!("{} — {e}", file.display())),
+            Err(e) => issues.push(note(&file, "file", io::ErrorKind::InvalidData, e)),
         },
         Err(e) if e.kind() != io::ErrorKind::NotFound => {
-            issues.push(format!("{} — {e}", file.display()))
+            issues.push(note(&file, "file", e.kind(), e))
         }
         _ => {}
     }
     T::default()
+}
+
+/// A scan note about a folder or file Windows would not give: what happened
+/// in plain words on the first line; the full path and Windows' own message
+/// on the second, for troubleshooting.
+pub(crate) fn note(
+    path: &Path,
+    noun: &str,
+    kind: io::ErrorKind,
+    error: impl std::fmt::Display,
+) -> String {
+    let name = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    let what = match kind {
+        io::ErrorKind::PermissionDenied => format!("Addedami couldn't access the {noun} {name}."),
+        io::ErrorKind::NotFound => format!("The {noun} {name} could no longer be found."),
+        _ => format!("Addedami couldn't read the {noun} {name}."),
+    };
+    format!("{what}\n{} — {error}", path.display())
 }
 
 // Stop at junctions and symlinks. A large or inaccessible game folder must not
@@ -461,7 +482,7 @@ pub(crate) fn walk(root: &Path, depth: u8, mut visit: impl FnMut(fs::DirEntry)) 
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) => {
-                problem = Err(io::Error::new(e.kind(), format!("{} — {e}", dir.display())));
+                problem = Err(io::Error::new(e.kind(), note(&dir, "folder", e.kind(), e)));
                 continue;
             }
         };

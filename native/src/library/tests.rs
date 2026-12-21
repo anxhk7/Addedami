@@ -412,3 +412,33 @@ fn broken_unicode_names_stay_separate_games() {
     let path = Path::new("C:/Roms/É 星 \u{fffd} 🎮.GBA");
     assert_eq!(key(path), "c:\\roms\\é 星 \u{fffd} 🎮.gba");
 }
+
+#[test]
+fn scan_notes_say_what_happened_first_and_keep_windows_words_below() {
+    let path = Path::new(r"C:\Program Files\WindowsApps");
+    let denied = io::Error::from_raw_os_error(5);
+    let note = super::note(path, "folder", denied.kind(), &denied);
+    let (what, detail) = note.split_once('\n').unwrap();
+    assert_eq!(what, "Addedami couldn't access the folder WindowsApps.");
+    assert!(detail.starts_with(r"C:\Program Files\WindowsApps — "));
+    assert!(detail.ends_with("(os error 5)"), "{detail}");
+
+    let gone = io::Error::from_raw_os_error(3);
+    let note = super::note(
+        Path::new(r"D:\Games\ACE 2.0 patcher"),
+        "folder",
+        gone.kind(),
+        gone,
+    );
+    assert!(note.starts_with("The folder ACE 2.0 patcher could no longer be found.\n"));
+
+    // A scan of a folder that has gone says so in the same words.
+    let root = tempfile::tempdir().unwrap();
+    let missing = root.path().join("Moved away");
+    let err = super::walk(&missing, 1, |_| {}).unwrap_err().to_string();
+    assert!(
+        err.starts_with("The folder Moved away could no longer be found.\n"),
+        "{err}"
+    );
+    assert!(err.contains(&missing.display().to_string()));
+}

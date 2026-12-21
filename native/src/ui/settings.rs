@@ -485,7 +485,13 @@ impl App {
                 if i > 0 {
                     ui.separator();
                 }
-                ui.add(Label::new(issue).wrap().selectable(true));
+                // A plain first line; the path and Windows' words below it.
+                let (what, detail) = issue.split_once('\n').unwrap_or((issue, ""));
+                ui.add(Label::new(what).wrap().selectable(true));
+                if !detail.is_empty() {
+                    let detail = RichText::new(detail).size(12.5).color(colors().muted);
+                    ui.add(Label::new(detail).wrap().selectable(true));
+                }
             }
         });
         ui.add_space(4.);
