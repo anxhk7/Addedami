@@ -13,11 +13,29 @@ use crate::store::{CoverSize, ViewLayout, ViewSort};
 use eframe::egui::containers::menu::{MenuState, find_menu_root};
 use std::time::Duration;
 
+/// A submenu beside its row, as Windows 11 places one: overlapping the menu
+/// by 4 px, its first row level with the row that opened it. On the right,
+/// or the left when the screen's edge is near.
+fn cascade(row: &Response) -> Popup<'static> {
+    // The submenu's frame and inset sit above its first row.
+    let inset = f32::from(Margin::same(4).top) + 1.;
+    let anchor = row.rect.translate(vec2(0., -inset));
+    Popup::new(
+        row.id.with("cascade"),
+        row.ctx.clone(),
+        anchor,
+        row.layer_id,
+    )
+    .align(RectAlign::RIGHT_START)
+    .gap(-4.)
+    .width(200.)
+}
+
 pub(super) const OPTIONS: &str = "view options";
 
 /// Row height, as in Windows 11 menus.
-const ROW: f32 = 32.;
-const ICON: f32 = 16.;
+const ROW: f32 = 34.;
+const ICON: f32 = 18.;
 /// Room left of a label for its icon, so labels line up with or without one.
 const LEAD: f32 = 40.;
 const PAD: f32 = 12.;
@@ -147,12 +165,34 @@ impl App {
         game: Option<usize>,
         actions: &mut GameActions,
     ) {
-        if response.secondary_clicked() {
+        self.open_context_menu(response, response.secondary_clicked(), game, actions);
+    }
+
+    /// The menu `context_menu` shows, opened when `open` rather than only on
+    /// a right-click that `response` itself received.
+    pub(super) fn open_context_menu(
+        &mut self,
+        response: &Response,
+        open: bool,
+        game: Option<usize>,
+        actions: &mut GameActions,
+    ) {
+        if open {
             self.submenu.clear();
             self.menu_return.clear();
             self.cascade = Cascade::default();
+            self.menu_claimed = true;
         }
-        Popup::context_menu(response)
+        let set = if open {
+            Some(SetOpenCommand::Bool(true))
+        } else if response.clicked() {
+            Some(SetOpenCommand::Bool(false))
+        } else {
+            None
+        };
+        Popup::menu(response)
+            .open_memory(set)
+            .at_pointer_fixed()
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| self.options_menu(ui, game, false, actions));
     }
@@ -195,7 +235,7 @@ impl App {
                     self.submenu_items(ui, submenu, game, actions);
                 }
                 (None, Some(index)) => {
-                    section(ui, &self.lib.games[index].name);
+                    self.game_header(ui, index);
                     self.game_menu(ui, index, actions);
                     if options {
                         separator(ui);
@@ -297,11 +337,8 @@ impl App {
                 let parent = find_menu_root(ui).id;
                 MenuState::from_id(ui.ctx(), parent, |state| state.open_item = Some(id));
                 self.cascade.depth += 1;
-                let shown = Popup::from_response(&response)
-                    .id(id)
+                let shown = cascade(&response)
                     .open(true)
-                    .align(RectAlign::RIGHT_START)
-                    .gap(6.)
                     .layout(Layout::top_down_justified(Align::Min))
                     .frame(Frame::menu(ui.style()))
                     .close_behavior(PopupCloseBehavior::IgnoreClicks)
@@ -832,18 +869,19 @@ impl App {
     ) -> Response {
         let c = colors();
         let enabled = ui.is_enabled();
-        let ink = if enabled {
-            c.text
+        // Disabled: the label stays readable in muted ink; only the icon fades.
+        let (ink, icon_ink) = if enabled {
+            (c.text, c.text)
         } else {
-            c.muted.gamma_multiply(0.65)
+            (c.muted, c.muted.gamma_multiply(0.55))
         };
         let galley = ui
             .painter()
-            .layout_no_wrap(label.to_owned(), FontId::proportional(14.), ink);
+            .layout_no_wrap(label.to_owned(), FontId::proportional(14.5), ink);
         let key = match tail {
             Tail::Key(key) => Some(ui.painter().layout_no_wrap(
                 key.to_owned(),
-                FontId::proportional(12.5),
+                FontId::proportional(13.),
                 c.muted,
             )),
             _ => None,
@@ -863,24 +901,29 @@ impl App {
         let open = self.cascades() && self.cascade.open.contains(&response.id);
         let focused = response.has_focus();
         let p = ui.painter().clone();
-        if enabled && (response.hovered() || focused || open) {
+        let lit = response.hovered() || focused;
+        if enabled && (lit || open) {
+            // Pressed goes a shade deeper; a row whose submenu is open, with
+            // the pointer gone into it, keeps a lighter fill to show the path.
             let fill = if response.is_pointer_button_down_on() {
-                c.hovered.gamma_multiply(0.7)
-            } else {
+                c.hovered.lerp_to_gamma(c.text, 0.1)
+            } else if lit {
                 c.hovered
+            } else {
+                c.hovered.lerp_to_gamma(c.panel, 0.45)
             };
-            p.rect_filled(rect, 4, fill);
+            p.rect_filled(rect, 6, fill);
         }
         // Keys and controllers get an outline too, so the row they are on
         // shows even under a resting mouse pointer.
         if focused && !response.hovered() {
-            p.rect_stroke(rect, 4, Stroke::new(1.5_f32, c.glow), StrokeKind::Inside);
+            p.rect_stroke(rect, 6, Stroke::new(1.5_f32, c.glow), StrokeKind::Inside);
         }
         let mid = rect.center().y;
         if let Some(icon) = icon {
             let at =
                 Rect::from_center_size(pos2(rect.left() + PAD + ICON / 2., mid), Vec2::splat(ICON));
-            self.icon(&p, icon, at, ink);
+            self.icon(&p, icon, at, icon_ink);
         }
         let at = pos2(rect.left() + LEAD, mid - galley.size().y / 2.);
         p.galley(theme::snap_pos(&p, at), galley, ink);
@@ -894,7 +937,20 @@ impl App {
                     pos2(rect.right() - PAD - ICON / 2., mid),
                     Vec2::splat(ICON),
                 );
-                self.icon(&p, "chevron-right", at, if enabled { c.muted } else { ink });
+                let chevron = if open || lit { c.text } else { c.muted };
+                // Points where the submenu opens, left when the screen's edge is near.
+                let best = cascade(&response).get_best_align();
+                let left = self.cascades() && best.parent.x() == Align::Min;
+                self.icon(
+                    &p,
+                    if left {
+                        "chevron-left"
+                    } else {
+                        "chevron-right"
+                    },
+                    at.shrink(1.),
+                    if enabled { chevron } else { icon_ink },
+                );
             }
             _ => {}
         }
@@ -902,24 +958,40 @@ impl App {
     }
 }
 
-/// Whose menu it is: the game's name, over its rows.
-fn section(ui: &mut Ui, title: &str) {
-    let c = colors();
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(title.to_owned(), theme::semibold(12.5), c.muted);
-    // Long names end in an ellipsis rather than widening the menu.
-    job.wrap.max_width = 320.;
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    let galley = ui.painter().layout_job(job);
-    let elided = galley.text() != title;
-    let response = ui.allocate_response(vec2(galley.size().x + 2. * PAD, 28.), Sense::hover());
-    let rect = response.rect;
-    let at = pos2(rect.left() + PAD, rect.center().y - galley.size().y / 2.);
-    ui.painter()
-        .galley(theme::snap_pos(ui.painter(), at), galley, c.muted);
-    if elided {
-        response.on_hover_text(title);
+impl App {
+    /// Whose menu it is: the game's icon and name, over its rows.
+    fn game_header(&mut self, ui: &mut Ui, index: usize) {
+        let c = colors();
+        let game = &self.lib.games[index];
+        let icon = (self.art.as_mut())
+            .and_then(|art| art.get(index, game))
+            .and_then(|images| images.icon.clone());
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            game.name.clone(),
+            theme::semibold(14.),
+            c.text,
+        );
+        // Long names end in an ellipsis rather than widening the menu.
+        job.wrap.max_width = 300.;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let galley = ui.painter().layout_job(job);
+        let elided = galley.text() != game.name;
+        let width = LEAD + galley.size().x + PAD;
+        let response = ui.allocate_response(vec2(width, ROW + 4.), Sense::hover());
+        let rect = response.rect;
+        let mid = rect.center().y;
+        let slot = Rect::from_center_size(pos2(rect.left() + PAD + 10., mid), Vec2::splat(20.));
+        match &icon {
+            Some(icon) => paint_icon(ui, icon, slot),
+            None => paint_placeholder(ui, slot, game, None),
+        }
+        let at = pos2(rect.left() + LEAD, mid - galley.size().y / 2.);
+        ui.painter()
+            .galley(theme::snap_pos(ui.painter(), at), galley, c.text);
+        if elided {
+            response.on_hover_text(&self.lib.games[index].name);
+        }
     }
 }
 

@@ -546,11 +546,12 @@ fn apply_style(style: &mut Style, colors: Colors, base: Visuals) {
     visuals.widgets.open.bg_fill = colors.surface;
     visuals.widgets.open.weak_bg_fill = colors.surface;
     visuals.window_stroke = Stroke::new(1_f32, colors.glass_edge.gamma_multiply(0.5));
+    // Soft, as Windows 11's: lifted, not cut out.
     visuals.popup_shadow = epaint::Shadow {
-        offset: [0, 8],
-        blur: 20,
+        offset: [0, 6],
+        blur: 24,
         spread: 0,
-        color: Color32::from_black_alpha(128),
+        color: Color32::from_black_alpha(if visuals.dark_mode { 104 } else { 44 }),
     };
 }
 
@@ -655,6 +656,8 @@ mod tests {
                             ("text/surface", c.text, c.surface),
                             ("muted/surface", c.muted, c.surface),
                             ("muted/button", c.muted, c.button),
+                            // Disabled menu rows.
+                            ("muted/panel", c.muted, c.panel),
                             ("glow/surface", c.glow, c.surface),
                             ("glow/selected", c.glow, c.selected),
                             ("canvas/glow", c.canvas, c.glow),
