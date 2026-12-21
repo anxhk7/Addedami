@@ -16,6 +16,14 @@ pub(super) const PRESETS: [(&str, [u8; 3]); 6] = [
     ("Graphite", [0x4b, 0x55, 0x63]),
 ];
 
+/// The check mark the menus show on a current choice, drawn to fit `rect`.
+pub(super) fn paint_check(p: &Painter, rect: Rect, color: Color32) {
+    // Lucide's check, on its 24-unit grid.
+    let at = |x: f32, y: f32| rect.min + rect.size() * vec2(x, y) / 24.;
+    let points = vec![at(20., 6.), at(9., 17.), at(4., 12.)];
+    p.add(Shape::line(points, Stroke::new(rect.width() / 9., color)));
+}
+
 pub(super) fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semibold".into()))
 }
