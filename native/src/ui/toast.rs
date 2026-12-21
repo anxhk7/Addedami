@@ -490,6 +490,10 @@ impl App {
                                 if response.hovered() || response.has_focus() {
                                     ui.painter().rect_filled(rect, 4, c.hovered);
                                 }
+                                if response.has_focus() {
+                                    let ring = Stroke::new(1.5_f32, c.glow);
+                                    ui.painter().rect_stroke(rect, 4, ring, StrokeKind::Inside);
+                                }
                                 let ink = if response.hovered() { c.text } else { c.muted };
                                 let x = Rect::from_center_size(rect.center(), vec2(14., 14.));
                                 self.icon(ui.painter(), "x", x, ink);

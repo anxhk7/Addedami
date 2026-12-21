@@ -444,11 +444,12 @@ pub(super) fn primary(label: &str) -> impl Widget {
                 ))
                 .corner_radius(8),
         );
+        // Focus is the accent ring everywhere: menus, bar, cards, Settings.
         if response.has_focus() {
             ui.painter().rect_stroke(
                 response.rect.expand(3.),
                 10,
-                Stroke::new(2_f32, c.text),
+                Stroke::new(2_f32, c.glow),
                 StrokeKind::Inside,
             );
         }
