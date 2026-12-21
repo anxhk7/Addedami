@@ -4655,6 +4655,52 @@ fn toasts_never_cover_the_carousel_caption_at_any_size() {
 }
 
 #[test]
+fn a_controller_menu_shows_buttons_not_keys_and_keeps_its_size() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    pad(&mut ui, size, Action::Right);
+    pad(&mut ui, size, Action::Menu);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    assert!(
+        !text_positions(&frame, "Details…").is_empty(),
+        "the game menu is open"
+    );
+    let menu = ui
+        .ctx
+        .memory(|m| m.area_rect(Id::new(menu::OPTIONS)))
+        .expect("menu");
+    let in_menu = |frame: &FullOutput, key: &str| {
+        // The shortcut column at the menu's right edge; shapes of every layer
+        // come back, cards behind the menu included.
+        (text_positions(frame, key).iter())
+            .any(|r| menu.contains_rect(*r) && r.right() > menu.right() - 30.)
+    };
+    for key in ["Enter", "I", "F"] {
+        assert!(
+            !in_menu(&frame, key),
+            "keyboard key {key} shown to a controller"
+        );
+    }
+    // The mouse moves: desktop shortcuts again, in the same room.
+    ui.frame_at(size, vec![Event::PointerMoved(pos2(40., 400.))]);
+    let frame = ui.frame_at(size, vec![]);
+    for key in ["Enter", "I", "F"] {
+        assert!(
+            in_menu(&frame, key),
+            "keyboard key {key} missing for the mouse"
+        );
+    }
+    let after = ui
+        .ctx
+        .memory(|m| m.area_rect(Id::new(menu::OPTIONS)))
+        .expect("menu");
+    assert_eq!(menu, after, "switching input moved the menu");
+}
+
+#[test]
 fn a_resting_mouse_lights_nothing_once_the_controller_moves() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
@@ -4840,4 +4886,29 @@ fn switching_to_a_controller_moves_nothing_in_the_header_or_bar() {
     ui.frame_at(size, vec![]);
     assert!(ui.app.cursor.gamepad && ui.app.cursor.area != Area::Mouse);
     assert_eq!(rects(&ui), mouse, "the controller's glyphs moved something");
+}
+
+#[test]
+fn the_library_menu_shows_the_view_button_to_a_controller() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    pad(&mut ui, size, Action::Right);
+    pad(&mut ui, size, Action::LibraryMenu);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let menu = ui
+        .ctx
+        .memory(|m| m.area_rect(Id::new(menu::OPTIONS)))
+        .expect("menu");
+    let key_v = |frame: &FullOutput| {
+        (text_positions(frame, "V").iter())
+            .any(|r| menu.contains_rect(*r) && r.right() > menu.right() - 30.)
+    };
+    assert!(!text_positions(&frame, "Switch to Carousel").is_empty());
+    assert!(!key_v(&frame), "the V key shown to a controller");
+    ui.frame_at(size, vec![Event::PointerMoved(pos2(40., 400.))]);
+    let frame = ui.frame_at(size, vec![]);
+    assert!(key_v(&frame), "the V key missing for the mouse");
 }
