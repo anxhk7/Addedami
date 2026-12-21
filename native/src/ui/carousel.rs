@@ -22,9 +22,9 @@ const WHEEL_STEP: f32 = 60.0;
 const GLIDE_SECONDS: f32 = 0.065;
 /// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
 const STRIPS: usize = 8;
-/// Height reserved below the stage for the title, the source and the position track.
-const CAPTION_HEIGHT: f32 = 104.0;
-const COMPACT_CAPTION_HEIGHT: f32 = 84.0;
+/// Height reserved below the stage for the title and the scroll bar.
+const CAPTION_HEIGHT: f32 = 86.0;
+const COMPACT_CAPTION_HEIGHT: f32 = 66.0;
 /// Room under the caption for the keyboard and controller hints, kept for the
 /// mouse too so the carousel does not jump when the input changes.
 const HINT_ROOM: f32 = 32.0;
@@ -459,6 +459,8 @@ impl App {
         // Taken from the drawn cases so the caption never asks for art
         // outside the view while a long jump glides.
         let mut center_icon = None;
+        // Covers centered on the stage, for the scroll bar's thumb.
+        let mut shown = 0;
 
         for slot in order {
             let index = self.visible[slot];
@@ -488,6 +490,7 @@ impl App {
 
             let geom = CaseGeometry::new(stage_rect, layout, offset, shape);
             let bounds = geom.bounds();
+            shown += usize::from(stage_rect.x_range().contains(bounds.center().x));
             let response = ui
                 .interact(bounds, Id::new(("carousel", index)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
@@ -602,79 +605,112 @@ impl App {
 
         let center_index = self.visible[target];
         let title = self.lib.games[center_index].name.clone();
-        // One platform's games need no source; a mix names each one.
-        let mixed = self.many_sources();
-        let source = catalog::system_name(self.lib.games[center_index].system);
         let c = colors();
         ui.add_space(if compact_caption { 4.0 } else { 12.0 });
         ui.vertical_centered(|ui| {
             // Spacing is explicit so the caption matches the height reserved for it.
             ui.spacing_mut().item_spacing.y = 0.;
+            let size = if compact_caption { 19. } else { 25. };
+            // The game's icon leads its name, as in a list.
+            let icon = center_icon.as_ref();
+            let lead = if icon.is_some() { size + 10. } else { 0. };
             let mut job = egui::text::LayoutJob::simple_singleline(
                 title.clone(),
-                theme::semibold(if compact_caption { 19. } else { 25. }),
+                theme::semibold(size),
                 c.text,
             );
-            job.wrap.max_width = (avail.x - 40.0).clamp(120.0, 720.0);
+            job.wrap.max_width = ((avail.x - 40.0).clamp(120.0, 720.0) - lead).max(0.);
             job.wrap.max_rows = 1;
-            ui.label(job).on_hover_text(&title);
-            let (row, _) = ui.allocate_exact_size(vec2(avail.x, 18.), Sense::hover());
-            if mixed {
-                let p = ui.painter();
-                let text = p.layout_no_wrap(source.into(), theme::semibold(12.5), c.muted);
-                let icon = if center_icon.is_some() { 20. } else { 0. };
-                let left = row.center().x - (icon + text.size().x) / 2.;
-                if let Some(texture) = &center_icon {
-                    let slot =
-                        Rect::from_center_size(pos2(left + 8., row.center().y), Vec2::splat(15.));
-                    paint_icon(ui, texture, slot);
-                }
-                let at = pos2(left + icon, row.center().y - text.size().y / 2.);
-                ui.painter()
-                    .galley(theme::snap_pos(ui.painter(), at), text, c.muted);
+            let galley = ui.painter().layout_job(job);
+            let (row, _) = ui.allocate_exact_size(vec2(avail.x, galley.size().y), Sense::hover());
+            let left = row.center().x - (lead + galley.size().x) / 2.;
+            if let Some(texture) = icon {
+                let slot = Rect::from_center_size(
+                    pos2(left + size / 2., row.center().y),
+                    Vec2::splat(size),
+                );
+                paint_icon(ui, texture, slot);
             }
+            let name = Rect::from_min_size(pos2(left + lead, row.top()), galley.size());
+            ui.painter()
+                .galley(theme::snap_pos(ui.painter(), name.min), galley, c.text);
+            ui.interact(name, Id::new("carousel title"), Sense::hover())
+                .on_hover_text(&title);
             ui.add_space(if compact_caption { 4. } else { 10. });
-            self.position_indicator(ui, target, len, avail.x);
+            self.position_indicator(ui, position, len, shown, avail.x);
         });
 
         self.apply_game_actions(ui.ctx(), actions);
     }
 
-    /// A slim track filled up to the selected game, with its place and the
-    /// count beside it. Clicking or dragging along it jumps through the games.
-    fn position_indicator(&mut self, ui: &mut Ui, target: usize, len: usize, width: f32) {
+    /// A scroll bar whose thumb spans the covers in view and glides with
+    /// them, with the selected game's place beside it. Clicking the track
+    /// jumps there; dragging the thumb browses.
+    fn position_indicator(
+        &mut self,
+        ui: &mut Ui,
+        position: f32,
+        len: usize,
+        shown: usize,
+        width: f32,
+    ) {
         let c = colors();
-        let count = format!("{} / {}", target + 1, len);
+        let count = format!("{} / {}", self.cursor.pos + 1, len);
         let label = ui
             .painter()
             .layout_no_wrap(count, FontId::proportional(13.5), c.muted);
         let track_width = (width * 0.36).clamp(120., 420.);
         let size = vec2(track_width + 16. + label.size().x, 22.);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let track = Rect::from_min_size(rect.left_center() - vec2(0., 2.), vec2(track_width, 4.));
+        let track = Rect::from_min_size(rect.left_center() - vec2(0., 3.), vec2(track_width, 6.));
         let response = ui
             .interact(
-                track.expand2(vec2(6., 9.)),
+                track.expand2(vec2(6., 8.)),
                 Id::new("carousel position"),
                 Sense::click_and_drag(),
             )
             .on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, true, "Game"));
         let last = len.saturating_sub(1).max(1) as f32;
+        let thumb_width = (track_width * shown.max(1) as f32 / len as f32).clamp(24., track_width);
+        let travel = (track_width - thumb_width).max(1.);
+        let thumb = |position: f32| {
+            let left = track.left() + travel * (position / last).clamp(0., 1.);
+            Rect::from_min_size(pos2(left, track.top()), vec2(thumb_width, track.height()))
+        };
+        // Where on the thumb it was grabbed, so a drag doesn't jump it under the pointer.
+        if response.drag_started()
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let held = thumb(position);
+            let grab = if held.x_range().contains(pointer.x) {
+                pointer.x - held.center().x
+            } else {
+                0.
+            };
+            ui.data_mut(|d| d.insert_temp(response.id, grab));
+        }
         if let Some(pointer) = response.interact_pointer_pos()
             && (response.clicked() || response.dragged())
         {
-            let t = ((pointer.x - track.left()) / track.width()).clamp(0., 1.);
-            self.cursor.pos = (t * last).round() as usize;
+            let grab = if response.dragged() {
+                ui.data(|d| d.get_temp::<f32>(response.id))
+                    .unwrap_or_default()
+            } else {
+                0.
+            };
+            let t = (pointer.x - grab - track.left() - thumb_width / 2.) / travel;
+            self.cursor.pos = (t.clamp(0., 1.) * last).round() as usize;
         }
-        let t = if len > 1 { target as f32 / last } else { 1. };
-        let p = ui.painter();
-        p.rect_filled(track, 2, c.outline.gamma_multiply(0.6));
-        let filled = track.with_max_x(track.left() + track.width() * t);
-        p.rect_filled(filled, 2, c.glow);
-        let knob = pos2(filled.right(), track.center().y);
         let lit = response.hovered() || response.dragged();
-        p.circle_filled(knob, if lit { 7. } else { 6. }, c.glow);
+        let p = ui.painter();
+        p.rect_filled(track, 3, c.outline.gamma_multiply(0.35));
+        let tone = if lit {
+            c.text.gamma_multiply(0.6)
+        } else {
+            c.muted.gamma_multiply(0.75)
+        };
+        p.rect_filled(theme::snap_rect(p, thumb(position)), 3, tone);
         let at = pos2(track.right() + 16., rect.center().y - label.size().y / 2.);
         p.galley(theme::snap_pos(p, at), label, c.muted);
     }

@@ -137,14 +137,24 @@ impl App {
         });
     }
 
-    /// The header's name for the open destination, and its mark.
+    /// The header's name for the open destination, and its mark. All games
+    /// shows the selected game's platform, as that platform's own page would.
     pub(super) fn platform_title(&self) -> (String, Option<bar::Mark>) {
-        let mark = self.platform_mark(self.scope.platform());
-        let name = match (&mark, &self.scope) {
-            (Some(bar::Mark::Platform(platform)), _) => platform.full_name.into(),
-            (_, Scope::Platform(name)) => name.clone(),
-            (_, Scope::Category(Category::All)) => "All games".into(),
-            (_, Scope::Category(category)) => category.label().into(),
+        let selected = match self.scope {
+            Scope::Category(Category::All) => self
+                .visible
+                .get(self.cursor.pos)
+                .map(|&index| catalog::system_name(self.lib.games[index].system)),
+            _ => None,
+        };
+        let platform = self.scope.platform().or(selected);
+        let mark = self.platform_mark(platform);
+        let name = match (&mark, platform, &self.scope) {
+            (Some(bar::Mark::Platform(platform)), ..) => platform.full_name.into(),
+            (_, Some(name), _) => name.into(),
+            (.., Scope::Category(Category::All)) => "All games".into(),
+            (.., Scope::Category(category)) => category.label().into(),
+            (.., Scope::Platform(name)) => name.clone(),
         };
         (name, mark)
     }
