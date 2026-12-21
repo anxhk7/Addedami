@@ -1,21 +1,51 @@
-//! Options: one menu for the selected game and the library's look. It opens
-//! from its button, from a right-click, and from Menu or M.
+//! Menus. Right-clicking a game lists what can be done with that game;
+//! right-clicking empty library space, or the Options button in the header,
+//! lists how the library is shown. Menu or M, or a controller's Menu button,
+//! opens the selected game's menu with the library's one row further down,
+//! so keys and controllers reach everything a mouse does.
 //!
-//! Its submenus open in place, one level at a time, as on a console: the
-//! menu stays one list in one scroll area that a controller can walk, and
-//! never spills off a small window.
+//! With the mouse, submenus cascade beside the menu, as in Windows. With keys
+//! or a controller they open in place, one level at a time, as on a console:
+//! the menu stays one list a controller can walk, and never spills off a
+//! small window.
 use super::*;
 use crate::store::{CoverSize, ViewLayout, ViewSort};
+use eframe::egui::containers::menu::{MenuState, find_menu_root};
+use std::time::Duration;
 
 pub(super) const OPTIONS: &str = "view options";
 
-/// A level of Options below the first.
+/// Row height, as in Windows 11 menus.
+const ROW: f32 = 32.;
+const ICON: f32 = 16.;
+/// Room left of a label for its icon, so labels line up with or without one.
+const LEAD: f32 = 40.;
+const PAD: f32 = 12.;
+/// How long the mouse rests on a row before its submenu opens, or before a
+/// deeper one closes, so passing over rows changes nothing.
+const HOVER_DELAY: f64 = 0.22;
+
+/// The submenus open beside the menu for the mouse.
+#[derive(Default)]
+pub(super) struct Cascade {
+    /// The row each open submenu belongs to, by depth.
+    open: Vec<Id>,
+    /// Where each open submenu was drawn last frame.
+    rects: Vec<Rect>,
+    /// The row under the mouse and when it got there.
+    hover: Option<(Id, f64)>,
+    /// How many submenus deep the rows being drawn are.
+    depth: usize,
+}
+
+/// A level of a menu below the first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Submenu {
-    More,
     Customize,
+    Manage,
     MoveToPage,
     StartWith,
+    Library,
     Sort,
     Filters,
     CoverSize,
@@ -24,31 +54,47 @@ pub(super) enum Submenu {
 impl Submenu {
     fn label(self) -> &'static str {
         match self {
-            Self::More => "More actions",
             Self::Customize => "Customize",
+            Self::Manage => "Manage",
             Self::MoveToPage => "Move to page",
             Self::StartWith => "Start with",
+            Self::Library => "Library and view",
             Self::Sort => "Sort by",
             Self::Filters => "Filters",
             Self::CoverSize => "Cover size",
         }
     }
 
-    fn parent(self) -> Option<Self> {
+    fn icon(self) -> &'static str {
         match self {
-            Self::MoveToPage => Some(Self::Customize),
-            Self::StartWith => Some(Self::More),
-            _ => None,
+            Self::Customize => "palette",
+            Self::Manage => "sliders-horizontal",
+            Self::MoveToPage => "folder-input",
+            Self::StartWith => "disc",
+            Self::Library => "layout-grid",
+            Self::Sort => "arrow-up-down",
+            Self::Filters => "list-filter",
+            Self::CoverSize => "scaling",
         }
     }
 
-    /// Whether it lists the selected game's actions.
+    /// Whether it lists a game's actions.
     fn for_game(self) -> bool {
         matches!(
             self,
-            Self::More | Self::Customize | Self::MoveToPage | Self::StartWith
+            Self::Customize | Self::Manage | Self::MoveToPage | Self::StartWith
         )
     }
+}
+
+/// What a row shows at its right end.
+#[derive(Clone, Copy)]
+enum Tail {
+    Nothing,
+    /// The key that does the same from the library.
+    Key(&'static str),
+    /// An arrow: the row opens a submenu.
+    Opens,
 }
 
 impl App {
@@ -72,23 +118,29 @@ impl App {
         } else {
             self.icon(&p, "menu", glyph, c.text);
         }
+        if response.clicked() {
+            self.menu_game = false;
+        }
         if std::mem::take(&mut self.open_menu) {
+            self.menu_game = true;
             self.focus_menu = true;
-            self.submenu = None;
+            self.menu_keys = true;
+            self.submenu.clear();
+            self.menu_return.clear();
             Popup::open_id(ui.ctx(), Id::new(OPTIONS));
         }
-        let game = self.visible.get(self.cursor.pos).copied();
+        let game = (self.visible.get(self.cursor.pos).copied()).filter(|_| self.menu_game);
         let mut actions = GameActions::default();
         Popup::menu(&response)
             .id(Id::new(OPTIONS))
             .align(RectAlign::BOTTOM_END)
             // Opening a submenu is a click inside; only one outside closes it.
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| self.options_menu(ui, game, &mut actions));
+            .show(|ui| self.options_menu(ui, game, true, &mut actions));
         self.apply_game_actions(ui.ctx(), actions);
     }
 
-    /// Right-clicking a game shows the same menu, for that game.
+    /// Right-clicking a game shows its menu; right-clicking empty space, the library's.
     pub(super) fn context_menu(
         &mut self,
         response: &Response,
@@ -96,26 +148,36 @@ impl App {
         actions: &mut GameActions,
     ) {
         if response.secondary_clicked() {
-            self.submenu = None;
+            self.submenu.clear();
+            self.menu_return.clear();
+            self.cascade = Cascade::default();
         }
         Popup::context_menu(response)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| self.options_menu(ui, game, actions));
+            .show(|ui| self.options_menu(ui, game, false, actions));
     }
 
-    pub(super) fn options_menu(
+    /// Submenus cascade for the mouse and open in place for keys and controllers.
+    fn cascades(&self) -> bool {
+        self.cursor.area == Area::Mouse && !self.menu_keys
+    }
+
+    fn options_menu(
         &mut self,
         ui: &mut Ui,
         game: Option<usize>,
+        options: bool,
         actions: &mut GameActions,
     ) {
         self.menu_shown = true;
+        self.cascade.depth = 0;
         theme::menu(ui);
         ui.set_min_width(240.);
         let game = game
             .filter(|_| self.scan.is_none() && self.selection.is_none() && self.settings.is_none());
-        if game.is_none() && self.submenu.is_some_and(Submenu::for_game) {
-            self.submenu = None;
+        if game.is_none() && self.submenu.iter().any(|s| s.for_game()) {
+            self.submenu.clear();
+            self.menu_return.clear();
         }
         // A small window scrolls the menu instead of cutting off its last items.
         let room = ui.ctx().content_rect().height() - 48.;
@@ -123,34 +185,37 @@ impl App {
         // time), which would hold a long list to a short submenu's height.
         ui.set_max_height(room);
         ScrollArea::vertical().max_height(room).show(ui, |ui| {
-            match (self.submenu, game) {
+            match (self.submenu.last().copied(), game) {
                 (Some(submenu), _) => {
-                    let back = ui.add(
-                        Button::new(RichText::new(format!("‹   {}", submenu.label())).strong())
-                            .frame(false),
-                    );
+                    let back = self.row(ui, Some("chevron-left"), submenu.label(), Tail::Nothing);
                     if back.clicked() {
                         self.menu_back();
                     }
-                    ui.separator();
+                    separator(ui);
                     self.submenu_items(ui, submenu, game, actions);
                 }
                 (None, Some(index)) => {
                     section(ui, &self.lib.games[index].name);
-                    self.main_actions(ui, index, actions);
-                    self.drill(ui, true, Submenu::More);
-                    self.drill(ui, true, Submenu::Customize);
-                    ui.separator();
-                    section(ui, "Library and view");
-                    self.library_options(ui);
+                    self.game_menu(ui, index, actions);
+                    if options {
+                        separator(ui);
+                        self.drill(ui, true, Submenu::Library, game, actions);
+                    }
                 }
-                (None, None) => {
-                    section(ui, "Library and view");
-                    self.library_options(ui);
-                }
+                (None, None) => self.library_options(ui, actions),
             }
             self.walk_menu(ui);
         });
+        // While a submenu is open the menu leaves clicks to it, as egui's
+        // own do; a click on neither closes both.
+        if !self.cascade.open.is_empty() && ui.input(|i| i.pointer.any_click()) {
+            let at = ui.input(|i| i.pointer.interact_pos());
+            let on_menu = (at.and_then(|at| ui.ctx().layer_id_at(at)))
+                .is_some_and(|layer| layer.order == Order::Foreground);
+            if !on_menu {
+                ui.close();
+            }
+        }
     }
 
     fn submenu_items(
@@ -161,33 +226,18 @@ impl App {
         actions: &mut GameActions,
     ) {
         match (submenu, game) {
-            (Submenu::More, Some(index)) => self.game_actions(ui, index, actions),
-            (Submenu::Customize, Some(index)) => self.organize(ui, index, actions),
-            (Submenu::MoveToPage, Some(index)) => {
-                if let Some(edits) = self.page_items(ui, index) {
-                    let path = self.lib.games[index].saved_as();
-                    actions.change = Some(Change::Edit(index, path, edits));
-                    ui.close();
-                }
-            }
-            (Submenu::StartWith, Some(index)) => {
-                let game = &self.lib.games[index];
-                if let Some(install) = game.install().map(|install| &self.lib.installs[install]) {
-                    launch::start_items(ui, game, install, |disc| {
-                        actions.start_with = Some((index, disc));
-                    });
-                }
-            }
+            (Submenu::Customize, Some(index)) => self.customize(ui, index, actions),
+            (Submenu::Manage, Some(index)) => self.manage(ui, index, actions),
+            (Submenu::MoveToPage, Some(index)) => self.move_to_page(ui, index, actions),
+            (Submenu::StartWith, Some(index)) => self.start_with(ui, index, actions),
+            (Submenu::Library, _) => self.library_options(ui, actions),
             (Submenu::Sort, _) => {
                 let mut sorts = vec![(ViewSort::Name, "A to Z"), (ViewSort::Own, "Your order")];
                 if self.many_sources() {
                     sorts.push((ViewSort::Source, "By source"));
                 }
                 for (sort, label) in sorts {
-                    if ui
-                        .add(Button::selectable(self.sort() == sort, label))
-                        .clicked()
-                    {
+                    if self.choice(ui, self.sort() == sort, label).clicked() {
                         self.set_sort(sort);
                         ui.close();
                     }
@@ -196,7 +246,7 @@ impl App {
             (Submenu::Filters, _) => {
                 for (id, label) in library::KINDS {
                     let shown = !self.lib.off.contains(id);
-                    if ui.add(Button::selectable(shown, label)).clicked() {
+                    if self.choice(ui, shown, label).clicked() {
                         let mut off = self.lib.off.clone();
                         if shown {
                             off.insert(id);
@@ -210,8 +260,8 @@ impl App {
             }
             (Submenu::CoverSize, _) => {
                 for size in [CoverSize::Small, CoverSize::Medium, CoverSize::Large] {
-                    if ui
-                        .add(Button::selectable(self.cover_size == size, size.label()))
+                    if self
+                        .choice(ui, self.cover_size == size, size.label())
                         .clicked()
                     {
                         self.set_cover_size(size);
@@ -223,26 +273,79 @@ impl App {
         }
     }
 
-    /// A row that opens `to` in place of the list.
-    fn drill(&mut self, ui: &mut Ui, enabled: bool, to: Submenu) {
-        let response = ui.add_enabled(enabled, Button::new(to.label()).right_text("›"));
-        if response.clicked() {
-            self.submenu = Some(to);
-            self.menu_return = Some(response.id);
+    /// A row that opens `to`: beside the menu for the mouse, in its place
+    /// for keys and controllers.
+    fn drill(
+        &mut self,
+        ui: &mut Ui,
+        enabled: bool,
+        to: Submenu,
+        game: Option<usize>,
+        actions: &mut GameActions,
+    ) -> Response {
+        let response = ui
+            .add_enabled_ui(enabled, |ui| {
+                self.row(ui, Some(to.icon()), to.label(), Tail::Opens)
+            })
+            .inner;
+        if self.cascades() {
+            let depth = self.cascade.depth;
+            if self.cascade.open.get(depth) == Some(&response.id) {
+                let id = response.id.with("cascade");
+                // The menu leaves clicks to its open submenu, so a click
+                // inside it does not count as one outside the menu.
+                let parent = find_menu_root(ui).id;
+                MenuState::from_id(ui.ctx(), parent, |state| state.open_item = Some(id));
+                self.cascade.depth += 1;
+                let shown = Popup::from_response(&response)
+                    .id(id)
+                    .open(true)
+                    .align(RectAlign::RIGHT_START)
+                    .gap(6.)
+                    .layout(Layout::top_down_justified(Align::Min))
+                    .frame(Frame::menu(ui.style()))
+                    .close_behavior(PopupCloseBehavior::IgnoreClicks)
+                    .info(UiStackInfo::new(UiKind::Menu))
+                    .show(|ui| {
+                        theme::menu(ui);
+                        ui.set_min_width(200.);
+                        let room = ui.ctx().content_rect().height() - 48.;
+                        // As for the first level: otherwise the popup keeps the
+                        // height of the submenu it last showed, and a click on a
+                        // longer one's last rows falls through to the library.
+                        ui.set_max_height(room);
+                        ScrollArea::vertical()
+                            .max_height(room)
+                            .show(ui, |ui| self.submenu_items(ui, to, game, actions));
+                    });
+                self.cascade.depth = depth;
+                if let Some(shown) = shown {
+                    self.cascade.rects.truncate(depth);
+                    self.cascade.rects.push(shown.response.rect);
+                    // A row inside chose something: close the whole menu.
+                    if shown.response.should_close() {
+                        ui.close();
+                    }
+                }
+            }
+        } else if response.clicked()
+            || (response.has_focus() && self.menu_step == Some(Action::Right))
+        {
+            self.submenu.push(to);
+            self.menu_return.push(response.id);
             // Keys and buttons go on to the first item; a click leaves focus be.
             self.focus_menu = !ui.input(|i| i.pointer.any_click());
         }
+        response
     }
 
     /// One level up, back on the row that opened this one; or closed.
     pub(super) fn menu_back(&mut self) {
-        match self.submenu.take() {
-            Some(submenu) => {
-                self.submenu = submenu.parent();
-                self.menu_focus = self.menu_return.take();
-                self.focus_menu = self.menu_focus.is_none();
-            }
-            None => self.menu_close = true,
+        if self.submenu.pop().is_some() {
+            self.menu_focus = self.menu_return.pop();
+            self.focus_menu = self.menu_focus.is_none();
+        } else {
+            self.menu_close = true;
         }
     }
 
@@ -281,7 +384,7 @@ impl App {
             items.iter().position(|item| item.0 == id)
         } else if std::mem::take(&mut self.focus_menu) {
             // The first item, past the row that leads back.
-            Some(usize::from(self.submenu.is_some()).min(items.len().saturating_sub(1)))
+            Some(usize::from(!self.submenu.is_empty()).min(items.len().saturating_sub(1)))
         } else {
             let last = items.len().checked_sub(1);
             match (self.menu_step.take(), at) {
@@ -300,16 +403,39 @@ impl App {
         }
     }
 
-    /// What most visits to the menu are for: play, look closer, a desktop
-    /// shortcut, or favorite.
-    fn main_actions(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
-        let launch = ui.button("Launch game");
-        if launch.clicked() {
+    /// What most visits to a game's menu are for, then the rest a level down.
+    fn game_menu(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
+        let game = &self.lib.games[index];
+        let play = if game.system == "programs" {
+            "Open"
+        } else {
+            "Play"
+        };
+        if self
+            .row(ui, Some("play"), play, Tail::Key("Enter"))
+            .clicked()
+        {
             actions.clicked = Some(index);
             ui.close();
         }
-        if ui.button("Details…").clicked() {
+        if self
+            .row(ui, Some("info"), "Details…", Tail::Key("I"))
+            .clicked()
+        {
             actions.inspect = Some(index);
+            ui.close();
+        }
+        let game = &self.lib.games[index];
+        let (icon, favorite) = if game.favorite {
+            ("star-off", "Remove from favorites")
+        } else {
+            ("star", "Add to favorites")
+        };
+        if self.row(ui, Some(icon), favorite, Tail::Key("F")).clicked() {
+            let game = &self.lib.games[index];
+            let mut edits = game.edits.clone();
+            edits.favorite = Some(!game.favorite);
+            actions.change = Some(Change::Edit(index, game.saved_as(), edits));
             ui.close();
         }
         let game = &self.lib.games[index];
@@ -318,84 +444,96 @@ impl App {
             let emu = self.lib.installs[install].emu;
             game.archive.as_ref().is_none_or(|m| m.direct(emu))
         });
-        if let Some(direct) = direct
-            && ui
-                .add_enabled(
-                    self.shortcut.is_none() && direct,
-                    Button::new("Create desktop shortcut…"),
-                )
-                .on_disabled_hover_text("Play from Addedami to extract this ROM.")
+        if let Some(direct) = direct {
+            let ready = self.shortcut.is_none() && direct;
+            let response = ui
+                .add_enabled_ui(ready, |ui| {
+                    self.row(
+                        ui,
+                        Some("monitor"),
+                        "Create desktop shortcut…",
+                        Tail::Nothing,
+                    )
+                })
+                .inner
+                .on_disabled_hover_text("Play it once from Addedami to extract this ROM first.");
+            if response.clicked() {
+                self.shortcut = Some(launch::Shortcut::Confirm(index));
+                ui.close();
+            }
+        }
+        // Windows keeps Store games' files out of sight.
+        if self.lib.games[index].system != "microsoft"
+            && self
+                .row(ui, Some("folder-open"), "Show in folder", Tail::Nothing)
                 .clicked()
-        {
-            self.shortcut = Some(launch::Shortcut::Confirm(index));
-            ui.close();
-        }
-        let favorite = if game.favorite {
-            "Remove from favorites"
-        } else {
-            "Add to favorites"
-        };
-        if ui.button(favorite).clicked() {
-            let mut edits = game.edits.clone();
-            edits.favorite = Some(!game.favorite);
-            actions.change = Some(Change::Edit(index, game.saved_as(), edits));
-            ui.close();
-        }
-    }
-
-    fn game_actions(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
-        let game = &self.lib.games[index];
-        let emulated = game.install().is_some();
-        let discs = !game.discs.is_empty();
-        if ui
-            .add_enabled(game.system != "microsoft", Button::new("Show in folder"))
-            .on_disabled_hover_text("Windows keeps Store games' files out of sight.")
-            .clicked()
         {
             actions.show_in_folder = Some(index);
             ui.close();
         }
-        if emulated {
-            if discs {
-                self.drill(ui, true, Submenu::StartWith);
+        separator(ui);
+        self.drill(ui, true, Submenu::Customize, Some(index), actions);
+        let game = &self.lib.games[index];
+        if game.install().is_some() || game.program().is_some() {
+            self.drill(ui, true, Submenu::Manage, Some(index), actions);
+        }
+    }
+
+    /// How a game is started and where it belongs.
+    fn manage(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
+        let locked = self.lib.recovery_needed;
+        let game = &self.lib.games[index];
+        if game.install().is_some() {
+            if !game.discs.is_empty() {
+                self.drill(ui, true, Submenu::StartWith, Some(index), actions);
             }
-            let game = &self.lib.games[index];
-            if ui
-                .add_enabled(!self.lib.recovery_needed, Button::new("Launch settings…"))
-                .clicked()
-            {
+            let settings = ui
+                .add_enabled_ui(!locked, |ui| {
+                    self.row(ui, Some("settings"), "Launch settings…", Tail::Nothing)
+                })
+                .inner;
+            if settings.clicked() {
+                let game = &self.lib.games[index];
                 self.launch_editor = Some((index, game.launch.clone()));
                 ui.close();
             }
-            if ui.button("Choose console & emulator…").clicked() {
+            let emulator = "Choose console & emulator…";
+            if self
+                .row(ui, Some("gamepad-2"), emulator, Tail::Nothing)
+                .clicked()
+            {
                 self.matching = Some(MatchDialog::Game(index));
                 ui.close();
             }
-        } else if self.lib.games[index].program().is_some() {
-            let game = &self.lib.games[index];
-            if ui.button("Launch as administrator").clicked() {
+        } else if game.program().is_some() {
+            let to_pc = game.system != "pc";
+            if self
+                .row(ui, Some("shield"), "Launch as administrator", Tail::Nothing)
+                .clicked()
+            {
                 actions.run_as_admin = Some(index);
                 ui.close();
             }
-            let to_pc = game.system != "pc";
-            if ui
-                .add_enabled(
-                    !self.lib.recovery_needed,
-                    Button::new(if to_pc {
-                        "Move to PC"
-                    } else {
-                        "Move to Programs"
-                    }),
-                )
-                .clicked()
-            {
-                actions.change = Some(Change::ProgramKind(game.path.clone(), to_pc));
+            let label = if to_pc {
+                "Move to PC"
+            } else {
+                "Move to Programs"
+            };
+            let moved = ui
+                .add_enabled_ui(!locked, |ui| {
+                    self.row(ui, Some("arrow-left-right"), label, Tail::Nothing)
+                })
+                .inner;
+            if moved.clicked() {
+                let path = self.lib.games[index].path.clone();
+                actions.change = Some(Change::ProgramKind(path, to_pc));
                 ui.close();
             }
         }
     }
 
-    fn organize(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
+    /// How a game looks and where it is listed.
+    fn customize(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
         let (chosen, problem) = match &mut self.art {
             Some(art) => (
                 art.get(index, &self.lib.games[index])
@@ -404,81 +542,201 @@ impl App {
             ),
             None => (false, false),
         };
-        if problem && ui.button("Retry cover download").clicked() {
-            actions.retry = Some(index);
+        if self
+            .row(ui, Some("pencil"), "Rename…", Tail::Nothing)
+            .clicked()
+        {
+            self.rename = Some((index, self.lib.games[index].name.clone()));
             ui.close();
         }
-        if ui.button("Choose cover…").clicked() {
+        if self
+            .row(ui, Some("image"), "Choose cover…", Tail::Nothing)
+            .clicked()
+        {
             actions.choose_cover = Some(index);
             ui.close();
         }
-        if chosen && ui.button("Reset cover").clicked() {
+        if problem
+            && self
+                .row(
+                    ui,
+                    Some("refresh-cw"),
+                    "Retry cover download",
+                    Tail::Nothing,
+                )
+                .clicked()
+        {
+            actions.retry = Some(index);
+            ui.close();
+        }
+        if chosen
+            && self
+                .row(ui, Some("rotate-ccw"), "Reset cover", Tail::Nothing)
+                .clicked()
+        {
             let game = &self.lib.games[index];
             actions.change = Some(Change::Cover(index, game.saved_as(), None));
             ui.close();
         }
-        self.drill(ui, !self.lib.recovery_needed, Submenu::MoveToPage);
-        let game = &self.lib.games[index];
-        let mut edits = game.edits.clone();
-        let hide = if game.hidden {
-            "Unhide game"
-        } else {
-            "Hide game"
-        };
-        if ui.button("Rename…").clicked() {
-            self.rename = Some((index, game.name.clone()));
-            ui.close();
-            return;
-        } else if ui.button(hide).clicked() {
-            edits.hidden = Some(!game.hidden);
-        } else if ui.button("Reset game edits").clicked() {
-            edits = Edits::default();
-        } else {
-            return;
-        }
-        actions.change = Some(Change::Edit(index, game.saved_as(), edits));
-        ui.close();
-    }
-
-    fn library_options(&mut self, ui: &mut Ui) {
         let locked = self.lib.recovery_needed;
-        let carousel = self.layout() == ViewLayout::Carousel;
-        let other = if carousel {
-            "Switch to Grid"
+        self.drill(ui, !locked, Submenu::MoveToPage, Some(index), actions);
+        let game = &self.lib.games[index];
+        let (icon, hide) = if game.hidden {
+            ("eye", "Unhide game")
         } else {
-            "Switch to Carousel"
+            ("eye-off", "Hide game")
         };
-        if ui
-            .add_enabled(!locked, Button::new(other).shortcut_text("V"))
+        let mut edits = None;
+        if self.row(ui, Some(icon), hide, Tail::Nothing).clicked() {
+            let game = &self.lib.games[index];
+            let mut hidden = game.edits.clone();
+            hidden.hidden = Some(!game.hidden);
+            edits = Some(hidden);
+        }
+        separator(ui);
+        if self
+            .row(ui, Some("rotate-ccw"), "Reset game edits", Tail::Nothing)
             .clicked()
         {
+            edits = Some(Edits::default());
+        }
+        if let Some(edits) = edits {
+            let game = &self.lib.games[index];
+            actions.change = Some(Change::Edit(index, game.saved_as(), edits));
+            ui.close();
+        }
+    }
+
+    fn move_to_page(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
+        let current = self.lib.page(&self.lib.games[index]);
+        let mut target = None;
+        let names: Vec<String> = self.lib.pages.iter().map(|p| p.name.clone()).collect();
+        for (i, name) in names.into_iter().enumerate() {
+            let here = current == Some(i);
+            if self.choice(ui, here, &name).clicked() && !here {
+                target = Some(Some(name));
+            }
+        }
+        if current.is_some() {
+            let system = catalog::system_name(self.lib.games[index].system);
+            let back = format!("Back to {system}");
+            if self.row(ui, None, &back, Tail::Nothing).clicked() {
+                target = Some(None);
+            }
+        }
+        separator(ui);
+        if self
+            .row(ui, Some("plus"), "New page…", Tail::Nothing)
+            .clicked()
+        {
+            self.page_dialog = Some(pages::PageDialog::new_page(Some(index)));
+            ui.close();
+        }
+        if let Some(page) = target {
+            let game = &self.lib.games[index];
+            let edits = Edits {
+                page,
+                ..game.edits.clone()
+            };
+            actions.change = Some(Change::Edit(index, game.saved_as(), edits));
+            ui.close();
+        }
+    }
+
+    /// Which disc an emulator starts, or its own playlist.
+    fn start_with(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
+        let game = &self.lib.games[index];
+        let Some(install) = game.install().map(|install| &self.lib.installs[install]) else {
+            return;
+        };
+        let native = game.native_playlist(install);
+        let start = game.start_disc;
+        let discs: Vec<(String, String)> = (game.discs.iter())
+            .map(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                (name.into_owned(), path.display().to_string())
+            })
+            .collect();
+        if native && self.choice(ui, start.is_none(), "M3U playlist").clicked() {
+            actions.start_with = Some((index, None));
+            ui.close();
+        }
+        for (i, (name, path)) in discs.iter().enumerate() {
+            let selected = start.map_or(!native && i == 0, |disc| disc == i);
+            let label = format!("Disc {}: {name}", i + 1);
+            if self
+                .choice(ui, selected, &label)
+                .on_hover_text(path)
+                .clicked()
+            {
+                actions.start_with = Some((index, Some(i)));
+                ui.close();
+            }
+        }
+        separator(ui);
+        note(ui, "Resets on the next scan.");
+    }
+
+    fn library_options(&mut self, ui: &mut Ui, actions: &mut GameActions) {
+        let locked = self.lib.recovery_needed;
+        let carousel = self.layout() == ViewLayout::Carousel;
+        let (icon, other) = if carousel {
+            ("layout-grid", "Switch to Grid")
+        } else {
+            ("gallery-horizontal", "Switch to Carousel")
+        };
+        let switch = ui
+            .add_enabled_ui(!locked, |ui| {
+                self.row(ui, Some(icon), other, Tail::Key("V"))
+            })
+            .inner;
+        if switch.clicked() {
             self.toggle_layout();
             ui.close();
         }
-        self.drill(ui, !locked, Submenu::Sort);
-        self.drill(ui, self.scan.is_none(), Submenu::Filters);
-        self.drill(ui, !carousel, Submenu::CoverSize);
+        self.drill(ui, !locked, Submenu::Sort, None, actions);
+        let ready = self.scan.is_none();
+        self.drill(ui, ready, Submenu::Filters, None, actions);
+        self.drill(ui, !carousel, Submenu::CoverSize, None, actions)
+            .on_disabled_hover_text("Grid view only");
+        separator(ui);
         let selecting = self.selection.is_some();
-        if ui
-            .add_enabled(
-                !carousel && !locked,
-                Button::selectable(selecting, "Select games"),
-            )
+        let select = if selecting {
+            "Stop selecting"
+        } else {
+            "Select games"
+        };
+        let response = ui
+            .add_enabled_ui(!carousel && !locked, |ui| {
+                self.row(ui, Some("list-checks"), select, Tail::Nothing)
+            })
+            .inner
             .on_hover_text("Or Ctrl+click and Shift+click games")
-            .clicked()
-        {
+            .on_disabled_hover_text("Grid view only");
+        if response.clicked() {
             self.selection = (!selecting).then(select::Selection::default);
             ui.close();
         }
-        if ui
-            .add_enabled(self.scan.is_none() && !locked, Button::new("New page…"))
-            .clicked()
-        {
+        let page = ui
+            .add_enabled_ui(ready && !locked, |ui| {
+                self.row(ui, Some("plus"), "New page…", Tail::Nothing)
+            })
+            .inner;
+        if page.clicked() {
             self.page_dialog = Some(pages::PageDialog::new_page(None));
             ui.close();
         }
         let issues = self.lib.issues.len();
-        if issues > 0 && ui.button(format!("Scan notes ({issues})")).clicked() {
+        if issues > 0
+            && self
+                .row(
+                    ui,
+                    Some("scan-line"),
+                    &format!("Scan notes ({issues})"),
+                    Tail::Nothing,
+                )
+                .clicked()
+        {
             self.open_scan_notes(ui.ctx());
             ui.close();
         }
@@ -491,15 +749,200 @@ impl App {
             self.save_choice(VIEWS[0], store::ViewChoice::CoverSize(size));
         }
     }
+
+    /// A plain row, for menus built elsewhere.
+    pub(super) fn menu_row(&mut self, ui: &mut Ui, icon: &'static str, label: &str) -> Response {
+        self.row(ui, Some(icon), label, Tail::Nothing)
+    }
+
+    /// The mouse on a row: once it rests there, the row opens its submenu
+    /// or closes a deeper one. A click opens at once. Rows crossed on the way
+    /// into an open submenu change nothing.
+    fn hover_intent(&mut self, ui: &Ui, response: &Response, opens: bool) {
+        if !self.cascades() || !ui.is_enabled() {
+            return;
+        }
+        let depth = self.cascade.depth;
+        let cascade = &mut self.cascade;
+        if opens && response.clicked() {
+            cascade.open.truncate(depth);
+            cascade.open.push(response.id);
+            cascade.hover = None;
+            return;
+        }
+        let settled = cascade.open.get(depth) == Some(&response.id)
+            || (!opens && cascade.open.len() <= depth);
+        if !response.hovered() || settled {
+            if cascade.hover.is_some_and(|(id, _)| id == response.id) {
+                cascade.hover = None;
+            }
+            return;
+        }
+        let now = ui.input(|i| i.time);
+        let heading_in = cascade.open.len() > depth
+            && (cascade.rects.get(depth))
+                .is_some_and(|rect| ui.input(|i| i.pointer.is_moving_towards_rect(rect)));
+        let since = match cascade.hover {
+            Some((id, since)) if id == response.id && !heading_in => since,
+            _ => now,
+        };
+        let left = HOVER_DELAY - (now - since);
+        if left > 0. {
+            cascade.hover = Some((response.id, since));
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(left));
+        } else {
+            cascade.open.truncate(depth);
+            cascade.rects.truncate(depth);
+            if opens {
+                cascade.open.push(response.id);
+            }
+            cascade.hover = None;
+        }
+    }
+
+    /// One of a set of choices, ticked when it is the current one.
+    fn choice(&mut self, ui: &mut Ui, on: bool, label: &str) -> Response {
+        let response = self.paint_row(ui, on.then_some("check"), label, Tail::Nothing);
+        response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, label));
+        response
+    }
+
+    /// A row: icon, label, and the key for it or an arrow at the right.
+    /// Disabled by the `Ui` it is in.
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        icon: Option<&'static str>,
+        label: &str,
+        tail: Tail,
+    ) -> Response {
+        let response = self.paint_row(ui, icon, label, tail);
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
+        response
+    }
+
+    fn paint_row(
+        &mut self,
+        ui: &mut Ui,
+        icon: Option<&'static str>,
+        label: &str,
+        tail: Tail,
+    ) -> Response {
+        let c = colors();
+        let enabled = ui.is_enabled();
+        let ink = if enabled {
+            c.text
+        } else {
+            c.muted.gamma_multiply(0.65)
+        };
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), FontId::proportional(14.), ink);
+        let key = match tail {
+            Tail::Key(key) => Some(ui.painter().layout_no_wrap(
+                key.to_owned(),
+                FontId::proportional(12.5),
+                c.muted,
+            )),
+            _ => None,
+        };
+        let tail_width = match (&tail, &key) {
+            (Tail::Key(_), Some(key)) => key.size().x + 28.,
+            (Tail::Opens, _) => ICON + 20.,
+            _ => 0.,
+        };
+        let desired = vec2(LEAD + galley.size().x + tail_width + PAD, ROW);
+        let response = ui.allocate_response(desired, Sense::click());
+        let rect = response.rect;
+        if !ui.is_rect_visible(rect) {
+            return response;
+        }
+        self.hover_intent(ui, &response, matches!(tail, Tail::Opens));
+        let open = self.cascades() && self.cascade.open.contains(&response.id);
+        let focused = response.has_focus();
+        let p = ui.painter().clone();
+        if enabled && (response.hovered() || focused || open) {
+            let fill = if response.is_pointer_button_down_on() {
+                c.hovered.gamma_multiply(0.7)
+            } else {
+                c.hovered
+            };
+            p.rect_filled(rect, 4, fill);
+        }
+        // Keys and controllers get an outline too, so the row they are on
+        // shows even under a resting mouse pointer.
+        if focused && !response.hovered() {
+            p.rect_stroke(rect, 4, Stroke::new(1.5_f32, c.glow), StrokeKind::Inside);
+        }
+        let mid = rect.center().y;
+        if let Some(icon) = icon {
+            let at =
+                Rect::from_center_size(pos2(rect.left() + PAD + ICON / 2., mid), Vec2::splat(ICON));
+            self.icon(&p, icon, at, ink);
+        }
+        let at = pos2(rect.left() + LEAD, mid - galley.size().y / 2.);
+        p.galley(theme::snap_pos(&p, at), galley, ink);
+        match (tail, key) {
+            (Tail::Key(_), Some(key)) => {
+                let at = pos2(rect.right() - PAD - key.size().x, mid - key.size().y / 2.);
+                p.galley(theme::snap_pos(&p, at), key, c.muted);
+            }
+            (Tail::Opens, _) => {
+                let at = Rect::from_center_size(
+                    pos2(rect.right() - PAD - ICON / 2., mid),
+                    Vec2::splat(ICON),
+                );
+                self.icon(&p, "chevron-right", at, if enabled { c.muted } else { ink });
+            }
+            _ => {}
+        }
+        response
+    }
 }
 
+/// Whose menu it is: the game's name, over its rows.
 fn section(ui: &mut Ui, title: &str) {
-    ui.add(
-        Label::new(
-            RichText::new(title)
-                .font(theme::semibold(12.))
-                .color(colors().muted),
-        )
-        .truncate(),
+    let c = colors();
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(title.to_owned(), theme::semibold(12.5), c.muted);
+    // Long names end in an ellipsis rather than widening the menu.
+    job.wrap.max_width = 320.;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(job);
+    let elided = galley.text() != title;
+    let response = ui.allocate_response(vec2(galley.size().x + 2. * PAD, 28.), Sense::hover());
+    let rect = response.rect;
+    let at = pos2(rect.left() + PAD, rect.center().y - galley.size().y / 2.);
+    ui.painter()
+        .galley(theme::snap_pos(ui.painter(), at), galley, c.muted);
+    if elided {
+        response.on_hover_text(title);
+    }
+}
+
+fn note(ui: &mut Ui, text: &str) {
+    let c = colors();
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), FontId::proportional(12.5), c.muted);
+    let response = ui.allocate_response(vec2(galley.size().x + 2. * PAD, 26.), Sense::hover());
+    let at = pos2(
+        response.rect.left() + PAD,
+        response.rect.center().y - galley.size().y / 2.,
+    );
+    ui.painter()
+        .galley(theme::snap_pos(ui.painter(), at), galley, c.muted);
+}
+
+fn separator(ui: &mut Ui) {
+    let response = ui.allocate_response(vec2(0., 7.), Sense::hover());
+    let rect = response.rect;
+    ui.painter().hline(
+        (rect.left() - 2.)..=(rect.right() + 2.),
+        rect.center().y,
+        Stroke::new(1_f32, colors().outline.gamma_multiply(0.75)),
     );
 }

@@ -135,7 +135,7 @@ impl App {
     /// could reach the library behind it.
     fn menu_controls(&mut self, ctx: &Context, raw: &mut RawInput) {
         use Action::*;
-        let submenu = self.submenu.is_some();
+        let submenu = !self.submenu.is_empty();
         let mut step = None;
         let mut back = false;
         if raw.focused {
@@ -166,7 +166,6 @@ impl App {
                 if *pressed {
                     match action {
                         Left | Back => back = submenu,
-                        Right => {}
                         _ => step = Some(action),
                     }
                 }
@@ -174,7 +173,7 @@ impl App {
             });
         }
         match self.input.pending.take() {
-            Some(action @ (Up | Down | First | Last)) => step = Some(action),
+            Some(action @ (Up | Down | First | Last | Right)) => step = Some(action),
             Some(Accept) => press(raw, Key::Enter),
             Some(Left) => back = submenu,
             Some(Back) => back = true,
@@ -183,12 +182,22 @@ impl App {
             _ => {}
         }
         self.menu_step = step;
+        if step.is_some()
+            || back
+            || raw
+                .events
+                .iter()
+                .any(|e| matches!(e, Event::Key { pressed: true, .. }))
+        {
+            self.menu_keys = true;
+        }
         if back {
             self.menu_back();
         }
         if std::mem::take(&mut self.menu_close) {
             Popup::close_all(ctx);
-            self.submenu = None;
+            self.submenu.clear();
+            self.menu_return.clear();
         }
     }
 

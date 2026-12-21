@@ -143,10 +143,10 @@ pub struct App {
     buttons: store::Buttons,
     /// Open View options on the next frame, from Menu or M.
     open_menu: bool,
-    /// The Options level open in place of the first, if any.
-    submenu: Option<menu::Submenu>,
-    /// The row that opened `submenu`, to land on when going back.
-    menu_return: Option<Id>,
+    /// The menu levels open in place of the first, deepest last.
+    submenu: Vec<menu::Submenu>,
+    /// The rows that opened each of `submenu`, to land on when going back.
+    menu_return: Vec<Id>,
     /// Focus to move to in Options this frame.
     menu_focus: Option<Id>,
     /// An arrow, Home or End for Options, set aside before egui sees it.
@@ -157,6 +157,13 @@ pub struct App {
     menu_close: bool,
     /// Focus View options' first item, as it was opened without the mouse.
     focus_menu: bool,
+    /// The open menu is used with keys or a controller, so its submenus
+    /// open in place rather than cascade.
+    menu_keys: bool,
+    /// Options was opened for the selected game, by Menu or M or a
+    /// controller, rather than by its button for the library.
+    menu_game: bool,
+    cascade: menu::Cascade,
     /// Wheel travel over the platform carousel not yet a whole step.
     platform_wheel: f32,
     /// The platform the strip centers on while no platform is open.
@@ -280,13 +287,16 @@ impl App {
             cover_size,
             buttons,
             open_menu: false,
-            submenu: None,
-            menu_return: None,
+            submenu: Vec::new(),
+            menu_return: Vec::new(),
             menu_focus: None,
             menu_step: None,
             menu_shown: false,
             menu_close: false,
             focus_menu: false,
+            menu_keys: false,
+            menu_game: false,
+            cascade: menu::Cascade::default(),
             platform_wheel: 0.,
             strip_anchor: 0,
             lib: Box::default(),
@@ -1727,7 +1737,10 @@ impl App {
         // Options draws itself again below if it is still open.
         self.menu_shown = false;
         if !Popup::is_any_open(ctx) {
-            self.submenu = None;
+            self.submenu.clear();
+            self.menu_return.clear();
+            self.menu_keys = false;
+            self.cascade = menu::Cascade::default();
         }
         if self.cover_picker.is_some() {
             if self.input.pending.take() == Some(Action::Back) {

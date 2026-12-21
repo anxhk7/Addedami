@@ -27,33 +27,6 @@ impl PageDialog {
 
 impl App {
     /// The "Move to page" choices. Returns the game's edits once it is moved.
-    pub(super) fn page_items(&mut self, ui: &mut Ui, index: usize) -> Option<Edits> {
-        let game = &self.lib.games[index];
-        let current = self.lib.page(game);
-        let mut target = None;
-        for (i, Page { name, .. }) in self.lib.pages.iter().enumerate() {
-            let here = current == Some(i);
-            if ui.add(Button::new(name).selected(here)).clicked() && !here {
-                target = Some(Some(name.clone()));
-            }
-        }
-        if current.is_some()
-            && ui
-                .button(format!("Back to {}", catalog::system_name(game.system)))
-                .clicked()
-        {
-            target = Some(None);
-        }
-        if ui.button("New page…").clicked() {
-            self.page_dialog = Some(PageDialog::new_page(Some(index)));
-            ui.close();
-        }
-        target.map(|page| Edits {
-            page,
-            ..game.edits.clone()
-        })
-    }
-
     pub(super) fn edit_page(&mut self, ctx: &Context) {
         let Some(dialog) = &mut self.page_dialog else {
             return;

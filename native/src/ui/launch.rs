@@ -5,39 +5,6 @@ use crate::library::options::{boot_choice, display_flags};
 type Outcome<T = ()> = Result<T, String>;
 
 /// The "Start with" choices: the playlist or one disc.
-pub(super) fn start_items(
-    ui: &mut Ui,
-    game: &library::Game,
-    install: &library::Install,
-    mut choose: impl FnMut(Option<usize>),
-) {
-    let native = game.native_playlist(install);
-    if native
-        && ui
-            .selectable_label(game.start_disc.is_none(), "M3U playlist")
-            .clicked()
-    {
-        choose(None);
-        ui.close();
-    }
-    for (i, path) in game.discs.iter().enumerate() {
-        let selected = game.start_disc.map_or(!native && i == 0, |disc| disc == i);
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let button = Button::new(format!("Disc {}   /   {name}", i + 1))
-            .truncate()
-            .selected(selected);
-        if ui
-            .add_sized([270., 30.], button)
-            .on_hover_text(path.display().to_string())
-            .clicked()
-        {
-            choose(Some(i));
-            ui.close();
-        }
-    }
-    ui.colored_label(colors().muted, "Resets on the next scan.");
-}
-
 pub(super) enum Shortcut {
     Confirm(usize),
     Writing(Receiver<Outcome<String>>),

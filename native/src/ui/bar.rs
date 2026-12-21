@@ -79,6 +79,7 @@ impl App {
     /// A Lucide icon as large as fits `rect`, in `color`.
     pub(super) fn icon(&mut self, p: &Painter, id: &str, rect: Rect, color: Color32) {
         let (key, png) = logos::icon_png(id);
+        debug_assert!(!png.is_empty(), "no bundled icon {id:?}");
         let (align, tone) = (Align2::CENTER_CENTER, logos::Tone::Mono);
         self.marks.paint(p, key, png, rect, align, tone, color);
     }
@@ -441,14 +442,15 @@ impl App {
             {
                 response.context_menu(|ui| {
                     theme::menu(ui);
-                    if ui.button("Edit page…").clicked() {
+                    ui.set_min_width(200.);
+                    if self.menu_row(ui, "pencil", "Edit page…").clicked() {
                         self.page_dialog = Some(pages::PageDialog::Edit {
                             old: Some(page.clone()),
                             game: None,
                             page: page.clone(),
                         });
                         ui.close();
-                    } else if ui.button("Remove page…").clicked() {
+                    } else if self.menu_row(ui, "trash-2", "Remove page…").clicked() {
                         self.page_dialog = Some(pages::PageDialog::Remove(page.name.clone()));
                         ui.close();
                     }
