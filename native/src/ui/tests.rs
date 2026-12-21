@@ -4367,3 +4367,99 @@ fn submenus_open_after_the_mouse_rests_and_survive_a_diagonal_move_into_them() {
     assert!(text_positions(&switched, "Rename…").is_empty());
     assert!(!text_positions(&switched, "Choose console & emulator…").is_empty());
 }
+
+#[test]
+fn toasts_let_the_app_rest_and_still_leave_on_time() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let at = |ui: &mut Preview, time: f64| {
+        let mut raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            time: Some(time),
+            ..Default::default()
+        };
+        ui.app.read_controls(&ui.ctx, &mut raw);
+        let out = ui.ctx.run(raw, |ctx| ui.app.draw(ctx));
+        out.viewport_output[&ViewportId::ROOT].repaint_delay
+    };
+    let mut time = 100.;
+    at(&mut ui, time);
+    ui.app.toasts.push(toast::Kind::Error, "Waits for the user");
+    // The fade in asks for frames; then nothing until the user acts.
+    let mut delay = std::time::Duration::ZERO;
+    for _ in 0..60 {
+        time += 1. / 60.;
+        delay = at(&mut ui, time);
+    }
+    assert_eq!(
+        delay,
+        std::time::Duration::MAX,
+        "an error keeps the app drawing"
+    );
+    ui.app.toasts.push(toast::Kind::Success, "Leaves");
+    for _ in 0..60 {
+        time += 1. / 60.;
+        delay = at(&mut ui, time);
+    }
+    let due = delay.as_secs_f64();
+    assert!(
+        (2.5..4.).contains(&due),
+        "wakes when the success runs out, not before: {due}"
+    );
+    // The one frame that comes then, after a long quiet gap, retires it.
+    time += due;
+    at(&mut ui, time);
+    for _ in 0..30 {
+        time += 1. / 60.;
+        at(&mut ui, time);
+    }
+    assert_eq!(ui.app.toasts.titles(), (vec!["Waits for the user"], vec![]));
+}
+
+#[test]
+fn toasts_never_cover_the_carousel_caption_at_any_size() {
+    // The recorded window, a smaller one, and the recorded one at 150 %.
+    for size in [vec2(1174., 784.), vec2(960., 640.), vec2(783., 523.)] {
+        for count in 1..=3 {
+            let mut ui = Preview::new();
+            ui.frame_at(size, vec![]);
+            pad(&mut ui, size, Action::ToggleLayout);
+            let toasts: [&dyn Fn(&mut toast::Toasts); 3] = [
+                &|t| {
+                    t.push(toast::Kind::Success, "Desktop shortcut created")
+                        .body("The Legend of Zelda - Ocarina of Time Master Quest (USA) (GameCube Edition)")
+                        .action("Show in folder", toast::Action::ShowInFolder("x".into()));
+                },
+                &|t| {
+                    t.push(toast::Kind::Error, "Couldn't start Dolphin")
+                        .body("Addedami couldn't find D:\\Emulators\\Dolphin\\Dolphin.exe. It may have been moved or deleted.");
+                },
+                &|t| {
+                    t.push(toast::Kind::Warning, "Drop skipped 2 files");
+                },
+            ];
+            for push in &toasts[..count] {
+                push(&mut ui.app.toasts);
+            }
+            for _ in 0..40 {
+                ui.frame_at(size, vec![]);
+            }
+            let keep = ui.app.keep_clear.clone();
+            assert!(keep.len() >= 2, "{size:?}: the caption reports its room");
+            let screen = ui.ctx.content_rect();
+            for id in ui.app.toasts.ids() {
+                let rect = ui.ctx.memory(|m| m.area_rect(id)).expect("toast on screen");
+                assert!(
+                    screen.contains_rect(rect),
+                    "{size:?} {count}: toast off screen {rect:?}"
+                );
+                for k in &keep {
+                    assert!(
+                        !rect.intersects(*k),
+                        "{size:?} {count}: toast {rect:?} covers {k:?}"
+                    );
+                }
+            }
+        }
+    }
+}

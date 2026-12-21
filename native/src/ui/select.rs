@@ -52,7 +52,7 @@ impl App {
         let ready = count > 0 && self.scan.is_none();
         let mut cancel = false;
         let mut unhide = false;
-        TopBottomPanel::bottom("selection")
+        let panel = TopBottomPanel::bottom("selection")
             .frame(
                 Frame::new()
                     .fill(colors().panel)
@@ -97,6 +97,7 @@ impl App {
                     });
                 });
             });
+        self.keep_clear.push(panel.response.rect);
         if unhide {
             let games: Vec<_> = selection.ticked.iter().copied().collect();
             let edits = games.iter().map(|&i| self.hidden_edit(i, false));

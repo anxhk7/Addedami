@@ -731,6 +731,8 @@ impl App {
                 paint_icon(ui, texture, slot);
             }
             let name = Rect::from_min_size(pos2(left + lead, row.top()), galley.size());
+            self.keep_clear
+                .push(Rect::from_x_y_ranges(left..=name.right(), row.y_range()));
             ui.painter()
                 .galley(theme::snap_pos(ui.painter(), name.min), galley, c.text);
             ui.interact(name, Id::new("carousel title"), Sense::hover())
@@ -854,6 +856,9 @@ impl App {
         );
         let label = p.layout_job(job);
         let at = pos2(track.right() + 14., row.center().y - label.size().y / 2.);
+        let count = Rect::from_min_size(at, label.size());
+        self.keep_clear
+            .push(track.union(count).expand2(vec2(0., thumb_h)));
         p.galley(theme::snap_pos(p, at), label, c.muted);
     }
 }
