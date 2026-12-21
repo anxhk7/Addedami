@@ -131,12 +131,6 @@ impl App {
             return;
         }
         ui.add_space(12.);
-        if let Some(message) = &self.message {
-            if theme::notice(ui, message, c.warning) {
-                self.message = None;
-            }
-            ui.add_space(8.);
-        }
 
         let mut current = tab;
         let action = if ui.available_width() >= 640. {
@@ -275,7 +269,7 @@ impl App {
                     .changed()
                 {
                     if let Err(err) = crate::startup::set(open_at_sign_in) {
-                        self.message = Some(err);
+                        self.toasts.push(toast::Kind::Error, err);
                     }
                     self.open_at_sign_in = Some(crate::startup::enabled());
                 }
@@ -539,7 +533,10 @@ impl App {
                 if let Some(emu) = catalog::identify(&path) {
                     action = Some(Change::Emulator(emu.id.into(), Some(path)));
                 } else {
-                    self.message = Some("Choose an emulator with its original filename.".into());
+                    (self.toasts).push(
+                        toast::Kind::Warning,
+                        "Choose an emulator with its original filename.",
+                    );
                 }
             }
             if !lib.sources.executables.is_empty() {
@@ -748,7 +745,9 @@ impl App {
         } else if let Some(path) = install_path {
             match update::install(&path) {
                 Ok(()) => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
-                Err(err) => self.message = Some(err),
+                Err(err) => {
+                    self.toasts.push(toast::Kind::Error, err);
+                }
             }
         }
         section_divider(ui);

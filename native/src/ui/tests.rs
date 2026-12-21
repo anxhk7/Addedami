@@ -155,9 +155,13 @@ fn drop_adds_only_selected_files_and_mixed_folders_without_launching() {
         thread::sleep(std::time::Duration::from_millis(5));
         ui.frame_at(size, vec![]);
     }
-    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
-    assert!(ui.app.notice.as_deref().unwrap().contains("Skipped 1"));
-    assert!(ui.app.notice.as_deref().unwrap().contains("2 new cards"));
+    assert!(
+        ui.app.toasts.problem().is_none(),
+        "{:?}",
+        ui.app.toasts.problem()
+    );
+    assert!(ui.app.toasts.notice().unwrap().contains("Skipped 1"));
+    assert!(ui.app.toasts.notice().unwrap().contains("2 new cards"));
     assert!(ui.app.settings.is_none() && ui.app.trusted.is_empty() && ui.app.starting.is_none());
     assert_eq!(ui.app.lib.sources.files, [single]);
     assert_eq!(ui.app.lib.sources.folders[0].path, folder);
@@ -189,7 +193,11 @@ fn added_program_asks_game_or_program_and_stays_out_of_all_games() {
         thread::sleep(std::time::Duration::from_millis(5));
         ui.frame(vec![]);
     }
-    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert!(
+        ui.app.toasts.problem().is_none(),
+        "{:?}",
+        ui.app.toasts.problem()
+    );
     assert_eq!(ui.app.scope.view(), "Programs");
     assert_eq!(ui.app.visible.len(), 1);
     assert_eq!(ui.app.lib.games[ui.app.visible[0]].path, exe);
@@ -208,7 +216,7 @@ fn added_program_asks_game_or_program_and_stays_out_of_all_games() {
         thread::sleep(std::time::Duration::from_millis(5));
         ui.frame(vec![]);
     }
-    assert!(ui.app.message.is_some());
+    assert!(ui.app.toasts.problem().is_some());
     assert!(ui.app.add_view.is_none());
 
     // A game opens on PC and shows in All games beside the program.
@@ -652,9 +660,74 @@ fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
         std::thread::sleep(std::time::Duration::from_millis(5));
         ui.frame_at(size, vec![]);
     }
-    assert!(ui.app.notice.is_some(), "{:?}", ui.app.message);
-    assert!(desktop.join(format!("{title}.lnk")).is_file());
+    let link = desktop.join(format!("{title}.lnk"));
+    let notice = ui.app.toasts.notice();
+    assert_eq!(notice, Some(format!("Desktop shortcut created {title}")));
+    let reveal = toast::Action::ShowInFolder(link.clone());
+    assert_eq!(ui.app.toasts.action(), Some(&reveal));
+    assert!(link.is_file());
     assert!(ui.app.trusted.is_empty() && ui.app.starting.is_none());
+}
+
+#[test]
+fn toasts_stack_in_the_corner_and_leave_unless_held_or_an_error() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    let push = |ui: &mut Preview, kind, title: &str| {
+        ui.app.toasts.push(kind, title);
+    };
+    push(&mut ui, toast::Kind::Success, "First news");
+    push(&mut ui, toast::Kind::Info, "Second news");
+    push(&mut ui, toast::Kind::Error, "Third news");
+    push(&mut ui, toast::Kind::Warning, "Fourth news");
+    ui.frame_at(size, vec![]);
+    let shown = ui.frame_at(size, vec![]);
+    // Three at most: the oldest made way.
+    assert!(text_positions(&shown, "First news").is_empty());
+    let at = |title| text_positions(&shown, title)[0];
+    let (second, third, fourth) = (at("Second news"), at("Third news"), at("Fourth news"));
+    // Newest nearest the corner, above the platform bar, at the right.
+    assert!(second.bottom() < third.top() && third.bottom() < fourth.top());
+    assert!(fourth.bottom() < size.y - bar::BAR_HEIGHT);
+    assert!(fourth.left() > size.x - 360.);
+
+    // Ten seconds on: the info and the warning are gone, the error stays.
+    for _ in 0..600 {
+        ui.frame_at(size, vec![]);
+    }
+    let later = ui.frame_at(size, vec![]);
+    assert!(text_positions(&later, "Second news").is_empty());
+    assert!(text_positions(&later, "Fourth news").is_empty());
+    let error = text_positions(&later, "Third news")[0];
+
+    // A toast under the pointer waits.
+    push(&mut ui, toast::Kind::Success, "Held news");
+    ui.frame_at(size, vec![]);
+    let held = text_positions(&ui.frame_at(size, vec![]), "Held news")[0];
+    ui.frame_at(size, vec![Event::PointerMoved(held.center())]);
+    for _ in 0..360 {
+        ui.frame_at(size, vec![]);
+    }
+    assert!(!text_positions(&ui.frame_at(size, vec![]), "Held news").is_empty());
+    ui.frame_at(size, vec![Event::PointerMoved(pos2(20., 300.))]);
+    for _ in 0..300 {
+        ui.frame_at(size, vec![]);
+    }
+    let after = ui.frame_at(size, vec![]);
+    assert!(text_positions(&after, "Held news").is_empty());
+
+    // The error leaves with its close button, at the card's top right.
+    let error = text_positions(&after, "Third news")
+        .first()
+        .copied()
+        .unwrap_or(error);
+    ui.click(size, pos2(size.x - 36., error.top() + 10.));
+    for _ in 0..30 {
+        ui.frame_at(size, vec![]);
+    }
+    assert!(text_positions(&ui.frame_at(size, vec![]), "Third news").is_empty());
+    assert!(ui.app.toasts.problem().is_none());
 }
 
 #[test]
@@ -1229,7 +1302,7 @@ fn compact_launch_editor_saves_cancels_resets_and_requires_argument_trust() {
             thread::sleep(std::time::Duration::from_millis(5));
             ui.frame_at(size, vec![]);
         }
-        assert!(ui.app.message.is_none());
+        assert!(ui.app.toasts.problem().is_none());
     };
     open(&mut ui);
     click(&mut ui, "Fullscreen");
@@ -1292,7 +1365,7 @@ fn launch_needs_separate_trust_and_rechecks_missing_game() {
         assert!(std::time::Instant::now() < deadline);
         ui.frame(vec![]);
     }
-    assert!(ui.app.message.as_deref().unwrap().contains("moved"));
+    assert!(ui.app.toasts.problem().unwrap().contains("moved"));
 }
 
 #[test]
@@ -1407,7 +1480,11 @@ fn carousel_toggle_persists_across_restart_and_applies_to_every_view() {
             thread::sleep(std::time::Duration::from_millis(5));
             ui.frame(vec![]);
         }
-        assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+        assert!(
+            ui.app.toasts.problem().is_none(),
+            "{:?}",
+            ui.app.toasts.problem()
+        );
     };
 
     let mut ui = Preview::isolated(root.clone());
@@ -1474,7 +1551,11 @@ fn carousel_toggle_persists_across_restart_and_applies_to_every_view() {
     ui.frame(vec![]);
     assert_eq!(ui.app.sort(), store::ViewSort::Source);
     assert!(ui.app.scan.is_none());
-    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert!(
+        ui.app.toasts.problem().is_none(),
+        "{:?}",
+        ui.app.toasts.problem()
+    );
     assert_eq!(ui.app.layout(), ViewLayout::Carousel);
 
     // Dropping the app waits for queued saves.
@@ -1588,7 +1669,11 @@ fn games_are_dragged_into_your_order_and_stay_there() {
             thread::sleep(std::time::Duration::from_millis(5));
             ui.frame_at(size, vec![]);
         }
-        assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+        assert!(
+            ui.app.toasts.problem().is_none(),
+            "{:?}",
+            ui.app.toasts.problem()
+        );
     };
     let at = |ui: &mut Preview, slot: usize| {
         ui.frame_at(size, vec![]);
@@ -1708,7 +1793,7 @@ fn games_are_dragged_into_your_order_and_stay_there() {
             None => drop(tx),
         }
         ui.frame_at(size, vec![]);
-        let message = ui.app.message.take().unwrap();
+        let message = ui.app.toasts.take_problem().unwrap();
         assert!(message.contains(error.unwrap_or("stopped unexpectedly")));
         assert_eq!(ui.app.visible, saved);
         assert_eq!(ui.app.lib.view_orders["All games"], order);
@@ -2295,7 +2380,11 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
             thread::sleep(std::time::Duration::from_millis(5));
             ui.frame(vec![]);
         }
-        assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+        assert!(
+            ui.app.toasts.problem().is_none(),
+            "{:?}",
+            ui.app.toasts.problem()
+        );
     };
     let names = |ui: &Preview| -> Vec<_> {
         let games = ui.app.visible.iter().map(|&i| &ui.app.lib.games[i]);
@@ -2352,7 +2441,7 @@ fn kind_chips_hide_cards_everywhere_and_are_remembered() {
     ui.app.run(&ctx, Change::AddPaths(vec![file("Racer.gba")]));
     wait(&mut ui);
     assert_eq!(names(&ui), ["Sonic Forces"]);
-    let notice = ui.app.notice.as_deref().unwrap();
+    let notice = ui.app.toasts.notice().unwrap();
     assert!(notice.contains("Turn on Emulators in"), "{notice}");
 
     // Turning a kind back on brings its cards back.
@@ -2433,7 +2522,11 @@ fn pages_hold_games_moved_to_them_and_give_them_back() {
             thread::sleep(std::time::Duration::from_millis(5));
             ui.frame(vec![]);
         }
-        assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+        assert!(
+            ui.app.toasts.problem().is_none(),
+            "{:?}",
+            ui.app.toasts.problem()
+        );
     };
     let names = |ui: &Preview| -> Vec<_> {
         let games = ui.app.visible.iter().map(|&i| &ui.app.lib.games[i]);
@@ -2814,7 +2907,7 @@ fn several_games_are_selected_removed_and_unhidden_together() {
     tx.send(Err("disk full".into())).unwrap();
     ui.app.scan = Some(rx);
     ui.frame_at(size, vec![]);
-    assert!(ui.app.message.take().is_some());
+    assert!(ui.app.toasts.take_problem().is_some());
     assert_eq!(names(&ui, true), ["Bolt"]);
     choose(&mut ui, "Remove…");
     choose(&mut ui, "Remove");
@@ -2835,7 +2928,11 @@ fn several_games_are_selected_removed_and_unhidden_together() {
     assert!(label(&mut ui, "3 you added will leave the library.").is_some());
     choose(&mut ui, "Remove");
     settle(&mut ui);
-    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert!(
+        ui.app.toasts.problem().is_none(),
+        "{:?}",
+        ui.app.toasts.problem()
+    );
     assert!(ui.app.visible.is_empty() && ui.app.selection.is_none());
     assert!(ui.app.lib.sources.files.is_empty() && ui.app.lib.sources.programs.is_empty());
     assert!(solo.is_file());
@@ -3220,12 +3317,12 @@ fn context_menu_shows_admin_only_for_programs_and_disables_folder_for_store_apps
     let ctx = ui.ctx.clone();
     ui.app.show_in_folder(&ctx, prog_index);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while ui.app.notice.is_none() {
+    while ui.app.toasts.problem().is_none() {
         assert!(std::time::Instant::now() < deadline);
         thread::sleep(std::time::Duration::from_millis(5));
         ui.frame_at(size, vec![]);
     }
-    let notice = ui.app.notice.take().unwrap();
+    let notice = ui.app.toasts.take_problem().unwrap();
     assert!(
         notice.contains("MyTool isn't at") && notice.contains("anymore."),
         "{notice}"
@@ -3233,12 +3330,12 @@ fn context_menu_shows_admin_only_for_programs_and_disables_folder_for_store_apps
 
     ui.app.run_as_admin(&ctx, prog_index);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while ui.app.notice.is_none() {
+    while ui.app.toasts.problem().is_none() {
         assert!(std::time::Instant::now() < deadline);
         thread::sleep(std::time::Duration::from_millis(5));
         ui.frame_at(size, vec![]);
     }
-    let notice = ui.app.notice.take().unwrap();
+    let notice = ui.app.toasts.take_problem().unwrap();
     assert!(
         notice.contains("MyTool isn't at") && notice.contains("anymore."),
         "{notice}"
@@ -3619,7 +3716,11 @@ fn platform_puts_favorites_first_and_keeps_a_favorited_game_selected() {
         thread::sleep(std::time::Duration::from_millis(5));
         ui.frame(vec![]);
     }
-    assert!(ui.app.message.is_none(), "{:?}", ui.app.message);
+    assert!(
+        ui.app.toasts.problem().is_none(),
+        "{:?}",
+        ui.app.toasts.problem()
+    );
     assert_eq!(&ui.app.visible[..3], &[g10, g15, g25]);
     assert_eq!(ui.app.cursor.pos, 1);
     assert_eq!(ui.app.visible[ui.app.cursor.pos], g15);

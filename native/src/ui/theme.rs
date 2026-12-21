@@ -141,9 +141,14 @@ pub(super) struct Colors {
     pub glass_edge: Color32,
     pub ambient: Color32,
     pub text: Color32,
+    /// Errors and actions that destroy something.
     pub warning: Color32,
     pub warning_fill: Color32,
     pub danger_fill: Color32,
+    /// Something finished. Not tinted by the accent, like the warnings.
+    pub success: Color32,
+    /// Something needs a look but nothing failed.
+    pub caution: Color32,
 }
 
 /// The brand's look ("Midnight Aero Shelf"): deep twilight sapphire surfaces
@@ -171,6 +176,8 @@ const BRAND: Colors = Colors {
     warning: Color32::from_rgb(255, 168, 157),
     warning_fill: Color32::from_rgb(54, 24, 34),
     danger_fill: Color32::from_rgb(76, 32, 44),
+    success: Color32::from_rgb(122, 214, 160),
+    caution: Color32::from_rgb(244, 196, 104),
 };
 
 const LIGHT: Colors = Colors {
@@ -195,6 +202,8 @@ const LIGHT: Colors = Colors {
     warning: Color32::from_rgb(176, 32, 40),
     warning_fill: Color32::from_rgb(252, 236, 236),
     danger_fill: Color32::from_rgb(250, 228, 228),
+    success: Color32::from_rgb(22, 116, 60),
+    caution: Color32::from_rgb(150, 88, 0),
 };
 
 thread_local! {
@@ -422,48 +431,6 @@ pub(super) fn menu(ui: &mut Ui) {
     ui.spacing_mut().interact_size.y = 30.;
 }
 
-pub(super) fn notice(ui: &mut Ui, text: &str, color: Color32) -> bool {
-    let c = colors();
-    let is_warn = color == c.warning;
-    let fill = if is_warn { c.warning_fill } else { c.panel };
-    let border = if is_warn {
-        c.warning.gamma_multiply(0.45)
-    } else {
-        c.glow.gamma_multiply(0.42)
-    };
-    let stripe = if is_warn { c.warning } else { c.glow };
-    let frame = Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(1_f32, border))
-        .corner_radius(9)
-        .inner_margin(Margin {
-            left: 15,
-            right: 12,
-            top: 8,
-            bottom: 8,
-        })
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.set_row_height(28.);
-                ui.colored_label(color, RichText::new(text).font(semibold(13.5)));
-                ui.add(
-                    Button::new(RichText::new("Dismiss").size(13.))
-                        .min_size(vec2(72., 28.))
-                        .corner_radius(7),
-                )
-                .clicked()
-            })
-            .inner
-        });
-    let rect = frame.response.rect;
-    let bar = Rect::from_min_size(
-        pos2(rect.left() + 4., rect.top() + 6.),
-        vec2(3., (rect.height() - 12.).max(8.)),
-    );
-    ui.painter().rect_filled(bar, 1.5, stripe);
-    frame.inner
-}
-
 pub(super) fn destructive(label: &str) -> Button<'static> {
     let c = colors();
     Button::new(RichText::new(label).font(semibold(14.)).color(c.warning))
@@ -595,6 +562,8 @@ fn derive(accent: [u8; 3], light: bool) -> Colors {
         warning: base.warning,
         warning_fill: base.warning_fill,
         danger_fill: base.danger_fill,
+        success: base.success,
+        caution: base.caution,
     }
 }
 
@@ -661,6 +630,8 @@ mod tests {
                             ("glow/surface", c.glow, c.surface),
                             ("glow/selected", c.glow, c.selected),
                             ("canvas/glow", c.canvas, c.glow),
+                            ("success/panel", c.success, c.panel),
+                            ("caution/panel", c.caution, c.panel),
                         ];
                         for (name, text, behind) in pairs {
                             let found = contrast(text, behind);

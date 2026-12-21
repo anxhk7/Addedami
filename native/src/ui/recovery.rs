@@ -2,11 +2,6 @@ use super::*;
 
 impl App {
     pub(super) fn library_status(&mut self, ui: &mut Ui) {
-        if let Some(text) = &self.notice
-            && theme::notice(ui, text, colors().glow)
-        {
-            self.notice = None;
-        }
         if self.lib.recovery_needed {
             let c = colors();
             Frame::new()
@@ -138,7 +133,7 @@ impl App {
         let modal = theme::dialog(ctx, "library backups", |ui| {
             ui.set_width(500.);
             ui.heading("Library backups");
-            if let Some(text) = &self.message {
+            if let Some(text) = self.toasts.problem() {
                 ui.colored_label(colors().warning, text);
             }
             if busy {

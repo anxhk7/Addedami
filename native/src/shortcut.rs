@@ -40,7 +40,7 @@ pub fn create(
     game: &Game,
     legacy: &Path,
     location: &store::Location,
-) -> Result<String> {
+) -> Result<PathBuf> {
     let command = plan.command()?;
     let desktop = match location {
         store::Location::User => dirs::desktop_dir().ok_or("Windows desktop is unavailable.")?,
@@ -74,7 +74,7 @@ pub fn create(
             format!("{stem} ({i}).lnk")
         };
         match link.persist_noclobber(desktop.join(&name)) {
-            Ok(()) => return Ok(name),
+            Ok(()) => return Ok(desktop.join(name)),
             Err(err) if err.error.kind() == io::ErrorKind::AlreadyExists => link = err.path,
             Err(err) => return Err(err.into()),
         }

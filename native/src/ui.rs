@@ -30,6 +30,7 @@ mod settings;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod toast;
 use scope::{Category, Scope};
 use settings::SettingsTab;
 use std::{
@@ -196,9 +197,9 @@ pub struct App {
     review: bool,
     backups: Option<Vec<store::BackupFile>>,
     restore: Option<usize>,
-    notice: Option<String>,
-    bg_notices_tx: mpsc::Sender<String>,
-    bg_notices_rx: Receiver<String>,
+    toasts: toast::Toasts,
+    bg_notices_tx: mpsc::Sender<(toast::Kind, String)>,
+    bg_notices_rx: Receiver<(toast::Kind, String)>,
     update: UpdateState,
     update_rx: Option<Receiver<update::Event>>,
     open_at_sign_in: Option<bool>,
@@ -224,7 +225,6 @@ pub struct App {
     cursor: Cursor,
     trust_selected: bool,
     settings: Option<SettingsTab>,
-    message: Option<String>,
     confirm: Option<usize>,
     trusted: HashSet<PathBuf>,
     trusted_args: HashSet<launch::ArgumentTrust>,
@@ -281,6 +281,17 @@ impl App {
             .map(|root| logos::custom_logos(&root))
             .unwrap_or_default();
         let (bg_notices_tx, bg_notices_rx) = mpsc::channel();
+        if !skipped.is_empty() {
+            let text = format!(
+                "Some custom logos were skipped:
+{}",
+                skipped.join(
+                    "
+"
+                )
+            );
+            let _ = bg_notices_tx.send((toast::Kind::Warning, text));
+        }
         Self {
             location,
             pacer: pacing::Pacer::default(),
@@ -323,7 +334,7 @@ impl App {
             review: false,
             backups: None,
             restore: None,
-            notice: None,
+            toasts: toast::Toasts::default(),
             bg_notices_tx,
             bg_notices_rx,
             update: UpdateState::NotInstalled,
@@ -345,8 +356,6 @@ impl App {
             cursor: Cursor::default(),
             trust_selected: false,
             settings: None,
-            message: (!skipped.is_empty())
-                .then(|| format!("Some custom logos were skipped:\n{}", skipped.join("\n"))),
             confirm: None,
             trusted: HashSet::new(),
             trusted_args: HashSet::new(),
@@ -487,8 +496,7 @@ impl App {
         let (done, saving) = store::PendingSave::new(&change);
         self.saving = (!matches!(change, Change::Refresh)).then_some(done);
         self.scan = Some(rx);
-        self.message = None;
-        self.notice = None;
+        self.toasts.clear_problems();
         self.confirm = None;
         let ctx = ctx.clone();
         let location = self.location.clone();
@@ -538,7 +546,10 @@ impl App {
                             // It goes by place in the library that this replaces.
                             let selecting = self.selection.take().is_some();
                             if let Some(report) = lib.add_report.take() {
-                                self.notice = Some(import_notice(&self.lib, &lib, report));
+                                self.toasts.push(
+                                    toast::Kind::Success,
+                                    import_notice(&self.lib, &lib, report),
+                                );
                                 self.settings = None;
                                 self.query.clear();
                                 self.scope = add_view
@@ -553,7 +564,7 @@ impl App {
                                 self.scope = Scope::default();
                                 self.positions.clear();
                                 self.settings = None;
-                                self.notice = Some("Library restored.".into());
+                                self.toasts.push(toast::Kind::Success, "Library restored.");
                                 self.accent = store::saved_accent(&self.location);
                                 self.saved_accent = self.accent;
                                 self.appearance = store::saved_appearance(&self.location);
@@ -563,11 +574,11 @@ impl App {
                                 && !lib.recovery_needed
                             {
                                 self.settings = None;
-                                self.notice = Some(if lib.imported {
+                                self.toasts.push(toast::Kind::Success, if lib.imported {
                                     "Snapshot imported. The previous library is backed up."
                                 } else {
                                     "Reading 0.3.0 live again. Your previous snapshot is backed up."
-                                }.into());
+                                });
                             } else {
                                 edited = selecting;
                             }
@@ -587,7 +598,8 @@ impl App {
                         }
                         Update::Launch(index, settings) => {
                             self.lib.games[index].launch = settings;
-                            self.notice = Some("Launch settings saved.".into());
+                            self.toasts
+                                .push(toast::Kind::Success, "Launch settings saved.");
                             return;
                         }
                         Update::Cover(index) => {
@@ -677,19 +689,28 @@ impl App {
                 }
                 Ok(Err(err)) => {
                     self.scan = None;
-                    self.message = Some(format!("Library operation failed. {err}"));
+                    self.toasts.push(
+                        toast::Kind::Error,
+                        format!("Library operation failed. {err}"),
+                    );
                     self.undo_orders();
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.scan = None;
-                    self.message = Some("Scan stopped unexpectedly. Try scanning again.".into());
+                    self.toasts.push(
+                        toast::Kind::Error,
+                        "Scan stopped unexpectedly. Try scanning again.",
+                    );
                     self.undo_orders();
                 }
                 Err(TryRecvError::Empty) => {}
             }
         }
         if let Some(err) = self.view_saver.as_ref().and_then(|saver| saver.failure()) {
-            self.message = Some(format!("Could not save the layout, order or color. {err}"));
+            self.toasts.push(
+                toast::Kind::Error,
+                format!("Could not save the layout, order or color. {err}"),
+            );
         }
         let mut update_done = false;
         if let Some(rx) = &self.update_rx {
@@ -709,8 +730,11 @@ impl App {
                         break;
                     }
                     Ok(update::Event::Ready { version, path }) => {
-                        let _ = self.bg_notices_tx.send(format!(
-                            "Addedami {version} is ready. Restart to update in Settings > About."
+                        let _ = self.bg_notices_tx.send((
+                            toast::Kind::Info,
+                            format!(
+                                "Addedami {version} is ready. Restart to update in Settings > About."
+                            ),
                         ));
                         self.update = UpdateState::Ready { version, path };
                         update_done = true;
@@ -735,8 +759,8 @@ impl App {
         if update_done {
             self.update_rx = None;
         }
-        while let Ok(text) = self.bg_notices_rx.try_recv() {
-            self.notice = Some(text);
+        while let Ok((kind, text)) = self.bg_notices_rx.try_recv() {
+            self.toasts.push(kind, text);
         }
         let target = crate::thumbnails::target_size(
             self.layout() == store::ViewLayout::Carousel,
@@ -824,23 +848,6 @@ impl App {
 
     fn library_contents(&mut self, ui: &mut Ui) {
         self.library_status(ui);
-        if let Some(startup) = &self.starting {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.add(Label::new(format!("Starting {}…", startup.title)).truncate());
-            });
-        }
-        if matches!(self.shortcut, Some(launch::Shortcut::Writing(_))) {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("Creating desktop shortcut…");
-            });
-        }
-        if let Some(message) = &self.message
-            && theme::notice(ui, message, colors().warning)
-        {
-            self.message = None;
-        }
         if !self.lib.pending.is_empty() && !self.lib.off.contains("emulators") {
             let c = colors();
             Frame::new()
@@ -1179,10 +1186,13 @@ impl App {
         if let Some((index, disc)) = actions.start_with {
             self.lib.games[index].start_disc = disc;
             let target = disc.map_or_else(|| "the playlist".into(), |i| format!("disc {}", i + 1));
-            self.notice = Some(format!(
-                "{} will start with {target} until the next scan.",
-                self.lib.games[index].name
-            ));
+            self.toasts.push(
+                toast::Kind::Info,
+                format!(
+                    "{} will start with {target} until the next scan.",
+                    self.lib.games[index].name
+                ),
+            );
             Popup::close_all(ctx);
         }
         if let (Some(art), Some(index)) = (&mut self.art, actions.retry) {
@@ -1237,7 +1247,7 @@ impl App {
                     .map(|err| format!("Couldn't show {name}: {err}"))
             };
             if let Some(notice) = notice {
-                let _ = tx.send(notice);
+                let _ = tx.send((toast::Kind::Warning, notice));
                 ctx.request_repaint();
             }
         });
@@ -1271,7 +1281,7 @@ impl App {
                 }
             };
             if let Some(notice) = notice {
-                let _ = tx.send(notice);
+                let _ = tx.send((toast::Kind::Warning, notice));
                 ctx.request_repaint();
             }
         });
@@ -1654,8 +1664,9 @@ impl App {
             return;
         }
         if blocked {
-            self.message = Some(
-                "Drop skipped. Close dialogs and wait for the library to finish loading.".into(),
+            self.toasts.push(
+                toast::Kind::Warning,
+                "Drop skipped. Close dialogs and wait for the library to finish loading.",
             );
             return;
         }
@@ -1843,6 +1854,7 @@ impl App {
         self.desktop_shortcut(ctx);
         self.add_programs(ctx);
         self.confirm_remove(ctx);
+        self.toasts(ctx);
         if let Some(index) = self.confirm {
             let game = &self.lib.games[index];
             let modal = theme::dialog(ctx, "trust", |ui| {
