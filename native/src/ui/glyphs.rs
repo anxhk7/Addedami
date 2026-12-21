@@ -39,6 +39,8 @@ pub(super) enum Pad {
     West,
     /// Menu, Options, Plus.
     Start,
+    /// View, Create, Minus.
+    Select,
     LeftBumper,
     RightBumper,
     LeftTrigger,
@@ -125,6 +127,41 @@ pub(super) fn paint(p: &Painter, rect: Rect, family: Family, pad: Pad, color: Co
                 theme::semibold(h * 0.46),
                 color,
             );
+        }
+        Pad::Select => {
+            // Two overlapping windows, as on the View button.
+            let windows = |p: &Painter| {
+                let size = vec2(h * 0.3, h * 0.24);
+                let back = Rect::from_min_size(c + vec2(-h * 0.2, -h * 0.17), size);
+                p.rect_stroke(back, 1, stroke, StrokeKind::Middle);
+                p.rect_filled(back.translate(vec2(h * 0.1, h * 0.1)), 1, color);
+            };
+            match family {
+                Family::Xbox => {
+                    p.circle_stroke(c, r, stroke);
+                    windows(p);
+                }
+                Family::PlayStation => {
+                    // Create: a small pill with a burst of three strokes.
+                    let pill = Rect::from_center_size(c, vec2(h * 0.62, h * 0.92));
+                    p.rect_stroke(pill, (h * 0.3) as u8, stroke, StrokeKind::Middle);
+                    let base = c + vec2(0., h * 0.16);
+                    for dx in [-0.13, 0., 0.13] {
+                        let tip = c + vec2(h * dx, -h * 0.16);
+                        p.line_segment([base, tip], stroke);
+                    }
+                }
+                Family::Nintendo => {
+                    p.circle_stroke(c, r, stroke);
+                    let arm = h * 0.22;
+                    p.line_segment([c - vec2(arm, 0.), c + vec2(arm, 0.)], stroke);
+                }
+                Family::Neutral => {
+                    let square = Rect::from_center_size(c, Vec2::splat(2. * r));
+                    p.rect_stroke(square, (h * 0.22) as u8, stroke, StrokeKind::Middle);
+                    windows(p);
+                }
+            }
         }
         Pad::Start => {
             let lines = |half: f32, gap: f32| {

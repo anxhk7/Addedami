@@ -946,6 +946,26 @@ impl App {
         let at = pos2(rect.left() + LEAD, mid - galley.size().y / 2.);
         p.galley(theme::snap_pos(&p, at), galley, ink);
         match (tail, key) {
+            // With a controller, its button where it has one; a key it
+            // cannot press is left out. The room stays, so nothing moves.
+            (Tail::Key(name), Some(_))
+                if self.cursor.gamepad && self.cursor.area != Area::Mouse =>
+            {
+                let pad = match name {
+                    "Enter" => Some(glyphs::Pad::South),
+                    "F" => Some(glyphs::Pad::West),
+                    "V" => Some(glyphs::Pad::Select),
+                    _ => None,
+                };
+                if let Some(pad) = pad {
+                    let size = 18.;
+                    let at = Rect::from_center_size(
+                        pos2(rect.right() - PAD - size / 2., mid),
+                        Vec2::splat(size),
+                    );
+                    glyphs::paint(&p, at, self.family(), pad, c.muted);
+                }
+            }
             (Tail::Key(_), Some(key)) => {
                 let at = pos2(rect.right() - PAD - key.size().x, mid - key.size().y / 2.);
                 p.galley(theme::snap_pos(&p, at), key, c.muted);
