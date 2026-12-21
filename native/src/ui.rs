@@ -2018,12 +2018,12 @@ pub(super) fn paint_placeholder(
     // Sleek collector-case sleeve with glass top sheen and subtle system label.
     p.rect(
         poster,
-        8,
+        carousel::COVER_RADIUS,
         c.surface_deep,
         Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.32)),
         StrokeKind::Inside,
     );
-    theme::paint_aero_sheen(p, poster, 8., 12);
+    theme::paint_aero_sheen(p, poster, carousel::COVER_RADIUS, 12);
 
     if let Some(tex) = icon {
         let orb_center = center - vec2(0., 12. * scale);
@@ -2197,14 +2197,17 @@ fn paint_card(
     let snapped_min = theme::snap_pos(p, base_art_rect.min + vec2(0., -4. * lift_t));
     let art_rect = Rect::from_min_size(snapped_min, snapped_size);
 
-    theme::paint_soft_shadow(p, art_rect, 8., lift_t);
+    let radius = carousel::COVER_RADIUS;
+    theme::paint_soft_shadow(p, art_rect, radius, lift_t);
 
     if let Some(texture) = images.and_then(|a| a.cover.as_ref()) {
-        Image::new(texture).corner_radius(7).paint_at(ui, art_rect);
+        Image::new(texture)
+            .corner_radius(radius)
+            .paint_at(ui, art_rect);
         // Subtle translucent case rim & top specular glass edge.
         p.rect_stroke(
             art_rect,
-            7,
+            radius,
             Stroke::new(1_f32, Color32::from_white_alpha(38)),
             StrokeKind::Inside,
         );
@@ -2229,8 +2232,8 @@ fn paint_card(
     if ring > 0.01 {
         p.rect_stroke(
             art_rect.expand(3.),
-            10,
-            Stroke::new(3_f32, c.glow.gamma_multiply(ring)),
+            radius + 3.,
+            Stroke::new(3_f32, logos::accent(game.system).gamma_multiply(ring)),
             StrokeKind::Outside,
         );
     }

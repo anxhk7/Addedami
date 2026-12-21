@@ -25,6 +25,10 @@ const GLIDE_SECONDS: f32 = 0.065;
 const GLIDE_CATCH_UP: f32 = 2.0;
 /// Horizontal subdivisions per textured quad so perspective foreshortening stays smooth.
 const STRIPS: usize = 8;
+/// Corner radius of a cover, as in the grid: a game box's, barely rounded.
+pub(super) const COVER_RADIUS: f32 = 4.;
+/// Columns across each rounded corner, so its curve stays smooth.
+const ARC: usize = 4;
 /// Height reserved below the stage for the title and the scroll bar.
 const CAPTION_HEIGHT: f32 = 86.0;
 const COMPACT_CAPTION_HEIGHT: f32 = 66.0;
@@ -340,6 +344,46 @@ impl CaseGeometry {
         let bottom = bl.y.min(br.y);
         Rect::from_min_max(pos2(left, top), pos2(right.max(left), bottom.max(top)))
     }
+    /// Columns across the case, `u` from 0 to 1: closer together in the
+    /// rounded corners, so the curve is smooth, and STRIPS apart between
+    /// them, which keeps the art true to the perspective.
+    fn columns(&self) -> Vec<f32> {
+        let edge = (COVER_RADIUS / self.case_w).min(0.5);
+        let ends = (0..=ARC).map(|i| edge * i as f32 / ARC as f32);
+        let middle = (1..STRIPS)
+            .map(|step| step as f32 / STRIPS as f32)
+            .filter(|&u| u > edge && u < 1. - edge);
+        let mut columns: Vec<f32> = ends.clone().chain(middle).collect();
+        columns.extend(ends.rev().map(|u| 1. - u));
+        columns
+    }
+
+    /// How far a rounded corner cuts into the case's top or bottom at `u`.
+    fn inset(&self, u: f32) -> f32 {
+        let r = COVER_RADIUS.min(self.case_w / 2.).min(self.case_h / 2.);
+        let from_side = u.min(1. - u) * self.case_w;
+        if from_side >= r {
+            0.
+        } else {
+            r - (r * r - (r - from_side).powi(2)).max(0.).sqrt()
+        }
+    }
+
+    /// The case's outline with its rounded corners, in perspective.
+    fn outline(&self) -> Vec<Pos2> {
+        let columns = self.columns();
+        let top = columns
+            .iter()
+            .map(|&u| self.project(u, -self.case_h + self.inset(u)));
+        let bottom = columns
+            .iter()
+            .rev()
+            .map(|&u| self.project(u, -self.inset(u)));
+        top.chain(bottom).collect()
+    }
+
+    /// The art or fill between heights `ly`, its top or bottom corners
+    /// rounded as `round` says, so a reflection rounds where it meets the case.
     fn paint_quad(
         &self,
         painter: &Painter,
@@ -347,30 +391,32 @@ impl CaseGeometry {
         ly: [f32; 2],
         v: [f32; 2],
         colors: [Color32; 2],
+        round: [bool; 2],
     ) {
         let mut mesh = match texture {
             Some(id) => Mesh::with_texture(id),
             None => Mesh::default(),
         };
-        for step in 0..=STRIPS {
-            let u = step as f32 / STRIPS as f32;
-            let (uv_top, uv_bottom) = if texture.is_some() {
-                (pos2(u, v[0]), pos2(u, v[1]))
-            } else {
-                (Pos2::ZERO, Pos2::ZERO)
-            };
-            mesh.vertices.push(Vertex {
-                pos: self.project(u, ly[0]),
-                uv: uv_top,
-                color: colors[0],
-            });
-            mesh.vertices.push(Vertex {
-                pos: self.project(u, ly[1]),
-                uv: uv_bottom,
-                color: colors[1],
-            });
+        let columns = self.columns();
+        for &u in &columns {
+            let inset = self.inset(u);
+            let top = ly[0] + if round[0] { inset } else { 0. };
+            let bottom = ly[1] - if round[1] { inset } else { 0. };
+            for y in [top, bottom] {
+                let t = (y - ly[0]) / (ly[1] - ly[0]);
+                let uv = if texture.is_some() {
+                    pos2(u, v[0] + (v[1] - v[0]) * t)
+                } else {
+                    Pos2::ZERO
+                };
+                mesh.vertices.push(Vertex {
+                    pos: self.project(u, y),
+                    uv,
+                    color: colors[0].lerp_to_gamma(colors[1], t),
+                });
+            }
         }
-        for step in 0..STRIPS {
+        for step in 0..columns.len() - 1 {
             let base = (step * 2) as u32;
             mesh.indices
                 .extend_from_slice(&[base, base + 1, base + 3, base, base + 3, base + 2]);
@@ -556,6 +602,7 @@ impl App {
                     [2.0, 2.0 + refl_h],
                     [1.0, v_bottom],
                     [refl_top, Color32::TRANSPARENT],
+                    [true, false],
                 );
                 geom.paint_quad(
                     &stage_painter,
@@ -563,6 +610,7 @@ impl App {
                     [-geom.case_h, 0.0],
                     [0.0, 1.0],
                     [tint, tint],
+                    [true, true],
                 );
             } else {
                 let fill = shaded(colors().surface, geom.brightness, 255);
@@ -573,6 +621,7 @@ impl App {
                     [2.0, 2.0 + refl_h],
                     [1.0, 0.0],
                     [refl_top, Color32::TRANSPARENT],
+                    [true, false],
                 );
                 geom.paint_quad(
                     &stage_painter,
@@ -580,6 +629,7 @@ impl App {
                     [-geom.case_h, 0.0],
                     [0.0, 1.0],
                     [fill, fill],
+                    [true, true],
                 );
                 let inner = geom.inner_rect().shrink(4.0);
                 if inner.width() >= 36.0 && inner.height() >= 36.0 {
@@ -591,12 +641,14 @@ impl App {
             }
 
             let is_center = slot == target;
+            // The selected game's platform color, as on its tile in the bar.
+            let accent = logos::accent(self.lib.games[index].system);
             if is_center && offset.abs() < 0.35 {
                 let b = geom.bounds();
                 stage_painter.rect_stroke(
                     b.expand(1.5),
-                    2,
-                    Stroke::new(3_f32, colors().glow.gamma_multiply(0.16)),
+                    COVER_RADIUS + 1.5,
+                    Stroke::new(4_f32, accent.gamma_multiply(0.22)),
                     StrokeKind::Outside,
                 );
             }
@@ -604,13 +656,13 @@ impl App {
                 || response.has_focus()
                 || (self.cursor.area == Area::Mouse && response.hovered());
             let stroke = if active_border {
-                Stroke::new(if is_center { 2.4_f32 } else { 1.8_f32 }, colors().glow)
+                Stroke::new(if is_center { 2.4_f32 } else { 1.8_f32 }, accent)
             } else if is_center {
                 Stroke::new(1.2_f32, colors().text.gamma_multiply(0.31))
             } else {
                 Stroke::new(1.0_f32, colors().glass_edge.gamma_multiply(0.28))
             };
-            stage_painter.add(Shape::closed_line(geom.corners().to_vec(), stroke));
+            stage_painter.add(Shape::closed_line(geom.outline(), stroke));
             if is_center && offset.abs() < 0.25 {
                 let corners = geom.corners();
                 stage_painter.line_segment(
@@ -767,30 +819,41 @@ impl App {
             0.12,
         );
         let p = ui.painter();
-        let track_tone = c.outline.gamma_multiply(0.35 + 0.15 * raised);
+        // Muted, not outline: the outline color nearly vanishes on the light canvas.
+        let track_tone = c.muted.gamma_multiply(0.3 + 0.12 * raised);
         p.rect_filled(theme::snap_rect(p, track), 2, track_tone);
-        let thumb_h = 6. + 2. * raised;
+        let thumb_h = 8. + 2. * raised;
         let thumb = Rect::from_min_size(
             pos2(thumb_left(position), row.center().y - thumb_h / 2.),
             vec2(thumb_w, thumb_h),
         );
-        let tone = if dragging {
-            c.text.gamma_multiply(0.85)
-        } else if over_thumb {
-            c.text.gamma_multiply(0.65)
+        // In the selected game's platform color, like its cover's outline.
+        let accent = (self.visible.get(self.cursor.pos))
+            .map_or(c.glow, |&i| logos::accent(self.lib.games[i].system));
+        let tone = if dragging || over_thumb {
+            accent
         } else {
-            c.muted.gamma_multiply(0.8)
+            accent.gamma_multiply(0.85)
         };
         p.rect_filled(theme::snap_rect(p, thumb), thumb_h / 2., tone);
 
         // Left-aligned beside the track, so the track stays centered under
-        // the title and a changing count never moves it.
-        let label = p.layout_no_wrap(
-            format!("{} / {}", self.cursor.pos + 1, len),
-            FontId::proportional(13.5),
-            c.muted,
+        // the title and a changing count never moves it. The current number
+        // reads first; the total stays quiet.
+        let mut job = egui::text::LayoutJob::default();
+        let format = |font, color| egui::text::TextFormat::simple(font, color);
+        job.append(
+            &(self.cursor.pos + 1).to_string(),
+            0.,
+            format(theme::semibold(14.), c.text),
         );
-        let at = pos2(track.right() + 16., row.center().y - label.size().y / 2.);
+        job.append(
+            &format!(" / {len}"),
+            0.,
+            format(FontId::proportional(14.), c.muted),
+        );
+        let label = p.layout_job(job);
+        let at = pos2(track.right() + 14., row.center().y - label.size().y / 2.);
         p.galley(theme::snap_pos(p, at), label, c.muted);
     }
 }
@@ -798,6 +861,27 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn covers_round_their_corners_by_the_radius_turned_or_not() {
+        let stage = Rect::from_min_size(Pos2::ZERO, vec2(1000., 400.));
+        let layout = cover_layout(1000., 400.);
+        for offset in [0.0, 1.3, -2.0] {
+            let geom = CaseGeometry::new(stage, layout, offset, 2. / 3.);
+            let columns = geom.columns();
+            assert_eq!((columns[0], *columns.last().unwrap()), (0., 1.));
+            assert!(columns.windows(2).all(|w| w[0] < w[1]), "{columns:?}");
+            assert_eq!(geom.inset(0.5), 0.);
+            assert!((geom.inset(0.) - COVER_RADIUS).abs() < 1e-3);
+        }
+        // Facing front, the outline leaves the left side a radius below the
+        // top corner and comes round to it a radius to the right.
+        let front = CaseGeometry::new(stage, layout, 0.0, 2. / 3.);
+        let [top_left, ..] = front.corners();
+        let outline = front.outline();
+        assert!((outline[0] - top_left - vec2(0., COVER_RADIUS)).length() < 0.5);
+        assert!((outline[ARC] - top_left - vec2(COVER_RADIUS, 0.)).length() < 0.5);
+    }
 
     #[test]
     fn unusually_wide_and_tall_covers_keep_their_proportions() {

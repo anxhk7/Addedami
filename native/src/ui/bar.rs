@@ -135,7 +135,7 @@ impl App {
         opacity: f32,
     ) {
         let c = colors();
-        let muted = c.muted.gamma_multiply(0.92);
+        let muted = c.muted;
         match mark {
             Some(Mark::Platform(platform)) => {
                 self.marks
@@ -488,18 +488,15 @@ fn tile_button(
     let p = ui.painter();
     let lit = response.hovered() || response.has_focus();
     if active {
-        p.rect_filled(rect, 12, c.glow.gamma_multiply(0.18));
+        p.rect_filled(rect, 12, c.glow.gamma_multiply(0.14));
     } else if lit {
         p.rect_filled(rect, 12, c.hovered.gamma_multiply(0.45));
     }
     if focused || response.has_focus() {
         p.rect_stroke(rect, 12, Stroke::new(2_f32, c.glow), StrokeKind::Inside);
     }
-    let color = if active || lit {
-        c.text
-    } else {
-        c.text.gamma_multiply(0.8)
-    };
+    // Opaque muted ink, not faded text: it keeps its contrast on any backdrop.
+    let color = if active || lit { c.text } else { c.muted };
     icon(
         p,
         Rect::from_center_size(rect.center() - vec2(0., 9.), Vec2::splat(ICON)),

@@ -323,6 +323,8 @@ pub(super) struct Marks {
     textures: HashMap<(&'static str, u32, Tone), TextureHandle>,
     sizes: HashMap<&'static str, Vec2>,
     custom: Custom,
+    /// Whether a logo is too faint in its own colors, by key, on a dark theme.
+    faint: HashMap<(&'static str, bool), bool>,
 }
 
 impl Marks {
@@ -416,6 +418,12 @@ impl Marks {
         ink: Color32,
         opacity: f32,
     ) -> Rect {
+        let dark = colors().text.r() > 128;
+        let canvas = colors().canvas;
+        if *(self.faint.entry((key, dark))).or_insert_with(|| faint(png, canvas)) {
+            let ink = ink.gamma_multiply(opacity);
+            return self.paint(p, key, png, bounds, align, Tone::Mono, ink);
+        }
         let white = Color32::WHITE.gamma_multiply(opacity);
         self.paint(p, key, png, bounds, align, Tone::Hues, white);
         let ink = ink.gamma_multiply(opacity);
@@ -454,7 +462,11 @@ impl Marks {
                 let (key, png, text) = (platform.id, platform.png, colors().text);
                 return self.adaptive(p, key, png, bounds, Align2::CENTER_CENTER, text, opacity);
             }
-            true => (Tone::Mono, brand_or(platform, colors().text)),
+            // Pale brands, like Xbox's green, are deepened on the light theme.
+            true => {
+                let brand = brand_or(platform, colors().text);
+                (Tone::Mono, theme::legible(brand, colors().canvas, 3.))
+            }
             false => (Tone::Mono, muted),
         };
         let tint = tint.gamma_multiply(opacity);
@@ -482,6 +494,26 @@ pub(super) fn optical(natural: Vec2, side: f32, max_width: f32) -> Vec2 {
     size * (max_width / size.x).min(1.)
 }
 
+/// Whether most of a logo's color is too close to `canvas` to see, as the
+/// Nintendo 64 wordmark's is on a dark theme. Such a logo is drawn in one
+/// color there, as the brands' own one-color versions are.
+fn faint(png: &[u8], canvas: Color32) -> bool {
+    let Ok(image) = image::load_from_memory(png) else {
+        return false;
+    };
+    let (mut hues, mut lost) = (0_usize, 0_usize);
+    for p in image
+        .to_rgba8()
+        .pixels()
+        .filter(|p| p[3] >= 128 && !neutral(p))
+    {
+        hues += 1;
+        let color = Color32::from_rgb(p[0], p[1], p[2]);
+        lost += usize::from(theme::contrast(color, canvas) < 2.);
+    }
+    lost * 100 > hues * 35
+}
+
 /// The platform's brand color, lifted to read on dark backgrounds.
 pub(super) fn brand_or(platform: &Platform, fallback: Color32) -> Color32 {
     let Some(brand) = platform.brand else {
@@ -493,6 +525,14 @@ pub(super) fn brand_or(platform: &Platform, fallback: Color32) -> Color32 {
     } else {
         brand
     }
+}
+
+/// The color that marks a game of `system` as selected: its platform's, or
+/// the app accent when the platform has none, always clear on the canvas.
+pub(super) fn accent(system: &str) -> Color32 {
+    let c = colors();
+    let brand = platform(catalog::system_name(system)).map_or(c.glow, |p| brand_or(&p, c.glow));
+    theme::legible(brand, c.canvas, 3.)
 }
 
 fn scaled(png: &[u8], [w, h]: [u32; 2], tone: Tone) -> ColorImage {
@@ -584,6 +624,31 @@ mod tests {
         }
         assert!(platform("PC").is_none());
         assert!(platform("Programs").is_none());
+    }
+
+    #[test]
+    fn colored_logos_too_faint_on_a_theme_take_one_color_there() {
+        let (dark, light) = (
+            Color32::from_rgb(16, 16, 18),
+            Color32::from_rgb(246, 245, 240),
+        );
+        let full = |id| bundled(&FULL, id).1;
+        let bar = |id| bundled(&PNGS, id).1;
+        assert!(faint(full("n64"), dark) && !faint(full("n64"), light));
+        assert!(faint(bar("steam"), dark) && !faint(bar("steam"), light));
+        assert!(faint(full("xbox360"), light) && !faint(full("xbox360"), dark));
+        assert!(faint(full("xbox"), light) && !faint(full("xbox"), dark));
+        for id in [
+            "dreamcast",
+            "snes",
+            "ps2",
+            "wiiu",
+            "atari7800",
+            "microsoft",
+            "jaguar",
+        ] {
+            assert!(!faint(full(id), dark) && !faint(full(id), light), "{id}");
+        }
     }
 
     #[test]
