@@ -731,6 +731,98 @@ fn toasts_stack_in_the_corner_and_leave_unless_held_or_an_error() {
 }
 
 #[test]
+fn errors_are_never_pushed_out_and_wait_for_room_instead() {
+    let mut toasts = toast::Toasts::default();
+    toasts.push(toast::Kind::Success, "Saved");
+    toasts.push(toast::Kind::Error, "One");
+    toasts.push(toast::Kind::Warning, "Careful");
+    // The success goes first, then the warning; the errors stay.
+    toasts.push(toast::Kind::Error, "Two");
+    assert_eq!(toasts.titles(), (vec!["One", "Careful", "Two"], vec![]));
+    toasts.push(toast::Kind::Error, "Three");
+    assert_eq!(toasts.titles(), (vec!["One", "Two", "Three"], vec![]));
+    // With three errors up, anything new waits, and a repeat is not a copy.
+    toasts.push(toast::Kind::Error, "Four");
+    toasts.push(toast::Kind::Success, "Done");
+    toasts.push(toast::Kind::Error, "Four");
+    toasts.push(toast::Kind::Error, "Two");
+    let waiting = vec!["Four", "Done"];
+    assert_eq!(toasts.titles(), (vec!["One", "Three", "Two"], waiting));
+}
+
+#[test]
+fn a_controller_reaches_toasts_from_settings_without_them_taking_focus() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let tap = |ui: &mut Preview, k| {
+        ui.frame_at(
+            size,
+            vec![
+                key(k, true, Modifiers::NONE),
+                key(k, false, Modifiers::NONE),
+            ],
+        )
+    };
+    ui.frame_at(size, vec![]);
+    tap(&mut ui, Key::ArrowDown);
+    let settings = ui.app.stops() - 1;
+    ui.app.cursor.bar(settings);
+    ui.frame_at(size, vec![]);
+    for title in ["One", "Two", "Three", "Four"] {
+        ui.app.toasts.push(toast::Kind::Error, title);
+    }
+    ui.frame_at(size, vec![]);
+    // A new toast leaves focus where it was.
+    assert_eq!(ui.app.cursor.area, Area::Bar);
+    assert_eq!(ui.app.cursor.stop, settings);
+
+    // Right from Settings: the newest. Up to older ones, Down back.
+    tap(&mut ui, Key::ArrowRight);
+    assert_eq!(ui.app.cursor.area, Area::Toast);
+    let hints = tap(&mut ui, Key::ArrowUp);
+    assert!(!text_positions(&hints, "Dismiss").is_empty());
+    // Back dismisses the focused one; the error waiting takes its room.
+    tap(&mut ui, Key::Escape);
+    for _ in 0..30 {
+        ui.frame_at(size, vec![]);
+    }
+    assert_eq!(
+        ui.app.toasts.titles(),
+        (vec!["One", "Three", "Four"], vec![])
+    );
+    // Focus moved to a neighbor, which stays while focused.
+    for _ in 0..3 {
+        tap(&mut ui, Key::Escape);
+        for _ in 0..30 {
+            ui.frame_at(size, vec![]);
+        }
+    }
+    // The last one gone, focus is back on Settings.
+    assert_eq!(ui.app.toasts.titles(), (vec![], vec![]));
+    assert_eq!(ui.app.cursor.area, Area::Bar);
+    assert_eq!(ui.app.cursor.stop, settings);
+
+    // Enter runs the action; Left returns to Settings.
+    ui.app.toasts.push(toast::Kind::Success, "Done");
+    ui.app
+        .toasts
+        .push(toast::Kind::Info, "Desktop shortcut created")
+        .action(
+            "Show in folder",
+            toast::Action::ShowInFolder(PathBuf::from("missing.lnk")),
+        );
+    ui.frame_at(size, vec![]);
+    tap(&mut ui, Key::ArrowRight);
+    let hints = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&hints, "Show in folder").is_empty());
+    tap(&mut ui, Key::Enter);
+    assert_eq!(ui.app.toasts.titles().0, vec!["Done"]);
+    tap(&mut ui, Key::ArrowLeft);
+    assert_eq!(ui.app.cursor.area, Area::Bar);
+    assert_eq!(ui.app.cursor.stop, settings);
+}
+
+#[test]
 fn the_shortcut_dialog_is_compact_with_its_buttons_at_the_bottom() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);

@@ -255,6 +255,21 @@ impl App {
             }
             _ => {}
         }
+        if self.cursor.area == Area::Toast {
+            match action {
+                Up | Down => self.toasts.step_focus(action == Down),
+                Accept => {
+                    if let Some(toast::Action::ShowInFolder(path)) = self.toasts.focused_action() {
+                        self.toasts.dismiss_focused(ctx.input(|i| i.time));
+                        self.reveal(ctx, path);
+                    }
+                }
+                Back => self.toasts.dismiss_focused(ctx.input(|i| i.time)),
+                Left => self.cursor.bar(self.stops() - 1),
+                _ => {}
+            }
+            return;
+        }
         if action == Back {
             if self.cursor.area != Area::Bar && self.selection.take().is_some() {
                 return;
@@ -277,6 +292,10 @@ impl App {
                     self.activate(ctx, stop);
                 }
                 Up if !self.visible.is_empty() => self.cursor.grid(),
+                // Past Settings: the notifications, newest first. They never take focus themselves.
+                Right if self.cursor.stop + 1 == self.stops() && self.toasts.focus_newest() => {
+                    self.cursor.area = Area::Toast;
+                }
                 Left | Right | First | Last => {
                     self.cursor.step_bar(action, self.stops());
                 }
@@ -332,7 +351,7 @@ impl App {
 
     /// What the keys and buttons do here, over the library's lower right
     /// corner while the keyboard or a controller is in use.
-    pub(super) fn hints(&self, ui: &Ui) {
+    pub(super) fn hints(&mut self, ui: &Ui) {
         use glyphs::Pad;
         let in_bar = self.cursor.area == Area::Bar;
         let gamepad = self.cursor.gamepad;
@@ -345,7 +364,12 @@ impl App {
         };
         // Only what is worth knowing at a glance; the rest is in Options.
         let mut hints = vec![];
-        if in_bar {
+        if self.cursor.area == Area::Toast {
+            if let Some(label) = self.toasts.focused_label() {
+                hints.push((key("Enter", Pad::South), label));
+            }
+            hints.push((key("Esc", Pad::East), "Dismiss"));
+        } else if in_bar {
             hints.push((key("Enter", Pad::South), "Open"));
         } else if let Some(&index) = self.visible.get(self.cursor.pos) {
             hints.push((
@@ -375,7 +399,7 @@ impl App {
         }
         let family = self.family();
         let c = colors();
-        egui::Area::new(Id::new("hints"))
+        let shown = egui::Area::new(Id::new("hints"))
             .order(Order::Foreground)
             .interactable(false)
             .anchor(Align2::RIGHT_BOTTOM, vec2(-24., -(bar::BAR_HEIGHT + 10.)))
@@ -394,6 +418,7 @@ impl App {
                         });
                     });
             });
+        self.hint_top = Some(shown.response.rect.top());
     }
 }
 
