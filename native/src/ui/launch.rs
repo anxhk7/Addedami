@@ -216,51 +216,103 @@ impl App {
             return;
         };
         let game = &self.lib.games[index];
+        let (cover, icon) = match self.art.as_mut().and_then(|art| art.get(index, game)) {
+            Some(images) => (images.cover.clone(), images.icon.clone()),
+            None => (None, None),
+        };
+        let emulator = match game.install() {
+            Some(install) => self.lib.installs[install].label(game.core),
+            None => plan.emulator.name.into(),
+        };
+        let platform = catalog::system_name(game.system);
         let modal = theme::dialog(ctx, "desktop shortcut", |ui| {
-            ui.set_width(480.);
-            ui.heading("Create desktop shortcut?");
-            ui.add(Label::new(RichText::new(&game.name).color(colors().glow).strong()).truncate())
-                .on_hover_text(&game.name);
-            ui.label(
-                "This shortcut opens the game directly in the emulator, even when Addedami \
-                 is closed. Only create it if you trust the emulator and any listed core.",
-            );
-            ScrollArea::vertical().max_height(205.).show(ui, |ui| {
-                ui.colored_label(colors().muted, "Emulator");
-                ui.add(
-                    Label::new(plan.executable.display().to_string())
-                        .wrap()
-                        .selectable(true),
-                );
-                if let Some(core) = &plan.core {
-                    ui.colored_label(colors().muted, "RetroArch core");
-                    ui.add(
-                        Label::new(core.path.display().to_string())
-                            .wrap()
-                            .selectable(true),
-                    );
-                }
-                if !plan.flags.is_empty() {
-                    ui.colored_label(colors().muted, "Options before game file");
-                    ui.monospace(plan.flags.join("\n"));
-                }
-                ui.colored_label(colors().muted, "Game");
-                ui.add(
-                    Label::new(plan.game.display().to_string())
-                        .wrap()
-                        .selectable(true),
-                );
-            });
-            ui.label("The shortcut uses the save icon when available.");
+            ui.set_width(440.);
+            let c = colors();
+            ui.heading("Create desktop shortcut");
+            ui.add_space(4.);
+            // The game as the library shows it, so it is plain which one this is.
             ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
-                    self.shortcut = None;
+                let (art, _) = ui.allocate_exact_size(vec2(48., 64.), Sense::hover());
+                match &cover {
+                    Some(cover) => paint_icon(ui, cover, art),
+                    None => paint_placeholder(ui, art, game, icon.as_ref()),
                 }
-                ui.add(theme::primary("Create shortcut")).clicked()
-            })
-            .inner
+                ui.vertical(|ui| {
+                    ui.add_space(8.);
+                    ui.add(
+                        Label::new(RichText::new(&game.name).font(theme::semibold(16.))).truncate(),
+                    )
+                    .on_hover_text(&game.name);
+                    ui.add(
+                        Label::new(
+                            RichText::new(format!("{platform}  ·  {emulator}")).color(c.muted),
+                        )
+                        .truncate(),
+                    );
+                });
+            });
+            ui.add_space(4.);
+            ui.label(format!(
+                "Puts an icon on your desktop that starts the game in {emulator}, even when \
+                 Addedami is closed."
+            ));
+            // The trust warning stays in sight; the paths it is about are below.
+            ui.label(
+                RichText::new(format!("Only create it if you trust {emulator}."))
+                    .font(theme::semibold(14.)),
+            );
+            let details = CollapsingHeader::new("Advanced details")
+                .id_salt("shortcut details")
+                .show(ui, |ui| {
+                    ScrollArea::vertical().max_height(180.).show(ui, |ui| {
+                        let field = |ui: &mut Ui, name: &str, value: String| {
+                            ui.colored_label(c.muted, name);
+                            ui.add(Label::new(value).wrap().selectable(true));
+                        };
+                        field(ui, "Emulator", plan.executable.display().to_string());
+                        if let Some(core) = &plan.core {
+                            field(ui, "RetroArch core", core.path.display().to_string());
+                        }
+                        if !plan.flags.is_empty() {
+                            ui.colored_label(c.muted, "Options before game file");
+                            ui.monospace(plan.flags.join("\n"));
+                        }
+                        field(ui, "Game", plan.game.display().to_string());
+                        field(
+                            ui,
+                            "Icon",
+                            "From the game's save when there is one, otherwise from its art."
+                                .into(),
+                        );
+                    });
+                })
+                .header_response
+                .id;
+            ui.add_space(6.);
+            // Windows 11 order, at the right: the action, then Cancel.
+            let create = ui
+                .horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.shortcut = None;
+                        }
+                        ui.add(theme::primary("Create shortcut")).clicked()
+                    })
+                    .inner
+                })
+                .inner;
+            (create, details)
         });
-        if modal.inner {
+        let (create, details) = modal.inner;
+        // Once only: it takes the Escape key it reports.
+        let close = modal.should_close();
+        // Advanced details start folded each time the dialog opens.
+        if (create || close || self.shortcut.is_none())
+            && let Some(state) = egui::collapsing_header::CollapsingState::load(ctx, details)
+        {
+            state.remove(ctx);
+        }
+        if create {
             let game = game.clone();
             let covers = self.lib.covers.clone();
             let location = self.location.clone();
@@ -269,7 +321,7 @@ impl App {
             self.shortcut = Some(Shortcut::Writing(background(ctx, move || {
                 crate::shortcut::create(&plan, &game, &covers, &location).map_err(|e| e.to_string())
             })));
-        } else if modal.should_close() {
+        } else if close {
             self.shortcut = None;
         }
     }
