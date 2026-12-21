@@ -219,6 +219,7 @@ impl App {
             self.submenu.clear();
             self.menu_return.clear();
         }
+        let level = self.submenu.len();
         // A small window scrolls the menu instead of cutting off its last items.
         let room = ui.ctx().content_rect().height() - 48.;
         // egui sizes a popup by its last contents (or 400 px the first
@@ -244,7 +245,13 @@ impl App {
                 }
                 (None, None) => self.library_options(ui, actions),
             }
-            self.walk_menu(ui);
+            // A row opened or left a level while drawing: the rows drawn
+            // are the old level's, so focus waits for the new one's pass.
+            if self.submenu.len() == level {
+                self.walk_menu(ui);
+            } else {
+                redraw(ui.ctx(), "the menu changed level while drawing");
+            }
         });
         // While a submenu is open the menu leaves clicks to it, as egui's
         // own do; a click on neither closes both.
@@ -435,8 +442,14 @@ impl App {
             }
         };
         if let Some(&(id, rect)) = target.and_then(|i| items.get(i)) {
+            let moved = focused != Some(id);
             ui.memory_mut(|m| m.request_focus(id));
             ui.scroll_to_rect(rect, None);
+            // The rows are drawn already. Without another frame the outline
+            // would wait for the next press.
+            if moved {
+                redraw(ui.ctx(), "menu focus moved after its rows were drawn");
+            }
         }
     }
 

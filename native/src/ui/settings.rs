@@ -34,7 +34,7 @@ impl SettingsTab {
         }
     }
 
-    fn row_id(self) -> &'static str {
+    pub(super) fn row_id(self) -> &'static str {
         match self {
             Self::General => "settings row general",
             Self::Appearance => "settings row appearance",
@@ -133,7 +133,17 @@ impl App {
         ui.add_space(12.);
 
         let mut current = tab;
-        let action = if ui.available_width() >= 640. {
+        let wide = ui.available_width() >= 640.;
+        // Opened or returned to by a controller or the keys: the outline
+        // starts on the page's category, drawn from this first frame.
+        if self.cursor.area != Area::Mouse
+            && !self.dialog_open(ui.ctx())
+            && ui.memory(|m| m.focused()).is_none()
+        {
+            let id = if wide { tab.row_id() } else { tab.chip_id() };
+            ui.memory_mut(|m| m.request_focus(Id::new(id)));
+        }
+        let action = if wide {
             let body = ui.available_rect_before_wrap();
             let nav_width = 170.;
             let divider_x = body.left() + nav_width + 14.;
@@ -792,6 +802,23 @@ fn back_button(ui: &mut Ui) -> Response {
 
 fn category_list(ui: &mut Ui, current: &mut SettingsTab) {
     ui.spacing_mut().item_spacing.y = 4.;
+    // The outline and the page shown always agree. egui's arrow search
+    // from the page lands on whichever row is level with the control, so
+    // arriving from the page returns to the page's own category; Tab from
+    // another row brings its page along.
+    let rows = SettingsTab::ALL.map(|tab| Id::new(tab.row_id()));
+    let last = Id::new("settings focus before");
+    let before = ui.data(|d| d.get_temp::<Option<Id>>(last)).flatten();
+    let now = ui.memory(|m| m.focused());
+    if let Some(at) = rows.iter().position(|row| Some(*row) == now)
+        && SettingsTab::ALL[at] != *current
+    {
+        if before.is_some_and(|id| rows.contains(&id)) {
+            *current = SettingsTab::ALL[at];
+        } else {
+            ui.memory_mut(|m| m.request_focus(Id::new(current.row_id())));
+        }
+    }
     let mut focused = None;
     for (i, &tab) in SettingsTab::ALL.iter().enumerate() {
         let res = category_row(ui, tab, *current == tab);
@@ -818,9 +845,16 @@ fn category_list(ui: &mut Ui, current: &mut SettingsTab) {
                 *current = tab;
                 ui.ctx()
                     .memory_mut(|m| m.request_focus(Id::new(tab.row_id())));
+                // The rows are drawn: show the outline on its new row now.
+                redraw(ui.ctx(), "the Settings category moved after drawing");
             }
+            // This list moved the focus: egui's own arrow search at the end
+            // of the frame would move it one row further.
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
     }
+    let now = ui.memory(|m| m.focused());
+    ui.data_mut(|d| d.insert_temp(last, now));
 }
 
 fn category_row(ui: &mut Ui, tab: SettingsTab, active: bool) -> Response {

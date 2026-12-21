@@ -4369,6 +4369,172 @@ fn submenus_open_after_the_mouse_rests_and_survive_a_diagonal_move_into_them() {
 }
 
 #[test]
+fn a_controller_walks_the_settings_sidebar_one_category_at_a_time() {
+    use SettingsTab::*;
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    ui.app.cursor.bar(ui.app.stops() - 1);
+    settle(&mut ui, size, Action::Accept, "open Settings");
+    // What the next frame shows: the page, and the outline on its category.
+    let agree = |ui: &mut Preview, tab: SettingsTab, step: &str| {
+        ui.frame_at(size, vec![]);
+        assert_eq!(ui.app.settings, Some(tab), "{step}: the page shown");
+        let focused = ui.ctx.memory(|m| m.focused());
+        assert_eq!(focused, Some(Id::new(tab.row_id())), "{step}: the outline");
+    };
+    agree(&mut ui, General, "opened with a controller");
+    for &tab in &SettingsTab::ALL[1..] {
+        settle(&mut ui, size, Action::Down, "Down");
+        agree(&mut ui, tab, "Down");
+    }
+    settle(&mut ui, size, Action::Down, "Down past the last");
+    agree(&mut ui, About, "Down past the last");
+    for &tab in SettingsTab::ALL.iter().rev().skip(1) {
+        settle(&mut ui, size, Action::Up, "Up");
+        agree(&mut ui, tab, "Up");
+    }
+    // Into the page and back to the same category.
+    for &tab in &SettingsTab::ALL[..SettingsTab::ALL.len() - 1] {
+        ui.app.settings = Some(tab);
+        ui.ctx
+            .memory_mut(|m| m.request_focus(Id::new(tab.row_id())));
+        agree(&mut ui, tab, "picked");
+        pad(&mut ui, size, Action::Right);
+        ui.frame_at(size, vec![]);
+        let inside = ui.ctx.memory(|m| m.focused());
+        let rows = SettingsTab::ALL.map(|t| Some(Id::new(t.row_id())));
+        assert!(
+            inside.is_some() && !rows.contains(&inside),
+            "{tab:?}: Right enters the page"
+        );
+        settle(&mut ui, size, Action::Left, "Left");
+        agree(&mut ui, tab, "Left from the page");
+    }
+    // The arrow keys walk it the same way.
+    ui.app.settings = Some(General);
+    ui.ctx
+        .memory_mut(|m| m.request_focus(Id::new(General.row_id())));
+    agree(&mut ui, General, "picked");
+    for &tab in &SettingsTab::ALL[1..3] {
+        let down = vec![
+            key(Key::ArrowDown, true, Modifiers::NONE),
+            key(Key::ArrowDown, false, Modifiers::NONE),
+        ];
+        ui.frame_at(size, down);
+        agree(&mut ui, tab, "ArrowDown");
+    }
+}
+
+/// Gives `input` a frame, then runs frames only while the app asks for one,
+/// as the event loop does. The frame it rests on must already show
+/// everything, focus included: one more frame draws exactly the same.
+fn settle(ui: &mut Preview, size: Vec2, input: Action, step: &str) -> Option<Id> {
+    let idle = |out: &FullOutput| {
+        out.viewport_output[&ViewportId::ROOT].repaint_delay > std::time::Duration::from_millis(100)
+    };
+    let mut out = pad(ui, size, input);
+    for _ in 0..30 {
+        if idle(&out) {
+            let again = ui.frame_at(size, vec![]);
+            assert!(
+                out.shapes == again.shapes,
+                "{step}: idle on a frame that is not final"
+            );
+            return ui.ctx.memory(|m| m.focused());
+        }
+        out = ui.frame_at(size, vec![]);
+    }
+    panic!("{step}: never idle");
+}
+
+#[test]
+fn controller_menus_show_their_focus_without_waiting_for_another_press() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    settle(&mut ui, size, Action::Menu, "game menu").expect("the game menu focuses Play");
+    for (steps, name) in [(5, "Customize"), (1, "Manage")] {
+        for _ in 0..steps {
+            settle(&mut ui, size, Action::Down, "Down").expect("Down keeps a row focused");
+        }
+        let row = ui.ctx.memory(|m| m.focused());
+        settle(&mut ui, size, Action::Right, name).expect("a submenu focuses its first item");
+        settle(&mut ui, size, Action::Back, "back from the submenu");
+        let back = ui.ctx.memory(|m| m.focused());
+        assert_eq!(
+            back, row,
+            "Back from {name} returns to the row that opened it"
+        );
+    }
+}
+
+#[test]
+fn controller_focus_in_settings_pages_and_dialogs_is_drawn_before_the_app_rests() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    ui.app.cursor.bar(ui.app.stops() - 1);
+    settle(&mut ui, size, Action::Accept, "open Settings");
+    settle(&mut ui, size, Action::Right, "into General").expect("a control in General");
+    for _ in 0..4 {
+        settle(&mut ui, size, Action::Down, "Down in General").expect("a control in General");
+    }
+    settle(&mut ui, size, Action::Back, "close Settings");
+    assert!(ui.app.settings.is_none());
+    // A dialog: rename the selected game.
+    ui.app.rename = Some((ui.app.visible[0], "Game 00".into()));
+    ui.frame_at(size, vec![]);
+    for action in [Action::Down, Action::Right, Action::Left] {
+        settle(&mut ui, size, action, "in the rename dialog").expect("a dialog control");
+    }
+}
+
+#[test]
+fn every_library_step_by_controller_is_drawn_before_the_app_rests() {
+    use Action::*;
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    let walk = [
+        Right,
+        Right,
+        Left,
+        Down,
+        Right,
+        Right,
+        Right,
+        Left,
+        Next,
+        Previous,
+        Accept,
+        Up,
+        Right,
+        ToggleLayout,
+        Right,
+        Down,
+        Down,
+        Left,
+        Up,
+        ToggleLayout,
+        Down,
+    ];
+    for action in walk {
+        settle(&mut ui, size, action, &format!("{action:?}"));
+    }
+    // To the notifications and back.
+    ui.app.toasts.push(toast::Kind::Error, "One");
+    ui.app.toasts.push(toast::Kind::Warning, "Two");
+    ui.app.cursor.bar(ui.app.stops() - 1);
+    ui.frame_at(size, vec![]);
+    for action in [Right, Up, Down, Back, Left] {
+        settle(&mut ui, size, action, &format!("toasts {action:?}"));
+    }
+}
+
+#[test]
 fn toasts_let_the_app_rest_and_still_leave_on_time() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
@@ -4417,6 +4583,30 @@ fn toasts_let_the_app_rest_and_still_leave_on_time() {
 }
 
 #[test]
+fn carousel_actions_take_the_titled_game_while_the_covers_still_glide() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    pad(&mut ui, size, Action::ToggleLayout);
+    ui.frame_at(size, vec![]);
+    for _ in 0..3 {
+        pad(&mut ui, size, Action::Right);
+    }
+    let out = pad(&mut ui, size, Action::Details);
+    let gliding = out.viewport_output[&ViewportId::ROOT]
+        .repaint_delay
+        .is_zero();
+    assert!(gliding, "the covers are still moving");
+    let titled = ui.app.visible[ui.app.cursor.pos];
+    assert_eq!(ui.app.cursor.pos, 3);
+    let details = ui.app.details.as_ref().expect("Details opened");
+    assert_eq!(
+        details.index, titled,
+        "Details is for the game the title names"
+    );
+}
+
+#[test]
 fn toasts_never_cover_the_carousel_caption_at_any_size() {
     // The recorded window, a smaller one, and the recorded one at 150 %.
     for size in [vec2(1174., 784.), vec2(960., 640.), vec2(783., 523.)] {
@@ -4462,4 +4652,29 @@ fn toasts_never_cover_the_carousel_caption_at_any_size() {
             }
         }
     }
+}
+
+#[test]
+fn a_resting_mouse_lights_nothing_once_the_controller_moves() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.app.settings = Some(SettingsTab::General);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let library = text_positions(&frame, "Library")[0].center();
+    ui.frame_at(size, vec![Event::PointerMoved(library)]);
+    let row = Id::new(SettingsTab::Library.row_id());
+    assert!(
+        ui.ctx.read_response(row).unwrap().hovered(),
+        "the mouse rests on Library"
+    );
+    pad(&mut ui, size, Action::Down);
+    ui.frame_at(size, vec![]);
+    assert!(
+        !ui.ctx.read_response(row).unwrap().hovered(),
+        "Library still lit under a resting pointer"
+    );
+    // The mouse moves again: back to normal desktop hover.
+    ui.frame_at(size, vec![Event::PointerMoved(library + vec2(2., 0.))]);
+    assert!(ui.ctx.read_response(row).unwrap().hovered());
 }

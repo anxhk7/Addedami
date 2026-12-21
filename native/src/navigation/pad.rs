@@ -336,5 +336,19 @@ mod tests {
             slot.sample(pad, start + Duration::from_millis(530)),
             Some(Down)
         );
+        // Letting go stops at once; the other way answers at once.
+        let rest = XINPUT_GAMEPAD::default();
+        for ms in [540, 1000, 2000] {
+            assert_eq!(slot.sample(rest, start + Duration::from_millis(ms)), None);
+        }
+        let up = XINPUT_GAMEPAD {
+            wButtons: XINPUT_GAMEPAD_DPAD_UP,
+            ..Default::default()
+        };
+        assert_eq!(
+            slot.sample(up, start + Duration::from_millis(2001)),
+            Some(Up)
+        );
+        assert_eq!(slot.sample(up, start + Duration::from_millis(2100)), None);
     }
 }
