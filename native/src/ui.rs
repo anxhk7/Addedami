@@ -1755,6 +1755,18 @@ impl App {
         if self.settings.is_none() {
             self.open_at_sign_in = None;
         }
+        let shown = self.visible.get(self.cursor.pos).copied();
+        self.paint(ctx);
+        // A drag on the slider or a click on a side cover changes the game
+        // after the header, covers and title have drawn the old one: draw
+        // the frame again so every part shows the same game. egui gives the
+        // second pass no input, so nothing is clicked twice.
+        if self.visible.get(self.cursor.pos).copied() != shown {
+            ctx.request_discard("the selected game changed while drawing");
+        }
+    }
+
+    fn paint(&mut self, ctx: &Context) {
         self.backdrop(ctx);
         // Settings is a screen of its own: no platform bar or library tools.
         if self.settings.is_none() {

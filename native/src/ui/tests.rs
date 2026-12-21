@@ -833,6 +833,61 @@ fn carousel_slider_held_between_two_games_stays_on_one() {
 }
 
 #[test]
+fn every_frame_of_a_slider_drag_titles_the_selected_game() {
+    let mut ui = Preview::new();
+    ui.press(Key::V);
+    let size = vec2(800., 540.);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    let len = ui.app.visible.len();
+    let track = (ui
+        .ctx
+        .read_response(Id::new("carousel position"))
+        .unwrap()
+        .rect)
+        .shrink2(vec2(8., 9.));
+    let stage = ui
+        .ctx
+        .read_response(Id::new("carousel stage"))
+        .unwrap()
+        .rect;
+    let thumb = carousel::thumb_width(track.width(), len);
+    let per_game = (track.width() - thumb) / (len - 1) as f32;
+    let grabbed = pos2(track.left() + thumb / 2., track.center().y);
+    ui.frame_at(size, vec![Event::PointerMoved(grabbed)]);
+    ui.frame_at(
+        size,
+        vec![Event::PointerButton {
+            pos: grabbed,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    let mut pos = grabbed;
+    let mut changes = 0;
+    for _ in 0..60 {
+        pos.x += 3. * per_game / 60.;
+        let before = ui.app.cursor.pos;
+        let frame = ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+        let name = &ui.app.lib.games[ui.app.visible[ui.app.cursor.pos]].name;
+        let titled = text_positions(&frame, name)
+            .iter()
+            .any(|rect| rect.top() > stage.bottom());
+        assert!(titled, "the title under the covers is not {name}");
+        // Drawn again only when the game changed, and only once.
+        let passes = frame.platform_output.num_completed_passes;
+        if ui.app.cursor.pos == before {
+            assert_eq!(passes, 1);
+        } else {
+            assert_eq!(passes, 2);
+            changes += 1;
+        }
+    }
+    assert!(changes >= 2, "{changes}");
+}
+
+#[test]
 fn sources_list_consoles_apart_from_windows() {
     let root = Arc::new(tempfile::tempdir().unwrap());
     let path = root.path();

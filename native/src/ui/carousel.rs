@@ -84,10 +84,14 @@ impl State {
             self.position = Some(target);
             return target;
         }
+        // A frame drawn again: its time was spent on the first pass.
+        let again = ctx.current_pass_index() > 0;
         // A glide starting from rest follows an idle gap, and a controller's
         // wake-up makes egui report that whole gap as the frame time.
         let dt = ctx.input(|i| {
-            if current.fract() == 0.0 {
+            if again {
+                0.0
+            } else if current.fract() == 0.0 {
                 i.predicted_dt
             } else {
                 i.stable_dt
