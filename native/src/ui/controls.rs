@@ -32,7 +32,12 @@ impl App {
         if blocked {
             let settings_only = self.settings.is_some() && !self.dialog_open(ctx);
             let pending = self.input.pending.take();
-            let mut close = pending == Some(Action::Back);
+            // RT leaves Settings as it came, unless a dialog, menu or text
+            // field there still needs an answer.
+            let typing =
+                focused.is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
+            let leave = pending == Some(Action::Settings) && settings_only && !typing;
+            let mut close = pending == Some(Action::Back) || leave;
             // Settings and dialogs: a controller walks their controls as the
             // arrow keys and Enter do.
             if let Some(key) = pending.and_then(arrow_or_enter)
@@ -178,7 +183,7 @@ impl App {
             Some(Left) => back = submenu,
             Some(Back) => back = true,
             // The button that opened it closes it.
-            Some(Menu) => self.menu_close = true,
+            Some(Menu | LibraryMenu) => self.menu_close = true,
             _ => {}
         }
         self.menu_step = step;
@@ -238,6 +243,18 @@ impl App {
             ToggleLayout => return self.toggle_layout(),
             Menu => {
                 self.open_menu = true;
+                return;
+            }
+            LibraryMenu => {
+                self.open_library = true;
+                return;
+            }
+            Settings => {
+                // Back on the library, the selected game holds the focus.
+                if self.cursor.area == Area::Mouse {
+                    self.cursor.grid();
+                }
+                self.settings = Some(SettingsTab::General);
                 return;
             }
             Search => {

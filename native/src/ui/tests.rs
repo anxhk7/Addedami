@@ -4678,3 +4678,166 @@ fn a_resting_mouse_lights_nothing_once_the_controller_moves() {
     ui.frame_at(size, vec![Event::PointerMoved(library + vec2(2., 0.))]);
     assert!(ui.ctx.read_response(row).unwrap().hovered());
 }
+
+#[test]
+fn triggers_open_settings_and_the_library_menu_and_come_back_to_the_same_place() {
+    use Action::*;
+    let size = vec2(1180., 760.);
+    // From the grid, scrolled; the carousel; and the platform bar.
+    for start in ["grid", "carousel", "bar"] {
+        let mut ui = Preview::new();
+        ui.frame_at(size, vec![]);
+        ui.frame_at(size, vec![]);
+        if start != "grid" {
+            pad(&mut ui, size, ToggleLayout);
+        }
+        if start != "grid" {
+            pad(&mut ui, size, Next);
+        }
+        for _ in 0..9 {
+            pad(&mut ui, size, if start == "grid" { Down } else { Right });
+        }
+        if start == "bar" {
+            pad(&mut ui, size, Down);
+            pad(&mut ui, size, Right);
+        }
+        // Let the covers finish gliding.
+        for _ in 0..300 {
+            ui.frame_at(size, vec![]);
+        }
+        let before = (
+            ui.app.cursor.pos,
+            ui.app.cursor.area,
+            ui.app.cursor.stop,
+            ui.app.scope.clone(),
+        );
+        let offset = ui.app.cursor.offset();
+        assert!(
+            start != "grid" || offset > 0.,
+            "the grid scrolled: {before:?} {offset} of {}",
+            ui.app.visible.len()
+        );
+
+        // RT: Settings, with its category focused from the first frame.
+        let focused = settle(&mut ui, size, Settings, "RT opens Settings");
+        assert_eq!(ui.app.settings, Some(SettingsTab::General), "{start}");
+        assert_eq!(
+            focused,
+            Some(Id::new(SettingsTab::General.row_id())),
+            "{start}"
+        );
+        // RT again: the library as it was.
+        settle(&mut ui, size, Settings, "RT leaves Settings");
+        assert!(ui.app.settings.is_none(), "{start}");
+        let after = (
+            ui.app.cursor.pos,
+            ui.app.cursor.area,
+            ui.app.cursor.stop,
+            ui.app.scope.clone(),
+        );
+        assert_eq!(after, before, "{start}: back where it was");
+        assert_eq!(ui.app.cursor.offset(), offset, "{start}: same scroll");
+
+        // LT: the library's menu, its first command focused; LT closes it.
+        let focused = settle(&mut ui, size, LibraryMenu, "LT opens the library menu");
+        assert!(
+            Popup::is_id_open(&ui.ctx, Id::new(menu::OPTIONS)),
+            "{start}"
+        );
+        assert!(
+            !ui.app.menu_game,
+            "{start}: the library's menu, not the game's"
+        );
+        assert!(focused.is_some(), "{start}: a command is focused");
+        settle(&mut ui, size, LibraryMenu, "LT closes it");
+        assert!(!Popup::is_any_open(&ui.ctx), "{start}");
+        let after = (
+            ui.app.cursor.pos,
+            ui.app.cursor.area,
+            ui.app.cursor.stop,
+            ui.app.scope.clone(),
+        );
+        assert_eq!(after, before, "{start}: the menu moved nothing");
+    }
+}
+
+#[test]
+fn triggers_wait_for_dialogs_menus_and_typing() {
+    use Action::*;
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    // A dialog: neither trigger does anything.
+    ui.app.rename = Some((ui.app.visible[0], "Game 00".into()));
+    ui.frame_at(size, vec![]);
+    for trigger in [Settings, LibraryMenu] {
+        pad(&mut ui, size, trigger);
+        ui.frame_at(size, vec![]);
+        assert!(
+            ui.app.settings.is_none() && ui.app.rename.is_some(),
+            "{trigger:?} over a dialog"
+        );
+    }
+    ui.app.rename = None;
+    // The game's menu: RT waits, LT closes it.
+    pad(&mut ui, size, Menu);
+    ui.frame_at(size, vec![]);
+    pad(&mut ui, size, Settings);
+    ui.frame_at(size, vec![]);
+    assert!(
+        ui.app.settings.is_none() && Popup::is_any_open(&ui.ctx),
+        "RT over a menu"
+    );
+    pad(&mut ui, size, LibraryMenu);
+    ui.frame_at(size, vec![]);
+    assert!(!Popup::is_any_open(&ui.ctx), "LT closes an open menu");
+    // Typing a search: the first press leaves the field, nothing opens.
+    ui.ctx.memory_mut(|m| m.request_focus(Id::new(SEARCH)));
+    ui.frame_at(size, vec![]);
+    pad(&mut ui, size, Settings);
+    ui.frame_at(size, vec![]);
+    assert!(ui.app.settings.is_none(), "RT while typing");
+    assert_ne!(ui.ctx.memory(|m| m.focused()), Some(Id::new(SEARCH)));
+    // In Settings with its accent picker open, RT waits for the picker.
+    ui.app.settings = Some(SettingsTab::Appearance);
+    ui.frame_at(size, vec![]);
+    let frame = ui.frame_at(size, vec![]);
+    let custom = text_positions(&frame, "Custom")[0].center();
+    ui.click(size, custom);
+    ui.frame_at(size, vec![]);
+    assert!(Popup::is_any_open(&ui.ctx), "the picker is open");
+    pad(&mut ui, size, Settings);
+    ui.frame_at(size, vec![]);
+    assert!(
+        ui.app.settings.is_some(),
+        "RT left Settings over its picker"
+    );
+}
+
+#[test]
+fn switching_to_a_controller_moves_nothing_in_the_header_or_bar() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let rects = |ui: &Preview| {
+        let mut all: Vec<(Id, Rect)> = ui.ctx.viewport(|v| {
+            (v.prev_pass.widgets.layer_ids())
+                .flat_map(|layer| v.prev_pass.widgets.get_layer(layer))
+                .filter(|w| {
+                    w.rect.top() < header::HEADER_HEIGHT
+                        || w.rect.bottom() > size.y - bar::BAR_HEIGHT
+                })
+                .map(|w| (w.id, w.rect))
+                .collect()
+        });
+        all.sort_by_key(|(id, _)| id.value());
+        all
+    };
+    ui.frame_at(size, vec![Event::PointerMoved(pos2(600., 300.))]);
+    ui.frame_at(size, vec![]);
+    let mouse = rects(&ui);
+    pad(&mut ui, size, Action::Down);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    assert!(ui.app.cursor.gamepad && ui.app.cursor.area != Area::Mouse);
+    assert_eq!(rects(&ui), mouse, "the controller's glyphs moved something");
+}

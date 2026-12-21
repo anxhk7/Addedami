@@ -230,6 +230,16 @@ impl App {
                     }
                 },
             );
+            // With a controller, RT in the tile's free corner, as LB and RB
+            // flank the platforms.
+            if stop == Stop::Settings && self.cursor.gamepad && self.cursor.area != Area::Mouse {
+                // In the tile's top padding, clear of the gear below it.
+                let h = 16.;
+                let pad = glyphs::Pad::RightTrigger;
+                let w = glyphs::width(pad, h);
+                let at = Rect::from_min_size(tile.right_top() + vec2(-w - 2., 1.), vec2(w, h));
+                glyphs::paint(ui.painter(), at, self.family(), pad, colors().muted);
+            }
             let response = match stop {
                 Stop::Scan => response.on_hover_text(self.scan_status()),
                 _ => response,

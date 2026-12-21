@@ -144,6 +144,8 @@ pub struct App {
     buttons: store::Buttons,
     /// Open View options on the next frame, from Menu or M.
     open_menu: bool,
+    /// LT asked for the library's menu.
+    open_library: bool,
     /// The menu levels open in place of the first, deepest last.
     submenu: Vec<menu::Submenu>,
     /// The rows that opened each of `submenu`, to land on when going back.
@@ -305,6 +307,7 @@ impl App {
             cover_size,
             buttons,
             open_menu: false,
+            open_library: false,
             submenu: Vec::new(),
             menu_return: Vec::new(),
             menu_focus: None,

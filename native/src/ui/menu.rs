@@ -130,17 +130,22 @@ impl App {
             p.rect_filled(rect, 10, c.hovered.gamma_multiply(0.5));
         }
         let glyph = Rect::from_center_size(rect.center(), Vec2::splat(24.));
-        // The button that opens it: Menu, Options or Plus with a controller.
+        self.icon(&p, "menu", glyph, c.text);
+        // With a controller, LT beside it, as LB and RB flank the platforms.
+        // Drawn in the header's free space, so nothing moves when it shows.
         if self.cursor.gamepad && self.cursor.area != Area::Mouse {
-            glyphs::paint(&p, glyph, self.family(), glyphs::Pad::Start, c.text);
-        } else {
-            self.icon(&p, "menu", glyph, c.text);
+            let h = 22.;
+            let pad = glyphs::Pad::LeftTrigger;
+            let w = glyphs::width(pad, h);
+            let at = Rect::from_center_size(rect.left_center() - vec2(8. + w / 2., 0.), vec2(w, h));
+            glyphs::paint(&p, at, self.family(), pad, c.muted);
         }
         if response.clicked() {
             self.menu_game = false;
         }
-        if std::mem::take(&mut self.open_menu) {
-            self.menu_game = true;
+        let game_menu = std::mem::take(&mut self.open_menu);
+        if game_menu || std::mem::take(&mut self.open_library) {
+            self.menu_game = game_menu;
             self.focus_menu = true;
             self.menu_keys = true;
             self.submenu.clear();
