@@ -303,14 +303,11 @@ pub(super) fn paint_aero_sheen(p: &Painter, rect: Rect, radius: f32, alpha: u8) 
         rect.min,
         pos2(rect.right(), rect.top() + rect.height() * 0.48),
     );
+    // The whole rounded shape cut to its top half: a half-height shape of its
+    // own would have its corners clamped smaller and poke out of the outline.
     let r = radius.round().clamp(0., 255.) as u8;
-    let cr = CornerRadius {
-        nw: r,
-        ne: r,
-        sw: 0,
-        se: 0,
-    };
-    p.rect_filled(half, cr, Color32::from_white_alpha(alpha));
+    p.with_clip_rect(half)
+        .rect_filled(rect, r, Color32::from_white_alpha(alpha));
     let inset = (radius * 0.65).min(rect.width() * 0.25);
     p.hline(
         (rect.left() + inset)..=(rect.right() - inset),
