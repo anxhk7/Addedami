@@ -3816,6 +3816,23 @@ fn controller_buttons_setting_saves_and_survives_a_restart() {
 }
 
 #[test]
+fn a_submenu_by_the_right_edge_opens_left_level_with_its_row() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let menu = library_menu(&mut ui, size);
+    let sort = text_positions(&menu, "Sort by")[0];
+    let opened = open_submenu(&mut ui, size, &menu, "Sort by");
+    let first = text_positions(&opened, "A to Z")[0];
+    // The menu hugs the window's right edge, so its submenu goes left,
+    // its first row on the line of the row that opened it.
+    assert!(first.right() < sort.left(), "{first:?} {sort:?}");
+    assert!(
+        (first.center().y - sort.center().y).abs() < 1.,
+        "{first:?} {sort:?}"
+    );
+}
+
+#[test]
 fn a_games_menu_holds_its_actions_and_cascades_for_the_mouse() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
@@ -3896,6 +3913,64 @@ fn a_menu_opened_at_the_window_corner_stays_inside_it() {
     let submenu = open_submenu(&mut ui, size, &menu, "Sort by");
     let choice = text_positions(&submenu, "Your order")[0];
     assert!(screen.contains_rect(choice), "{choice:?}");
+}
+
+#[test]
+fn a_right_click_anywhere_in_the_library_opens_a_menu() {
+    let size = vec2(1180., 760.);
+    for carousel in [false, true] {
+        let mut ui = Preview::new();
+        if carousel {
+            ui.app.set_layout(store::ViewLayout::Carousel);
+        }
+        let library = ui.frame_at(size, vec![]);
+        let right_click = |ui: &mut Preview, at: Pos2| {
+            ui.frame_at(size, vec![Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                let button = PointerButton::Secondary;
+                let modifiers = Modifiers::NONE;
+                let event = Event::PointerButton {
+                    pos: at,
+                    button,
+                    pressed,
+                    modifiers,
+                };
+                ui.frame_at(size, vec![event]);
+            }
+            ui.frame_at(size, vec![]);
+            let menu = ui.frame_at(size, vec![]);
+            ui.press(Key::Escape);
+            ui.frame_at(size, vec![]);
+            menu
+        };
+        // The page margin, the scroll bar's gutter and the space beside the
+        // last column, near the bottom right corner.
+        for dx in [12., 20., 30., 60., 120.] {
+            let at = pos2(size.x - dx, size.y - bar::BAR_HEIGHT - 45.);
+            let menu = right_click(&mut ui, at);
+            assert!(
+                !text_positions(&menu, "Sort by").is_empty(),
+                "carousel={carousel} {at:?}"
+            );
+        }
+        // A game's own menu, alone.
+        let title = ui.app.lib.games[ui.app.visible[0]].name.clone();
+        let card = if carousel {
+            // The centered cover, above its caption and the slider.
+            pos2(size.x / 2., size.y * 0.4)
+        } else {
+            text_positions(&library, &title)[0].center() - vec2(0., 60.)
+        };
+        let menu = right_click(&mut ui, card);
+        assert!(
+            !text_positions(&menu, "Customize").is_empty(),
+            "carousel={carousel}"
+        );
+        assert!(
+            text_positions(&menu, "Sort by").is_empty(),
+            "carousel={carousel}"
+        );
+    }
 }
 
 #[test]

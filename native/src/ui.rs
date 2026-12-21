@@ -163,6 +163,8 @@ pub struct App {
     /// Options was opened for the selected game, by Menu or M or a
     /// controller, rather than by its button for the library.
     menu_game: bool,
+    /// A right-click opened a menu this frame.
+    menu_claimed: bool,
     cascade: menu::Cascade,
     /// Wheel travel over the platform carousel not yet a whole step.
     platform_wheel: f32,
@@ -296,6 +298,7 @@ impl App {
             focus_menu: false,
             menu_keys: false,
             menu_game: false,
+            menu_claimed: false,
             cascade: menu::Cascade::default(),
             platform_wheel: 0.,
             strip_anchor: 0,
@@ -792,14 +795,34 @@ impl App {
     }
 
     fn library(&mut self, ui: &mut Ui) {
-        // Right-clicking empty space opens View options for the library alone.
-        if self.scan.is_none() {
+        // Right-clicking empty space opens the library menu. The margins
+        // count too, and so do the gaps between cards and the scroll bar's
+        // gutter: the grid's scrolling takes clicks there, so a right-click
+        // no card claimed is caught after the library is drawn.
+        let area = ui.max_rect()
+            + Margin {
+                left: 24,
+                right: 24,
+                top: 6,
+                bottom: 12,
+            };
+        let background = (self.scan.is_none())
+            .then(|| ui.interact(area, Id::new("library background"), Sense::click()));
+        self.menu_claimed = false;
+        self.library_contents(ui);
+        if let Some(background) = background {
+            let missed = ui.input(|i| {
+                i.pointer.button_clicked(PointerButton::Secondary)
+                    && i.pointer.interact_pos().is_some_and(|at| area.contains(at))
+            });
+            let open = background.secondary_clicked() || (missed && !self.menu_claimed);
             let mut actions = GameActions::default();
-            let background =
-                ui.interact(ui.max_rect(), Id::new("library background"), Sense::click());
-            self.context_menu(&background, None, &mut actions);
+            self.open_context_menu(&background, open, None, &mut actions);
             self.apply_game_actions(ui.ctx(), actions);
         }
+    }
+
+    fn library_contents(&mut self, ui: &mut Ui) {
         self.library_status(ui);
         if let Some(startup) = &self.starting {
             ui.horizontal(|ui| {
