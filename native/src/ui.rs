@@ -168,6 +168,9 @@ pub struct App {
     menu_claimed: bool,
     /// The top of the key and button hints drawn this frame, so toasts stack above them.
     hint_top: Option<f32>,
+    /// What notifications must not cover this frame: the carousel's title,
+    /// slider and count.
+    keep_clear: Vec<Rect>,
     cascade: menu::Cascade,
     /// Wheel travel over the platform carousel not yet a whole step.
     platform_wheel: f32,
@@ -313,6 +316,7 @@ impl App {
             menu_game: false,
             menu_claimed: false,
             hint_top: None,
+            keep_clear: Vec::new(),
             cascade: menu::Cascade::default(),
             platform_wheel: 0.,
             strip_anchor: 0,
@@ -1780,6 +1784,7 @@ impl App {
         // Options draws itself again below if it is still open.
         self.menu_shown = false;
         self.hint_top = None;
+        self.keep_clear.clear();
         if !Popup::is_any_open(ctx) {
             self.submenu.clear();
             self.menu_return.clear();

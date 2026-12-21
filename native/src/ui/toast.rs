@@ -3,6 +3,8 @@
 use super::*;
 
 const WIDTH: f32 = 360.;
+/// Narrower than this, a toast's title and button would crowd.
+const NARROWEST: f32 = 280.;
 /// Toasts on screen at once. A new one pushes out the oldest success or
 /// info, then warning; never an error, so one that finds three errors waits.
 const MOST: usize = 3;
@@ -258,6 +260,12 @@ impl Toasts {
         }
         (titles(&self.list), titles(&self.waiting))
     }
+
+    /// The ids of the toasts on screen.
+    #[cfg(test)]
+    pub(super) fn ids(&self) -> Vec<Id> {
+        self.list.iter().map(|t| t.id).collect()
+    }
 }
 
 /// One card's contents.
@@ -282,12 +290,14 @@ struct Clicks {
 impl App {
     pub(super) fn toasts(&mut self, ctx: &Context) {
         let now = ctx.input(|i| i.time);
-        // A frame drawn again: its time was counted on the first pass.
+        // A frame drawn again: its time was counted on the first pass. Toasts
+        // wake the app only when one runs out, so they age by the real time
+        // since the last frame, not egui's steady frame estimate.
         let again = ctx.current_pass_index() > 0;
         let dt = if again {
             0.
         } else {
-            ctx.input(|i| i.stable_dt).min(0.1)
+            ctx.input(|i| i.unstable_dt)
         };
         let animate = carousel::animations_enabled();
         let mut progress = Vec::new();
@@ -317,13 +327,33 @@ impl App {
             0.
         };
         let right = screen.right() - 16.;
-        let width = WIDTH.min(screen.width() - 32.).max(160.);
+        let mut width = WIDTH.min(screen.width() - 32.).max(160.);
         // Newest at the bottom, next to the corner, like Windows; above the
         // key and button hints while they show.
         let mut bottom = (self.hint_top.map(|top| top + 12. - GAP))
             .unwrap_or(screen.bottom() - bar)
             .min(screen.bottom() - bar)
             - 12.;
+        // Never over the carousel's title, slider or count, or the
+        // selection bar: narrower beside them while the text still reads,
+        // else above them. The library itself never moves.
+        let ids = (progress
+            .iter()
+            .map(|text| Id::new(("progress", text.as_str()))))
+        .chain(self.toasts.list.iter().map(|t| t.id));
+        let tall: f32 = ids.map(|id| height(ctx, id) + GAP).sum();
+        for keep in &self.keep_clear {
+            let column = Rect::from_x_y_ranges(right - width..=right, bottom - tall..=bottom);
+            if !column.intersects(keep.expand(8.)) {
+                continue;
+            }
+            let beside = right - keep.right() - 16.;
+            if beside >= NARROWEST {
+                width = width.min(beside);
+            } else {
+                bottom = bottom.min(keep.top() - 12.);
+            }
+        }
         let mut place = |ctx: &Context, id: Id, height: f32| {
             let target = bottom;
             bottom -= height + GAP;
@@ -396,10 +426,18 @@ impl App {
         if let Some(Action::ShowInFolder(path)) = act {
             self.reveal(ctx, path);
         }
-        // Keeps ages counting and animations moving without input.
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        if animate {
+        // Frames only while a toast fades or a spinner turns; otherwise one
+        // when the next toast runs out. An error waiting for the user costs
+        // nothing.
+        let list = &self.toasts.list;
+        let fading = |t: &Toast| t.leaving.is_some() || t.shown.is_none_or(|at| now - at < FADE);
+        if !progress.is_empty() || (animate && list.iter().any(fading)) {
             ctx.request_repaint();
+        } else if let Some(due) = (list.iter().filter(|t| t.leaving.is_none()))
+            .filter_map(|t| Some(t.kind.lifetime()? - t.age))
+            .reduce(f32::min)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f32(due.max(0.)));
         }
     }
 
