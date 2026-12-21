@@ -300,7 +300,8 @@ impl App {
         }
     }
 
-    /// What most visits to the menu are for: play, look closer, or favorite.
+    /// What most visits to the menu are for: play, look closer, a desktop
+    /// shortcut, or favorite.
     fn main_actions(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
         let launch = ui.button("Launch game");
         if launch.clicked() {
@@ -312,6 +313,23 @@ impl App {
             ui.close();
         }
         let game = &self.lib.games[index];
+        // Whether a shortcut can start it without extracting first.
+        let direct = game.install().map(|install| {
+            let emu = self.lib.installs[install].emu;
+            game.archive.as_ref().is_none_or(|m| m.direct(emu))
+        });
+        if let Some(direct) = direct
+            && ui
+                .add_enabled(
+                    self.shortcut.is_none() && direct,
+                    Button::new("Create desktop shortcut…"),
+                )
+                .on_disabled_hover_text("Play from Addedami to extract this ROM.")
+                .clicked()
+        {
+            self.shortcut = Some(launch::Shortcut::Confirm(index));
+            ui.close();
+        }
         let favorite = if game.favorite {
             "Remove from favorites"
         } else {
@@ -327,10 +345,7 @@ impl App {
 
     fn game_actions(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
         let game = &self.lib.games[index];
-        let install = game.install().map(|install| &self.lib.installs[install]);
-        // Whether a shortcut can start it without extracting first.
-        let direct =
-            install.map(|install| game.archive.as_ref().is_none_or(|m| m.direct(install.emu)));
+        let emulated = game.install().is_some();
         let discs = !game.discs.is_empty();
         if ui
             .add_enabled(game.system != "microsoft", Button::new("Show in folder"))
@@ -340,7 +355,7 @@ impl App {
             actions.show_in_folder = Some(index);
             ui.close();
         }
-        if let Some(direct) = direct {
+        if emulated {
             if discs {
                 self.drill(ui, true, Submenu::StartWith);
             }
@@ -350,17 +365,6 @@ impl App {
                 .clicked()
             {
                 self.launch_editor = Some((index, game.launch.clone()));
-                ui.close();
-            }
-            if ui
-                .add_enabled(
-                    self.shortcut.is_none() && direct,
-                    Button::new("Create desktop shortcut…"),
-                )
-                .on_disabled_hover_text("Play from Addedami to extract this ROM.")
-                .clicked()
-            {
-                self.shortcut = Some(launch::Shortcut::Confirm(index));
                 ui.close();
             }
             if ui.button("Choose console & emulator…").clicked() {
