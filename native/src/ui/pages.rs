@@ -99,7 +99,7 @@ impl App {
                             _ => "Right-click a game to move it to a page.",
                         },
                     );
-                    ui.horizontal(|ui| {
+                    theme::footer(ui, |ui| {
                         cancel = ui.button("Cancel").clicked();
                         let save = if old.is_some() { "Save" } else { "Create" };
                         let clicked = ui
@@ -125,7 +125,7 @@ impl App {
                         "Its games go back to the tab of their console or store. \
                          Nothing is deleted.",
                     );
-                    ui.horizontal(|ui| {
+                    theme::footer(ui, |ui| {
                         cancel = ui.button("Cancel").clicked();
                         if ui
                             .add_enabled(ready, theme::destructive("Remove page"))

@@ -1380,12 +1380,12 @@ impl App {
                 }
             });
             ui.separator();
-            ui.horizontal(|ui| {
-                if manual && ui.button("Use automatic matching").clicked() {
-                    action = Some(Change::Match(path.clone(), None));
-                }
+            theme::footer(ui, |ui| {
                 if ui.button("Cancel").clicked() {
                     self.matching = None;
+                }
+                if manual && ui.button("Use automatic matching").clicked() {
+                    action = Some(Change::Match(path.clone(), None));
                 }
             });
         });
@@ -1462,7 +1462,7 @@ impl App {
                     }
                 });
             ui.separator();
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
                 if ui.button("Close").clicked() {
                     self.review = false;
                 }
@@ -1474,7 +1474,6 @@ impl App {
                 ui.add_enabled(imported || total > 0, theme::primary(action))
                     .clicked()
             })
-            .inner
         });
         if modal.inner {
             let change = if imported {
@@ -1508,7 +1507,7 @@ impl App {
             if ui.memory(|m| m.focused().is_none()) {
                 input.request_focus();
             }
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
                 if ui.button("Cancel").clicked() {
                     return Some(false);
                 }
@@ -1522,7 +1521,6 @@ impl App {
                 }
                 None
             })
-            .inner
         });
         if modal.inner == Some(true) {
             let game = &self.lib.games[index];
@@ -1716,7 +1714,7 @@ impl App {
                 "Games show under PC and All games. Programs show only under Programs.",
             );
             ui.separator();
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
                 cancel = ui.button("Cancel").clicked();
                 if ui
                     .add_enabled(ready && kind.is_some(), theme::primary("Add"))

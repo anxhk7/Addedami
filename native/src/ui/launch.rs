@@ -173,17 +173,16 @@ impl App {
                 );
             }
             ui.add_space(2.);
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
+                cancel = ui.button("Cancel").clicked();
                 let save = ui
                     .add_enabled(validation.is_ok(), theme::primary("Save settings"))
                     .clicked();
-                cancel = ui.button("Cancel").clicked();
                 if ui.button("Reset to defaults").clicked() {
                     draft = Default::default();
                 }
                 save
             })
-            .inner
         });
         if modal.inner {
             draft.arguments = draft.extra().collect::<Vec<_>>().join("\n");
@@ -236,32 +235,37 @@ impl App {
         };
         let platform = catalog::system_name(game.system);
         let modal = theme::dialog(ctx, "desktop shortcut", |ui| {
-            ui.set_width(440.);
+            ui.set_width(460.);
             let c = colors();
             ui.heading("Create desktop shortcut");
-            ui.add_space(4.);
+            ui.add_space(6.);
             // The game as the library shows it, so it is plain which one this is.
             ui.horizontal(|ui| {
-                let (art, _) = ui.allocate_exact_size(vec2(48., 64.), Sense::hover());
+                ui.spacing_mut().item_spacing.x = 14.;
+                let (art, _) = ui.allocate_exact_size(vec2(72., 96.), Sense::hover());
+                theme::paint_soft_shadow(ui.painter(), art, 6., 1.);
                 match &cover {
                     Some(cover) => paint_icon(ui, cover, art),
                     None => paint_placeholder(ui, art, game, icon.as_ref()),
                 }
                 ui.vertical(|ui| {
-                    ui.add_space(8.);
+                    ui.add_space(22.);
                     ui.add(
-                        Label::new(RichText::new(&game.name).font(theme::semibold(16.))).truncate(),
+                        Label::new(RichText::new(&game.name).font(theme::semibold(19.))).truncate(),
                     )
                     .on_hover_text(&game.name);
+                    ui.add_space(2.);
                     ui.add(
                         Label::new(
-                            RichText::new(format!("{platform}  ·  {emulator}")).color(c.muted),
+                            RichText::new(format!("{platform}  ·  {emulator}"))
+                                .size(14.)
+                                .color(c.muted),
                         )
                         .truncate(),
                     );
                 });
             });
-            ui.add_space(4.);
+            ui.add_space(10.);
             ui.label(format!(
                 "Puts an icon on your desktop that starts the game in {emulator}, even when \
                  Addedami is closed."
@@ -298,19 +302,12 @@ impl App {
                 })
                 .header_response
                 .id;
-            ui.add_space(6.);
-            // Windows 11 order, at the right: the action, then Cancel.
-            let create = ui
-                .horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Cancel").clicked() {
-                            self.shortcut = None;
-                        }
-                        ui.add(theme::primary("Create shortcut")).clicked()
-                    })
-                    .inner
-                })
-                .inner;
+            let create = theme::footer(ui, |ui| {
+                if ui.button("Cancel").clicked() {
+                    self.shortcut = None;
+                }
+                ui.add(theme::primary("Create shortcut")).clicked()
+            });
             (create, details)
         });
         let (create, details) = modal.inner;
@@ -545,7 +542,7 @@ impl App {
                     ui.colored_label(colors().warning, error);
                 }
             }
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
                 close = ui.button("Close").clicked();
                 retry = ui
                     .add_enabled(details.result.is_some(), Button::new("Check again"))

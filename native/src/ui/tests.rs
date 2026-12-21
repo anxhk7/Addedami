@@ -670,6 +670,23 @@ fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
 }
 
 #[test]
+fn dialog_buttons_sit_at_the_right_with_the_action_before_cancel() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    ui.app.rename = Some((0, ui.app.lib.games[0].name.clone()));
+    ui.frame_at(size, vec![]);
+    let dialog = ui.frame_at(size, vec![]);
+    let save = text_positions(&dialog, "Save title")[0];
+    let cancel = text_positions(&dialog, "Cancel")[0];
+    let heading = text_positions(&dialog, "Rename game")[0];
+    assert!(save.right() < cancel.left(), "{save:?} {cancel:?}");
+    assert!((save.center().y - cancel.center().y).abs() < 1.);
+    // At the right of the dialog, under its heading.
+    assert!(cancel.left() > heading.right() && cancel.top() > heading.bottom());
+}
+
+#[test]
 fn toasts_stack_in_the_corner_and_leave_unless_held_or_an_error() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
