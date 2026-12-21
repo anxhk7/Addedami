@@ -110,8 +110,8 @@ impl Preview {
             thread::sleep(Duration::from_millis(5));
             self.frame(vec![]);
         }
-        if let Some(error) = &self.app.message {
-            return Err(error.clone().into());
+        if let Some(error) = self.app.toasts.problem() {
+            return Err(error.into());
         }
         Ok(())
     }

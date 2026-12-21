@@ -50,10 +50,9 @@ fn desktop_link_uses_checked_dolphin_command_and_save_icon() -> Result<()> {
     // A full cover is available, but the green save pixel must win.
     RgbaImage::from_pixel(24, 32, image::Rgba([255, 0, 0, 255]))
         .save(plan.game.with_extension("png"))?;
-    let name = create(&plan, &lib.games[0], &lib.covers, &location)?;
-    assert_eq!(name, "Demo_ 星.lnk");
+    let path = create(&plan, &lib.games[0], &lib.covers, &location)?;
+    assert_eq!(path, desktop.join("Demo_ 星.lnk"));
     assert_eq!(fs::read(&card)?, save);
-    let path = desktop.join(name);
     let _apartment = Apartment::open()?;
     let mut buffer = [0; 1024];
     let mut index = -1;
@@ -107,9 +106,9 @@ fn no_save_still_creates_a_link_without_overwriting_or_launching() -> Result<()>
     let plan = lib.plan(0)?;
     let existing = desktop.join("Demo_ 星.lnk");
     fs::write(&existing, b"keep this")?;
-    let name = create(&plan, &lib.games[0], &lib.covers, &location)?;
-    assert_eq!(name, "Demo_ 星 (2).lnk");
-    assert!(desktop.join(name).is_file());
+    let path = create(&plan, &lib.games[0], &lib.covers, &location)?;
+    assert_eq!(path, desktop.join("Demo_ 星 (2).lnk"));
+    assert!(path.is_file());
     assert_eq!(fs::read(existing)?, b"keep this");
     assert!(!location.root().unwrap().join("shortcut-icons").exists());
     fs::remove_file(&plan.game)?;

@@ -39,6 +39,10 @@ ISC license in [LICENSE](LICENSE).
 | chevron-left.png       | chevron-left       |
 | check.png              | check              |
 | trash-2.png            | trash-2            |
+| circle-check.png       | circle-check       |
+| triangle-alert.png     | triangle-alert     |
+| circle-x.png           | circle-x           |
+| x.png                  | x                  |
 
 Each SVG was drawn with a stroke width of 1.75 instead of 2, in white on
 clear, over its whole 24 by 24 canvas at 96 pixels square. Keeping the canvas

@@ -7,7 +7,8 @@ type Outcome<T = ()> = Result<T, String>;
 /// The "Start with" choices: the playlist or one disc.
 pub(super) enum Shortcut {
     Confirm(usize),
-    Writing(Receiver<Outcome<String>>),
+    /// The game's name and the shortcut's path, once written.
+    Writing(Receiver<Outcome<(String, PathBuf)>>),
 }
 
 pub(super) struct Startup {
@@ -202,9 +203,18 @@ impl App {
                     self.shortcut = None;
                     ctx.request_repaint();
                     match result {
-                        Ok(name) => self.notice = Some(format!("Created {name} on your desktop.")),
+                        Ok((game, path)) => {
+                            (self
+                                .toasts
+                                .push(toast::Kind::Success, "Desktop shortcut created"))
+                            .body(game)
+                            .action("Show in folder", toast::Action::ShowInFolder(path));
+                        }
                         Err(err) => {
-                            self.message = Some(format!("Could not create shortcut. {err}"))
+                            self.toasts.push(
+                                toast::Kind::Error,
+                                format!("Could not create shortcut. {err}"),
+                            );
                         }
                     }
                 }
@@ -316,10 +326,11 @@ impl App {
             let game = game.clone();
             let covers = self.lib.covers.clone();
             let location = self.location.clone();
-            self.message = None;
-            self.notice = None;
+            self.toasts.clear_problems();
             self.shortcut = Some(Shortcut::Writing(background(ctx, move || {
-                crate::shortcut::create(&plan, &game, &covers, &location).map_err(|e| e.to_string())
+                let path = crate::shortcut::create(&plan, &game, &covers, &location)
+                    .map_err(|e| e.to_string())?;
+                Ok((game.name, path))
             })));
         } else if close {
             self.shortcut = None;
@@ -350,7 +361,7 @@ impl App {
         let plan = match self.lib.plan(index) {
             Ok(plan) => plan,
             Err(error) => {
-                self.message = Some(error);
+                self.toasts.push(toast::Kind::Error, error);
                 return;
             }
         };
@@ -376,7 +387,7 @@ impl App {
             self.confirm = Some(index);
             return;
         }
-        self.message = None;
+        self.toasts.clear_problems();
         self.starting = Some(Startup {
             title: game.name.clone(),
             worker: background(ctx, move || plan.start()),
@@ -389,7 +400,10 @@ impl App {
             && let Some(result) = poll(&startup.worker)
         {
             if let Err(problem) = result {
-                self.message = Some(format!("Could not start {}. {problem}", startup.title));
+                (self.toasts).push(
+                    toast::Kind::Error,
+                    format!("Could not start {}. {problem}", startup.title),
+                );
             }
             self.starting = None;
         }
