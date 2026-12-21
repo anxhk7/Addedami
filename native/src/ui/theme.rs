@@ -131,8 +131,12 @@ pub(super) struct Colors {
     pub surface: Color32,
     pub surface_deep: Color32,
     pub muted: Color32,
-    /// Marks what is selected, focused or ready.
+    /// The app accent: focus, selection and the current choice in a set.
     pub glow: Color32,
+    /// Primary buttons: the accent, calmed so a vivid one is not neon.
+    pub accent: Color32,
+    /// Text on `accent`.
+    pub on_accent: Color32,
     pub button: Color32,
     pub hovered: Color32,
     hovered_fill: Color32,
@@ -165,6 +169,8 @@ const BRAND: Colors = Colors {
     surface_deep: Color32::from_rgb(12, 24, 43),
     muted: Color32::from_rgb(156, 179, 208),
     glow: Color32::from_rgb(118, 218, 255),
+    accent: Color32::from_rgb(98, 186, 222),
+    on_accent: Color32::from_rgb(9, 18, 34),
     button: Color32::from_rgb(28, 50, 82),
     hovered: Color32::from_rgb(38, 69, 108),
     hovered_fill: Color32::from_rgb(35, 63, 98),
@@ -191,6 +197,8 @@ const LIGHT: Colors = Colors {
     surface_deep: Color32::from_rgb(232, 230, 223),
     muted: Color32::from_rgb(78, 92, 112),
     glow: Color32::from_rgb(0, 95, 141),
+    accent: Color32::from_rgb(0, 95, 141),
+    on_accent: PEARL,
     button: Color32::from_rgb(229, 232, 236),
     hovered: Color32::from_rgb(214, 222, 232),
     hovered_fill: Color32::from_rgb(220, 227, 236),
@@ -397,26 +405,33 @@ pub(super) fn dialog<T>(
 pub(super) fn primary(label: &str) -> impl Widget {
     let label = RichText::new(label)
         .font(semibold(14.))
-        .color(colors().canvas);
+        .color(colors().on_accent);
     move |ui: &mut Ui| {
         let c = colors();
+        // Hover and press shade the fill before it is painted, as on Windows.
+        let id = ui.next_auto_id();
+        let state = ui.ctx().read_response(id);
+        let fill = match state {
+            Some(r) if r.is_pointer_button_down_on() => c.accent.lerp_to_gamma(c.on_accent, 0.18),
+            Some(r) if r.hovered() => c.accent.lerp_to_gamma(c.text, 0.12),
+            _ => c.accent,
+        };
         let response = ui.add(
             Button::new(label)
-                .fill(c.glow)
-                .stroke(Stroke::new(1_f32, Color32::from_white_alpha(105)))
+                .fill(fill)
+                .stroke(Stroke::new(
+                    1_f32,
+                    c.accent.lerp_to_gamma(c.on_accent, 0.12),
+                ))
                 .corner_radius(8),
         );
-        if ui.is_enabled() {
-            paint_aero_sheen(ui.painter(), response.rect, 8., 30);
-        }
-        if response.hovered() || response.has_focus() || response.is_pointer_button_down_on() {
-            let stroke = if response.is_pointer_button_down_on() {
-                Stroke::new(2.5_f32, c.canvas)
-            } else {
-                Stroke::new(1.5_f32, c.text)
-            };
-            ui.painter()
-                .rect_stroke(response.rect.expand(2.), 10, stroke, StrokeKind::Inside);
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                response.rect.expand(3.),
+                10,
+                Stroke::new(2_f32, c.text),
+                StrokeKind::Inside,
+            );
         }
         response
     }
@@ -492,14 +507,17 @@ fn apply_style(style: &mut Style, colors: Colors, base: Visuals) {
         widget.corner_radius = 8.into();
         widget.expansion = 0.;
     }
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.25_f32, colors.glow.gamma_multiply(0.85));
+    // Hover is a fill change, as on Windows; the accent ring means focus.
+    visuals.widgets.hovered.bg_stroke =
+        Stroke::new(1_f32, colors.outline.lerp_to_gamma(colors.text, 0.3));
     visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, colors.text);
     visuals.widgets.active.bg_fill = colors.selected;
     visuals.widgets.active.weak_bg_fill = colors.selected;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, colors.muted);
     visuals.widgets.inactive.bg_fill = colors.surface;
-    visuals.widgets.inactive.weak_bg_fill = colors.button;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, colors.outline.gamma_multiply(0.8));
+    visuals.widgets.inactive.weak_bg_fill = colors.surface;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, colors.outline);
+    visuals.hyperlink_color = colors.glow;
     visuals.widgets.hovered.weak_bg_fill = colors.hovered;
     visuals.widgets.hovered.bg_fill = colors.hovered_fill;
     visuals.extreme_bg_color = colors.surface_deep;
@@ -537,24 +555,32 @@ fn derive(accent: [u8; 3], light: bool) -> Colors {
         rgb([light, c * hue.cos(), c * hue.sin()])
     };
     let tint = |brand_c: Color32| tint_scaled(brand_c, 1.0);
+    // Surfaces and inactive controls stay near neutral, so an accent colors
+    // what is chosen or focused rather than the whole window. Dark surfaces
+    // take less: a little hue on a dark color reads as brown or olive.
+    let (surfaces, ambient) = if light { (0.25, 0.5) } else { (0.12, 0.35) };
+    let neutral = |brand_c: Color32| tint_scaled(brand_c, surfaces);
+    let glow = tint(base.glow);
     Colors {
-        canvas: tint_scaled(base.canvas, 0.72),
-        canvas_top: tint_scaled(base.canvas_top, 0.75),
-        canvas_bottom: tint_scaled(base.canvas_bottom, 0.7),
-        panel: tint_scaled(base.panel, 0.8),
-        panel_top: tint_scaled(base.panel_top, 0.82),
-        panel_bottom: tint_scaled(base.panel_bottom, 0.78),
-        surface: tint_scaled(base.surface, 0.82),
-        surface_deep: tint_scaled(base.surface_deep, 0.76),
-        muted: tint_scaled(base.muted, 0.85),
-        glow: tint(base.glow),
-        button: tint_scaled(base.button, 0.85),
-        hovered: tint_scaled(base.hovered, 0.9),
-        hovered_fill: tint_scaled(base.hovered_fill, 0.9),
-        selected: tint(base.selected),
-        outline: tint_scaled(base.outline, 0.85),
-        glass_edge: tint_scaled(base.glass_edge, 0.9),
-        ambient: tint_scaled(base.ambient, 0.9),
+        canvas: neutral(base.canvas),
+        canvas_top: neutral(base.canvas_top),
+        canvas_bottom: neutral(base.canvas_bottom),
+        panel: neutral(base.panel),
+        panel_top: neutral(base.panel_top),
+        panel_bottom: neutral(base.panel_bottom),
+        surface: neutral(base.surface),
+        surface_deep: neutral(base.surface_deep),
+        muted: neutral(base.muted),
+        glow,
+        accent: calm(glow, light),
+        on_accent: base.on_accent,
+        button: neutral(base.button),
+        hovered: neutral(base.hovered),
+        hovered_fill: neutral(base.hovered_fill),
+        selected: tint_scaled(base.selected, 0.7),
+        outline: neutral(base.outline),
+        glass_edge: neutral(base.glass_edge),
+        ambient: tint_scaled(base.ambient, ambient),
         text: base.text,
         warning: base.warning,
         warning_fill: base.warning_fill,
@@ -562,6 +588,40 @@ fn derive(accent: [u8; 3], light: bool) -> Colors {
         success: base.success,
         caution: base.caution,
     }
+}
+
+/// A primary button's fill: the accent at most moderately vivid, and on a
+/// dark theme a step darker than `glow`, so it reads as a button, not a light.
+fn calm(glow: Color32, light: bool) -> Color32 {
+    let [l, a, b] = oklab([glow.r(), glow.g(), glow.b()]);
+    let chroma = a.hypot(b);
+    let scale = if chroma > 0.1 { 0.1 / chroma } else { 1. };
+    let l = if light { l } else { l.min(0.76) };
+    rgb([l, a * scale, b * scale])
+}
+
+/// WCAG contrast ratio, 1 to 21.
+pub(super) fn contrast(a: Color32, b: Color32) -> f32 {
+    let light = |c: Color32| {
+        let [r, g, b] = [c.r(), c.g(), c.b()].map(ecolor::linear_f32_from_gamma_u8);
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
+}
+
+/// `color`, moved toward black or white until it stands out from `behind`
+/// by `ratio`. Platform colors vary, so some need it on one theme or the other.
+pub(super) fn legible(color: Color32, behind: Color32, ratio: f32) -> Color32 {
+    let away = if contrast(behind, Color32::BLACK) > contrast(behind, Color32::WHITE) {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    };
+    (0..=20)
+        .map(|step| color.lerp_to_gamma(away, step as f32 / 20.))
+        .find(|&c| contrast(c, behind) >= ratio)
+        .unwrap_or(away)
 }
 
 // Oklab, where equal lightness looks equally light in every hue.
@@ -595,13 +655,14 @@ fn rgb([light, a, b]: [f32; 3]) -> Color32 {
 mod tests {
     use super::*;
 
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let light = |c: Color32| {
-            let [r, g, b] = [c.r(), c.g(), c.b()].map(ecolor::linear_f32_from_gamma_u8);
-            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
-        };
-        let (a, b) = (light(a), light(b));
-        a.max(b) / a.min(b)
+    #[test]
+    fn a_platform_color_is_moved_until_it_stands_out() {
+        let pale = Color32::from_rgb(230, 230, 220);
+        let light = derive(NAVY, true).canvas;
+        let dark = derive(NAVY, false).canvas;
+        assert!(contrast(legible(pale, light, 3.), light) >= 3.);
+        // Already clear: unchanged.
+        assert_eq!(legible(pale, dark, 3.), pale);
     }
 
     #[test]
@@ -627,6 +688,7 @@ mod tests {
                             ("glow/surface", c.glow, c.surface),
                             ("glow/selected", c.glow, c.selected),
                             ("canvas/glow", c.canvas, c.glow),
+                            ("on_accent/accent", c.on_accent, c.accent),
                             ("success/panel", c.success, c.panel),
                             ("caution/panel", c.caution, c.panel),
                         ];

@@ -3957,7 +3957,8 @@ fn first_row_selection_ring_stays_inside_the_grid_clip_rect() {
                 ui.frame_at(size, vec![]);
             }
             let frame = ui.frame_at(size, vec![]);
-            let glow = colors().glow;
+            // The selected game's platform color.
+            let glow = logos::accent(ui.app.lib.games[ui.app.visible[0]].system);
             let ring = frame.shapes.iter().find_map(|item| {
                 let Shape::Rect(rect) = &item.shape else {
                     return None;
