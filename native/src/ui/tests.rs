@@ -600,11 +600,11 @@ fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
             );
         }
         ui.frame_at(size, vec![]);
+        // A right-click offers it at once, as it did before submenus.
         let menu = ui.frame_at(size, vec![]);
-        let more = open_submenu(ui, size, &menu, "More actions");
         ui.click(
             size,
-            text_positions(&more, "Create desktop shortcut…")[0].center(),
+            text_positions(&menu, "Create desktop shortcut…")[0].center(),
         );
         ui.frame_at(size, vec![]);
         let modal = ui.frame_at(size, vec![]);
@@ -3495,7 +3495,9 @@ fn options_menu_walks_drills_and_closes_with_a_controller() {
     );
 
     let mut seen = vec![first];
-    for step in 0..3 {
+    // Emulated games list Create desktop shortcut before More actions.
+    let emulated = ui.app.lib.games[ui.app.visible[1]].install().is_some();
+    for step in 0..3 + usize::from(emulated) {
         pad(&mut ui, size, Action::Down);
         ui.frame_at(size, vec![]);
         let now = focused_id(&ui).expect("focus should stay in Options");
