@@ -1539,12 +1539,13 @@ impl App {
 /// One chip per kind of card, any mix. Returns the change a click asks for.
 fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
     let mut change = None;
+    // Styled as Settings' group titles, where it also shows.
     ui.label(
-        RichText::new("SHOW IN LIBRARY")
-            .font(theme::semibold(11.))
-            .color(colors().muted.gamma_multiply(0.85))
-            .extra_letter_spacing(1.4),
+        RichText::new("Show in library")
+            .font(theme::semibold(15.))
+            .color(colors().text),
     );
+    ui.add_space(2.);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 6.);
@@ -1553,10 +1554,17 @@ fn kind_chips(ui: &mut Ui, off: &HashSet<&'static str>) -> Option<Change> {
             let text = RichText::new(label)
                 .font(theme::semibold(13.))
                 .color(if shown { colors().text } else { colors().muted });
-            let btn = ui.add(Button::new(text).selected(shown).corner_radius(8));
-            if shown {
-                theme::paint_aero_sheen(ui.painter(), btn.rect, 8., 18);
+            // Any mix can be on: each shown kind has a check, as in Filters.
+            // The room for it stays, so a chip keeps its width when toggled.
+            let mark = Id::new(("kind check", id));
+            let chip = Button::new((Atom::custom(mark, Vec2::splat(14.)), text))
+                .selected(shown)
+                .corner_radius(8)
+                .atom_ui(ui);
+            if shown && let Some(rect) = chip.rect(mark) {
+                theme::paint_check(ui.painter(), rect, colors().text);
             }
+            let btn = chip.response;
             if btn.clicked() {
                 let mut off = off.clone();
                 if shown {

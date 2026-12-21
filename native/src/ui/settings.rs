@@ -222,24 +222,17 @@ impl App {
                 }
                 section_divider(ui);
             }
-            section_heading(ui, "COVERS");
-            ui.scope(|ui| {
-                ui.spacing_mut().icon_width = 18.;
-                ui.spacing_mut().icon_spacing = 7.;
-                ui.spacing_mut().interact_size.y = 26.;
-                ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1_f32, colors().muted);
-                if ui
-                    .checkbox(&mut downloads, "Download missing covers automatically")
-                    .on_hover_text(
-                        "Check GameTDB, GitHub, and Epic's, Riot's and Microsoft's store art for games \
-                         in view. Cards under PC are searched on Steam by name. Local artwork works \
-                         offline.",
-                    )
-                    .changed()
-                {
-                    action = Some(Change::Downloads(downloads));
-                }
-            });
+            section_heading(ui, "Covers");
+            if switch(ui, &mut downloads, "Download missing covers automatically")
+                .on_hover_text(
+                    "Looks for art for the games in view on GameTDB, GitHub and the Epic, Riot \
+                     and Microsoft stores, and for PC games on Steam. Art on this PC works \
+                     offline.",
+                )
+                .changed()
+            {
+                action = Some(Change::Downloads(downloads));
+            }
             if let Some(art) = &mut self.art {
                 let count = art.missing_in_view().count();
                 if count > 0
@@ -252,31 +245,25 @@ impl App {
                 }
             }
             section_divider(ui);
-            section_heading(ui, "STARTUP");
+            section_heading(ui, "Startup");
             let mut open_at_sign_in = *self
                 .open_at_sign_in
                 .get_or_insert_with(crate::startup::enabled);
-            ui.scope(|ui| {
-                ui.spacing_mut().icon_width = 18.;
-                ui.spacing_mut().icon_spacing = 7.;
-                ui.spacing_mut().interact_size.y = 26.;
-                ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1_f32, colors().muted);
-                if ui
-                    .checkbox(
-                        &mut open_at_sign_in,
-                        "Open Addedami when you sign in to Windows",
-                    )
-                    .changed()
-                {
-                    if let Err(err) = crate::startup::set(open_at_sign_in) {
-                        self.toasts.push(toast::Kind::Error, err);
-                    }
-                    self.open_at_sign_in = Some(crate::startup::enabled());
+            if switch(
+                ui,
+                &mut open_at_sign_in,
+                "Open Addedami when you sign in to Windows",
+            )
+            .changed()
+            {
+                if let Err(err) = crate::startup::set(open_at_sign_in) {
+                    self.toasts.push(toast::Kind::Error, err);
                 }
-            });
+                self.open_at_sign_in = Some(crate::startup::enabled());
+            }
         });
         section_divider(ui);
-        section_heading(ui, "CONTROLLER BUTTONS");
+        section_heading(ui, "Controller buttons");
         let mut buttons = self.buttons;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().button_padding = vec2(10., 6.);
@@ -299,8 +286,7 @@ impl App {
         });
         ui.colored_label(
             colors().muted,
-            "Automatic shows Xbox buttons for a Microsoft controller and plain shapes for \
-             others, as Windows can't tell PlayStation and Nintendo controllers apart.",
+            "Automatic shows Xbox buttons for Xbox controllers and simple shapes for others.",
         );
         if buttons != self.buttons {
             self.buttons = buttons;
@@ -336,7 +322,7 @@ impl App {
         let mut action = None;
         let lib = &self.lib;
         ui.add_enabled_ui(self.scan.is_none(), |ui| {
-            section_heading(ui, "ADD TO LIBRARY");
+            section_heading(ui, "Add to library");
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .button("Add game files…")
@@ -378,7 +364,7 @@ impl App {
                 || !lib.sources.programs.is_empty()
             {
                 section_divider(ui);
-                section_heading(ui, "SAVED SOURCES");
+                section_heading(ui, "Saved sources");
                 theme::section_card(ui, |ui| {
                     ui.colored_label(
                         colors().muted,
@@ -482,7 +468,7 @@ impl App {
         });
 
         section_divider(ui);
-        let notes_heading = section_heading(ui, "SCAN NOTES");
+        let notes_heading = section_heading(ui, "Scan notes");
         let scroll_to_notes = ui
             .ctx()
             .data_mut(|d| d.remove_temp::<bool>(Id::new(SCAN_NOTES_SCROLL)))
@@ -524,7 +510,7 @@ impl App {
         let mut action = None;
         let lib = &self.lib;
         ui.add_enabled_ui(self.scan.is_none(), |ui| {
-            section_heading(ui, "ADD EMULATOR");
+            section_heading(ui, "Add emulator");
             if ui.add(theme::primary("Choose emulator…")).clicked()
                 && let Some(path) = rfd::FileDialog::new()
                     .add_filter("Emulator", &["exe"])
@@ -541,7 +527,7 @@ impl App {
             }
             if !lib.sources.executables.is_empty() {
                 section_divider(ui);
-                section_heading(ui, "SAVED EMULATORS");
+                section_heading(ui, "Saved emulators");
                 theme::section_card(ui, |ui| {
                     for (id, path) in &lib.sources.executables {
                         ui.horizontal(|ui| {
@@ -555,7 +541,7 @@ impl App {
             }
             if !lib.installs.is_empty() {
                 section_divider(ui);
-                section_heading(ui, "DETECTED EMULATORS");
+                section_heading(ui, "Detected emulators");
                 for install in &lib.installs {
                     theme::section_card(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -641,7 +627,7 @@ impl App {
     fn settings_advanced(&mut self, ui: &mut Ui) -> Option<Change> {
         let mut action = None;
         let lib = &self.lib;
-        section_heading(ui, "0.3.0 LIBRARY");
+        section_heading(ui, "0.3.0 library");
         ui.horizontal_wrapped(|ui| {
             ui.set_row_height(33.);
             ui.colored_label(
@@ -668,7 +654,7 @@ impl App {
             }
         });
         section_divider(ui);
-        section_heading(ui, "BACKUPS");
+        section_heading(ui, "Backups");
         if ui
             .add_enabled(self.scan.is_none(), Button::new("Backups…"))
             .clicked()
@@ -681,7 +667,7 @@ impl App {
 
     fn settings_about(&mut self, ui: &mut Ui) {
         let c = colors();
-        section_heading(ui, "APPLICATION");
+        section_heading(ui, "Application");
         ui.label(
             RichText::new("Addedami")
                 .font(theme::semibold(16.))
@@ -689,7 +675,7 @@ impl App {
         );
         ui.colored_label(c.muted, format!("Version {}", env!("CARGO_PKG_VERSION")));
         section_divider(ui);
-        section_heading(ui, "UPDATES");
+        section_heading(ui, "Updates");
         let mut check_now = false;
         let mut install_path = None;
         match &self.update {
@@ -751,7 +737,7 @@ impl App {
             }
         }
         section_divider(ui);
-        section_heading(ui, "LAST SCAN");
+        section_heading(ui, "Last scan");
         let count = self.lib.installs.len();
         let status = if self.scan.is_some() && self.saved_orders.is_empty() {
             "Scanning folders…".into()
@@ -848,33 +834,19 @@ fn category_row(ui: &mut Ui, tab: SettingsTab, active: bool) -> Response {
     let p = ui.painter();
     let c = colors();
     let hovered = res.hovered() || res.has_focus();
-    let color = if active || hovered {
-        c.text
-    } else {
-        c.text.gamma_multiply(0.92)
-    };
+    let color = if active || hovered { c.text } else { c.muted };
+    // Windows 11 Settings: a quiet fill, and the accent only in a short pill.
+    if active || hovered {
+        let fill = if active {
+            c.hovered
+        } else {
+            c.hovered.gamma_multiply(0.55)
+        };
+        p.rect_filled(r, 6, fill);
+    }
     if active {
-        p.rect(
-            r,
-            9,
-            c.selected,
-            Stroke::new(1_f32, c.glow.gamma_multiply(0.65)),
-            StrokeKind::Inside,
-        );
-        theme::paint_aero_sheen(p, r, 9., 22);
-        let bar = Rect::from_min_size(
-            pos2(r.left() + 3., r.top() + 7.),
-            vec2(3., r.height() - 14.),
-        );
-        p.rect_filled(bar, 1.5, c.glow);
-    } else if hovered {
-        p.rect(
-            r,
-            9,
-            c.surface.gamma_multiply(0.85),
-            Stroke::new(1_f32, c.outline.gamma_multiply(0.75)),
-            StrokeKind::Inside,
-        );
+        let pill = Rect::from_center_size(pos2(r.left() + 3.5, r.center().y), vec2(3., 16.));
+        p.rect_filled(pill, 1.5, c.glow);
     }
     if res.has_focus() {
         p.rect_stroke(
@@ -922,12 +894,59 @@ fn category_chips(ui: &mut Ui, current: &mut SettingsTab) {
 }
 
 fn section_heading(ui: &mut Ui, text: &str) -> Response {
-    ui.label(
+    let heading = ui.label(
         RichText::new(text)
-            .font(theme::semibold(11.))
-            .color(colors().muted.gamma_multiply(0.85))
-            .extra_letter_spacing(1.4),
-    )
+            .font(theme::semibold(15.))
+            .color(colors().text),
+    );
+    ui.add_space(2.);
+    heading
+}
+
+/// A setting that is on or off: its label, and a switch at the right of the
+/// row, as in Windows 11. The whole row toggles it, for mouse, keys and pads.
+fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let c = colors();
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 36.), Sense::hover());
+    let mut response = ui.interact(rect, Id::new(("switch", label)), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, *on, label));
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let p = ui.painter();
+    let enabled = ui.is_enabled();
+    if enabled && (response.hovered() || response.has_focus()) {
+        p.rect_filled(rect.expand2(vec2(6., 0.)), 6, c.hovered.gamma_multiply(0.5));
+    }
+    if response.has_focus() {
+        p.rect_stroke(
+            rect.expand2(vec2(6., 0.)),
+            6,
+            Stroke::new(1.5_f32, c.glow),
+            StrokeKind::Inside,
+        );
+    }
+    let ink = if enabled { c.text } else { c.muted };
+    let text = p.layout_no_wrap(label.to_owned(), FontId::proportional(14.5), ink);
+    let at = pos2(rect.left(), rect.center().y - text.size().y / 2.);
+    p.galley(theme::snap_pos(p, at), text, ink);
+    let track = Rect::from_center_size(pos2(rect.right() - 22., rect.center().y), vec2(40., 20.));
+    let t = ui.ctx().animate_bool_with_time(response.id, *on, 0.12);
+    let fill = c.surface.lerp_to_gamma(c.accent, t);
+    let stroke = c.muted.lerp_to_gamma(c.accent, t);
+    p.rect(
+        track,
+        10,
+        fill,
+        Stroke::new(1_f32, stroke),
+        StrokeKind::Inside,
+    );
+    let knob = c.muted.lerp_to_gamma(c.on_accent, t);
+    let x = track.left() + 10. + t * 20.;
+    p.circle_filled(pos2(x, track.center().y), 5. + t, knob);
+    response
 }
 
 fn section_divider(ui: &mut Ui) {
@@ -942,7 +961,7 @@ fn section_divider(ui: &mut Ui) {
 }
 
 fn appearance_chips(ui: &mut Ui, appearance: &mut store::Appearance) {
-    section_heading(ui, "THEME");
+    section_heading(ui, "Theme");
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 6.);
@@ -968,57 +987,84 @@ fn appearance_chips(ui: &mut Ui, appearance: &mut store::Appearance) {
     });
 }
 
-/// The accent presets with glossy Aero swatch orbs, plus a custom color picker.
+/// A swatch: the color, and when chosen a ring around it and a check on it.
+fn paint_swatch(p: &Painter, rect: Rect, color: Option<Color32>, active: bool) {
+    let c = colors();
+    let center = theme::snap_pos(p, rect.center());
+    match color {
+        Some(color) => {
+            p.circle(
+                center,
+                7.5,
+                color,
+                Stroke::new(1_f32, c.text.gamma_multiply(0.3)),
+            );
+            // Glossy Aero orb highlight.
+            p.circle_filled(center - vec2(1.5, 2.2), 2.6, Color32::from_white_alpha(95));
+        }
+        // No custom color yet: an empty swatch with a plus.
+        None => {
+            p.circle_stroke(center, 7., Stroke::new(1.2_f32, c.muted));
+            let plus = Stroke::new(1.4_f32, c.muted);
+            p.hline((center.x - 3.5)..=(center.x + 3.5), center.y, plus);
+            p.vline(center.x, (center.y - 3.5)..=(center.y + 3.5), plus);
+        }
+    }
+    if active && let Some(color) = color {
+        p.circle_stroke(center, 10., Stroke::new(1.6_f32, c.text));
+        let ink = if theme::contrast(color, Color32::WHITE) >= 3. {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
+        };
+        theme::paint_check(p, Rect::from_center_size(center, Vec2::splat(11.)), ink);
+    }
+}
+
+/// The accent presets as swatches, and Custom last, which opens a picker.
 fn accent_chips(ui: &mut Ui, accent: &mut [u8; 3]) {
-    section_heading(ui, "ACCENT COLOR");
+    section_heading(ui, "Accent color");
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 6.);
         ui.set_row_height(31.);
-        for (name, color) in theme::PRESETS {
-            let dot = Id::new("accent dot");
-            let active = *accent == color;
+        let preset = theme::PRESETS.iter().any(|&(_, color)| *accent == color);
+        let chips = (theme::PRESETS
+            .iter()
+            .map(|&(name, color)| (name, Some(color))))
+        .chain([("Custom", (!preset).then_some(*accent))]);
+        for (name, color) in chips {
+            let dot = Id::new(("accent dot", name));
+            let active = color == Some(*accent);
             let chip = Button::new((
-                Atom::custom(dot, Vec2::splat(16.)),
+                Atom::custom(dot, Vec2::splat(20.)),
                 RichText::new(name).font(theme::semibold(13.)),
             ))
             .selected(active)
             .corner_radius(15)
             .atom_ui(ui);
-            if active {
-                theme::paint_aero_sheen(ui.painter(), chip.response.rect, 15., 18);
-            }
             if let Some(rect) = chip.rect(dot) {
-                let [r, g, b] = color;
-                let center = theme::snap_pos(ui.painter(), rect.center());
-                ui.painter().circle(
-                    center,
-                    7.5,
-                    Color32::from_rgb(r, g, b),
-                    Stroke::new(
-                        1.2_f32,
-                        if active {
-                            colors().text
-                        } else {
-                            colors().text.gamma_multiply(0.47)
-                        },
-                    ),
-                );
-                // Glossy Aero orb highlight.
-                ui.painter().circle_filled(
-                    center - vec2(1.5, 2.2),
-                    2.6,
-                    Color32::from_white_alpha(95),
-                );
+                let swatch = color.map(|[r, g, b]| Color32::from_rgb(r, g, b));
+                paint_swatch(ui.painter(), rect, swatch, active);
             }
-            if chip.response.clicked() {
-                *accent = color;
+            if name != "Custom" {
+                if chip.response.clicked() {
+                    *accent = color.expect("a preset's color");
+                }
+                continue;
             }
+            let chip = chip.response.on_hover_text("Choose any accent color");
+            Popup::from_toggle_button_response(&chip)
+                .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    let [r, g, b] = *accent;
+                    let mut color = Color32::from_rgb(r, g, b);
+                    let alpha = egui::color_picker::Alpha::Opaque;
+                    if egui::color_picker::color_picker_color32(ui, &mut color, alpha) {
+                        *accent = [color.r(), color.g(), color.b()];
+                    }
+                });
         }
-        ui.label(RichText::new("Custom").size(13.).color(colors().muted));
-        ui.visuals_mut().widgets.inactive.bg_fill = colors().muted;
-        ui.color_edit_button_srgb(accent)
-            .on_hover_text("Choose a custom accent color");
     });
 }
 

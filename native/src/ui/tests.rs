@@ -670,6 +670,59 @@ fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
 }
 
 #[test]
+fn a_settings_switch_toggles_from_its_whole_row_by_mouse_or_key() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.app.settings = Some(SettingsTab::General);
+    ui.frame_at(size, vec![]);
+    let general = ui.frame_at(size, vec![]);
+    let label = text_positions(&general, "Download missing covers automatically")[0];
+    let wait = |ui: &mut Preview| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.app.scan.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+            ui.frame_at(size, vec![]);
+        }
+    };
+    let before = ui.app.lib.downloads;
+    // On the label, not the switch: the row is the target.
+    ui.click(size, label.center());
+    wait(&mut ui);
+    assert_eq!(ui.app.lib.downloads, !before);
+    // Focused, Space toggles it back.
+    let id = Id::new(("switch", "Download missing covers automatically"));
+    ui.ctx.memory_mut(|m| m.request_focus(id));
+    ui.frame_at(size, vec![]);
+    ui.press(Key::Space);
+    wait(&mut ui);
+    assert_eq!(ui.app.lib.downloads, before);
+}
+
+#[test]
+fn library_kinds_toggle_with_a_check_and_never_move() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.app.settings = Some(SettingsTab::General);
+    ui.frame_at(size, vec![]);
+    let before = ui.frame_at(size, vec![]);
+    let steam = text_positions(&before, "Steam")[0];
+    let gog = text_positions(&before, "GOG")[0];
+    ui.click(size, steam.center());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ui.app.scan.is_some() || !ui.app.lib.off.contains("steam") {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(5));
+        ui.frame_at(size, vec![]);
+    }
+    ui.frame_at(size, vec![]);
+    let after = ui.frame_at(size, vec![]);
+    assert!(ui.app.lib.off.contains("steam"));
+    assert_eq!(text_positions(&after, "Steam")[0], steam);
+    assert_eq!(text_positions(&after, "GOG")[0], gog);
+}
+
+#[test]
 fn dialog_buttons_sit_at_the_right_with_the_action_before_cancel() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
@@ -3133,10 +3186,16 @@ fn an_accent_colors_the_app_and_is_there_from_the_first_frame() {
     let size = vec2(800., 540.);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
-    for (name, _) in theme::PRESETS {
+    for name in theme::PRESETS.iter().map(|p| p.0).chain(["Custom"]) {
         let chip = text_positions(&frame, name)[0];
         assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(chip));
     }
+    // Custom is a chip like the rest, and opens the picker.
+    ui.click(size, text_positions(&frame, "Custom")[0].center());
+    ui.frame_at(size, vec![]);
+    assert!(Popup::is_any_open(&ui.ctx));
+    ui.press(Key::Escape);
+    ui.frame_at(size, vec![]);
     ui.click(size, text_positions(&frame, "Ember")[0].center());
     let ember = colors();
     assert_ne!(ember, brand);
