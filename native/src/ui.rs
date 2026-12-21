@@ -166,6 +166,8 @@ pub struct App {
     menu_game: bool,
     /// A right-click opened a menu this frame.
     menu_claimed: bool,
+    /// The top of the key and button hints drawn this frame, so toasts stack above them.
+    hint_top: Option<f32>,
     cascade: menu::Cascade,
     /// Wheel travel over the platform carousel not yet a whole step.
     platform_wheel: f32,
@@ -310,6 +312,7 @@ impl App {
             menu_keys: false,
             menu_game: false,
             menu_claimed: false,
+            hint_top: None,
             cascade: menu::Cascade::default(),
             platform_wheel: 0.,
             strip_anchor: 0,
@@ -1770,6 +1773,7 @@ impl App {
         self.check_startup();
         // Options draws itself again below if it is still open.
         self.menu_shown = false;
+        self.hint_top = None;
         if !Popup::is_any_open(ctx) {
             self.submenu.clear();
             self.menu_return.clear();

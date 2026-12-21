@@ -3,7 +3,8 @@
 use super::*;
 
 const WIDTH: f32 = 360.;
-/// Toasts kept at once; a new one pushes out the oldest.
+/// Toasts on screen at once. A new one pushes out the oldest success or
+/// info, then warning; never an error, so one that finds three errors waits.
 const MOST: usize = 3;
 const GAP: f32 = 8.;
 /// Seconds to slide in or fade out.
@@ -87,45 +88,135 @@ impl Toast {
 #[derive(Default)]
 pub(super) struct Toasts {
     list: Vec<Toast>,
+    /// Waiting for room, errors first when it comes.
+    waiting: Vec<Toast>,
     next: u64,
+    /// The toast the keyboard or a controller is on.
+    focus: Option<Id>,
 }
 
 impl Toasts {
     pub(super) fn push(&mut self, kind: Kind, title: impl Into<String>) -> &mut Toast {
         let title = title.into();
+        let same = |t: &Toast| t.kind == kind && t.title == title && t.leaving.is_none();
         // The same news again restarts its toast instead of stacking a copy.
-        if let Some(i) = (self.list.iter())
-            .position(|t| t.kind == kind && t.title == title && t.leaving.is_none())
-        {
+        if let Some(i) = self.list.iter().position(same) {
             let mut toast = self.list.remove(i);
             (toast.age, toast.body, toast.action) = (0., None, None);
             self.list.push(toast);
-        } else {
-            self.next += 1;
-            self.list.push(Toast {
-                kind,
-                title,
-                body: None,
-                action: None,
-                id: Id::new(("toast", self.next)),
-                age: 0.,
-                shown: None,
-                leaving: None,
-            });
-            let staying = self.list.iter().filter(|t| t.leaving.is_none()).count();
-            if staying > MOST
-                && let Some(i) = self.list.iter().position(|t| t.leaving.is_none())
-            {
+            return self.list.last_mut().expect("just pushed");
+        }
+        if let Some(i) = self.waiting.iter().position(same) {
+            let toast = &mut self.waiting[i];
+            (toast.body, toast.action) = (None, None);
+            return toast;
+        }
+        self.next += 1;
+        let toast = Toast {
+            kind,
+            title,
+            body: None,
+            action: None,
+            id: Id::new(("toast", self.next)),
+            age: 0.,
+            shown: None,
+            leaving: None,
+        };
+        if self.list.len() >= MOST {
+            self.list.retain(|t| t.leaving.is_none());
+        }
+        if self.list.len() >= MOST {
+            let rank = |t: &Toast| match t.kind {
+                Kind::Success | Kind::Info => 0,
+                Kind::Warning => 1,
+                Kind::Error => 2,
+            };
+            let out = (self.list.iter().enumerate())
+                .filter(|(_, t)| t.kind != Kind::Error && Some(t.id) != self.focus)
+                .min_by_key(|&(i, t)| (rank(t), i))
+                .map(|(i, _)| i);
+            if let Some(i) = out {
                 self.list.remove(i);
             }
         }
-        self.list.last_mut().expect("just pushed")
+        if self.list.len() < MOST {
+            self.list.push(toast);
+            self.list.last_mut().expect("just pushed")
+        } else {
+            self.waiting.push(toast);
+            self.waiting.last_mut().expect("just pushed")
+        }
+    }
+
+    /// Fills free room from the waiting toasts, errors first.
+    fn promote(&mut self) {
+        while self.list.len() < MOST && !self.waiting.is_empty() {
+            let next = (self.waiting.iter())
+                .position(|t| t.kind == Kind::Error)
+                .unwrap_or(0);
+            self.list.push(self.waiting.remove(next));
+        }
     }
 
     /// Problems from before are stale once something new starts.
     pub(super) fn clear_problems(&mut self) {
-        self.list
-            .retain(|t| matches!(t.kind, Kind::Success | Kind::Info));
+        let news = |t: &Toast| matches!(t.kind, Kind::Success | Kind::Info);
+        self.list.retain(news);
+        self.waiting.retain(news);
+    }
+
+    /// Ids of the toasts that can take focus, oldest first.
+    fn staying(&self) -> Vec<Id> {
+        (self.list.iter())
+            .filter(|t| t.leaving.is_none())
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// Focus the newest toast; false if there is none.
+    pub(super) fn focus_newest(&mut self) -> bool {
+        self.focus = self.staying().last().copied();
+        self.focus.is_some()
+    }
+
+    /// Up to the older toast above, or down to the newer one below.
+    pub(super) fn step_focus(&mut self, newer: bool) {
+        let staying = self.staying();
+        if let Some(at) = staying.iter().position(|&id| Some(id) == self.focus) {
+            let to = if newer {
+                (at + 1).min(staying.len() - 1)
+            } else {
+                at.saturating_sub(1)
+            };
+            self.focus = Some(staying[to]);
+        }
+    }
+
+    fn focused(&self) -> Option<&Toast> {
+        (self.list.iter()).find(|t| Some(t.id) == self.focus && t.leaving.is_none())
+    }
+
+    pub(super) fn focused_action(&self) -> Option<Action> {
+        Some(self.focused()?.action.as_ref()?.1.clone())
+    }
+
+    pub(super) fn focused_label(&self) -> Option<&'static str> {
+        Some(self.focused()?.action.as_ref()?.0)
+    }
+
+    /// Dismisses the focused toast and focuses its newer neighbor, or the older.
+    pub(super) fn dismiss_focused(&mut self, now: f64) {
+        let staying = self.staying();
+        let Some(at) = staying.iter().position(|&id| Some(id) == self.focus) else {
+            return;
+        };
+        if let Some(toast) = self.list.iter_mut().find(|t| t.id == staying[at]) {
+            toast.leaving = Some(now);
+        }
+        self.focus = staying
+            .get(at + 1)
+            .or(at.checked_sub(1).map(|i| &staying[i]))
+            .copied();
     }
 
     fn latest(&self, kinds: &[Kind]) -> Option<usize> {
@@ -155,6 +246,18 @@ impl Toasts {
     pub(super) fn action(&self) -> Option<&Action> {
         self.list.last()?.action.as_ref().map(|(_, a)| a)
     }
+
+    /// Titles on screen, oldest first, then those waiting.
+    #[cfg(test)]
+    pub(super) fn titles(&self) -> (Vec<&str>, Vec<&str>) {
+        fn titles(list: &[Toast]) -> Vec<&str> {
+            (list.iter())
+                .filter(|t| t.leaving.is_none())
+                .map(|t| t.title.as_str())
+                .collect()
+        }
+        (titles(&self.list), titles(&self.waiting))
+    }
 }
 
 /// One card's contents.
@@ -165,6 +268,8 @@ struct Card<'a> {
     body: Option<&'a str>,
     action: Option<&'static str>,
     dismiss: bool,
+    /// The keyboard or a controller is on it.
+    focused: bool,
 }
 
 #[derive(Default)]
@@ -177,7 +282,13 @@ struct Clicks {
 impl App {
     pub(super) fn toasts(&mut self, ctx: &Context) {
         let now = ctx.input(|i| i.time);
-        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        // A frame drawn again: its time was counted on the first pass.
+        let again = ctx.current_pass_index() > 0;
+        let dt = if again {
+            0.
+        } else {
+            ctx.input(|i| i.stable_dt).min(0.1)
+        };
         let animate = carousel::animations_enabled();
         let mut progress = Vec::new();
         if let Some(startup) = &self.starting {
@@ -189,6 +300,13 @@ impl App {
         self.toasts
             .list
             .retain(|t| t.leaving.is_none_or(|at| animate && now - at < FADE));
+        self.toasts.promote();
+        if self.cursor.area != Area::Toast {
+            self.toasts.focus = None;
+        } else if self.toasts.focused().is_none() && !self.toasts.focus_newest() {
+            // The last one went: back to where focus came from.
+            self.cursor.bar(self.stops() - 1);
+        }
         if progress.is_empty() && self.toasts.list.is_empty() {
             return;
         }
@@ -200,8 +318,12 @@ impl App {
         };
         let right = screen.right() - 16.;
         let width = WIDTH.min(screen.width() - 32.).max(160.);
-        // Newest at the bottom, next to the corner, like Windows.
-        let mut bottom = screen.bottom() - bar - 12.;
+        // Newest at the bottom, next to the corner, like Windows; above the
+        // key and button hints while they show.
+        let mut bottom = (self.hint_top.map(|top| top + 12. - GAP))
+            .unwrap_or(screen.bottom() - bar)
+            .min(screen.bottom() - bar)
+            - 12.;
         let mut place = |ctx: &Context, id: Id, height: f32| {
             let target = bottom;
             bottom -= height + GAP;
@@ -220,6 +342,7 @@ impl App {
                 body: None,
                 action: None,
                 dismiss: false,
+                focused: false,
             };
             let y = place(ctx, id, height(ctx, id));
             self.card(ctx, &card, pos2(right, y), width, 1.);
@@ -242,10 +365,13 @@ impl App {
                 body: toast.body.as_deref(),
                 action: toast.action.as_ref().map(|(label, _)| *label),
                 dismiss: true,
+                focused: Some(toast.id) == self.toasts.focus && toast.leaving.is_none(),
             };
             // Slides in from the right as it appears.
             let x = right + (1. - opacity) * 24. * f32::from(toast.leaving.is_none());
-            clicks.push(self.card(ctx, &card, pos2(x, y), width, opacity));
+            let mut clicked = self.card(ctx, &card, pos2(x, y), width, opacity);
+            clicked.held |= card.focused;
+            clicks.push(clicked);
         }
         self.toasts.list = list;
         for (toast, clicks) in self.toasts.list.iter_mut().rev().zip(clicks) {
@@ -295,9 +421,14 @@ impl App {
             .constrain(false)
             .show(ctx, |ui| {
                 ui.set_opacity(opacity);
+                let edge = if card.focused {
+                    Stroke::new(2_f32, c.glow)
+                } else {
+                    Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.45))
+                };
                 Frame::new()
                     .fill(c.panel)
-                    .stroke(Stroke::new(1_f32, c.glass_edge.gamma_multiply(0.45)))
+                    .stroke(edge)
                     .corner_radius(8)
                     .shadow(ui.visuals().popup_shadow)
                     .inner_margin(Margin {

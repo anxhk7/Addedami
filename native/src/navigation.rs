@@ -65,6 +65,8 @@ pub enum Area {
     /// The bottom bar: categories, platforms, Scan again and Settings.
     Bar,
     Grid,
+    /// The notifications, entered with Right from Settings.
+    Toast,
 }
 
 #[derive(Default)]
