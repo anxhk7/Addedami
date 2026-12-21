@@ -2281,3 +2281,15 @@ fn paint_card(
     let text = theme::snap_pos(p, pos2(art_rect.center().x, poster.bottom() + 10.));
     p.galley(text, p.layout_job(job), c.text);
 }
+
+/// Draws this frame again when something it already drew has changed, as
+/// focus moved after the widgets showing it: at once while egui allows
+/// another pass (which gets no input, so nothing is pressed twice), else on
+/// the next frame.
+pub(super) fn redraw(ctx: &Context, reason: &'static str) {
+    if ctx.current_pass_index() == 0 {
+        ctx.request_discard(reason);
+    } else {
+        ctx.request_repaint();
+    }
+}

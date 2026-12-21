@@ -17,7 +17,7 @@ pub(super) struct Startup {
 }
 
 pub(super) struct Details {
-    index: usize,
+    pub(super) index: usize,
     plan: Plan,
     worker: Receiver<Outcome>,
     result: Option<Outcome>,

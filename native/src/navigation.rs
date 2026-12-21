@@ -334,6 +334,10 @@ impl Input {
             cursor.gamepad = true;
             self.vendor = vendor;
             self.pending = Some(action);
+            // A resting mouse pointer would keep lighting the row under it
+            // beside the one the controller is on. Until the mouse moves,
+            // it is as if it had left the window.
+            raw.events.push(Event::PointerGone);
         }
     }
 }
