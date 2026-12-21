@@ -2053,7 +2053,8 @@ fn welcome_banner_glow_stays_clipped_inside_its_card() {
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
     let welcome_title = text_positions(&frame, "Welcome to Addedami")[0];
-    let header_title = text_positions(&frame, "All games")[0];
+    // The header names the selected game's platform, so find it by its search field.
+    let header_title = text_positions(&frame, "Search")[0];
     // Every radial glow fan emitted inside the Welcome card must clip below the library header.
     let card_glows: Vec<_> = frame
         .shapes
@@ -2706,6 +2707,26 @@ fn several_games_are_selected_removed_and_unhidden_together() {
     assert_eq!(names(&ui, false), ["Drift"]);
     ui.app.open(Scope::default());
     assert_eq!(names(&ui, false), ["Apex", "Bolt", "Comet"]);
+}
+
+#[test]
+fn all_games_header_names_the_selected_games_platform() {
+    let mut ui = Preview::new();
+    ui.app.open(Scope::default());
+    let systems: Vec<_> = ui
+        .app
+        .visible
+        .iter()
+        .map(|&index| ui.app.lib.games[index].system)
+        .collect();
+    let other = systems.iter().position(|&s| s != systems[0]).unwrap();
+    for pos in [0, other] {
+        ui.app.cursor.pos = pos;
+        let all = ui.app.platform_title().0;
+        ui.app.scope = Scope::Platform(catalog::system_name(systems[pos]).into());
+        assert_eq!(all, ui.app.platform_title().0);
+        ui.app.scope = Scope::default();
+    }
 }
 
 #[test]
