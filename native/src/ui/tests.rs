@@ -733,6 +733,61 @@ fn carousel_position_track_browses_without_launching() {
 }
 
 #[test]
+fn carousel_slider_held_between_two_games_stays_on_one() {
+    let mut ui = Preview::new();
+    ui.press(Key::V);
+    let size = vec2(800., 540.);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    let len = ui.app.visible.len();
+    let track = ui
+        .ctx
+        .read_response(Id::new("carousel position"))
+        .unwrap()
+        .rect
+        .shrink2(vec2(8., 9.));
+    let thumb = carousel::thumb_width(track.width(), len);
+    let per_game = (track.width() - thumb) / (len - 1) as f32;
+    let press = |pressed, pos| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let grabbed = pos2(track.left() + thumb / 2., track.center().y);
+    ui.frame_at(size, vec![Event::PointerMoved(grabbed)]);
+    ui.frame_at(size, vec![press(true, grabbed)]);
+    // Slowly to the midpoint between the third and fourth games.
+    let mut pos = grabbed;
+    for _ in 0..50 {
+        pos.x += 2.5 * per_game / 50.;
+        ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+    }
+    let held = ui.app.cursor.pos;
+    assert!(held == 2 || held == 3, "{held}");
+    // Held still, and with a hand's jitter, the selection never flips.
+    for step in 0..120 {
+        let jitter = if step % 2 == 0 { 0.4 } else { -0.4 };
+        ui.frame_at(size, vec![Event::PointerMoved(pos + vec2(jitter, 0.))]);
+        assert_eq!(ui.app.cursor.pos, held);
+    }
+    ui.frame_at(size, vec![press(false, pos)]);
+    for _ in 0..30 {
+        ui.frame_at(size, vec![]);
+    }
+    assert_eq!(ui.app.cursor.pos, held);
+    // A fast drag to the end of the track lands on the last game.
+    ui.frame_at(size, vec![press(true, pos)]);
+    ui.frame_at(
+        size,
+        vec![Event::PointerMoved(pos2(track.right() + 80., pos.y))],
+    );
+    ui.frame_at(size, vec![press(false, pos2(track.right() + 80., pos.y))]);
+    assert_eq!(ui.app.cursor.pos, len - 1);
+    assert!(ui.app.confirm.is_none() && ui.app.starting.is_none());
+}
+
+#[test]
 fn sources_list_consoles_apart_from_windows() {
     let root = Arc::new(tempfile::tempdir().unwrap());
     let path = root.path();

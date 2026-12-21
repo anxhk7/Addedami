@@ -28,6 +28,13 @@ const COMPACT_CAPTION_HEIGHT: f32 = 66.0;
 /// Room under the caption for the keyboard and controller hints, kept for the
 /// mouse too so the carousel does not jump when the input changes.
 const HINT_ROOM: f32 = 32.0;
+/// Height of the position slider's row under the title.
+const SLIDER_ROW: f32 = 22.0;
+/// The narrowest thumb, in px, so a large library still has one to grab.
+const MIN_THUMB: f32 = 20.0;
+/// How far past the midpoint between two games the slider goes before the
+/// selection changes, in games, so a pointer held on the boundary never flips it.
+const HOLD: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoverLayout {
@@ -47,6 +54,8 @@ pub struct State {
     position: Option<f32>,
     wheel: f32,
     drag: f32,
+    /// Where the slider holds the row while its thumb is dragged, in games.
+    scrub: Option<f32>,
 }
 
 impl State {
@@ -54,9 +63,15 @@ impl State {
         self.position = None;
         self.wheel = 0.0;
         self.drag = 0.0;
+        self.scrub = None;
     }
 
     pub fn advance(&mut self, ctx: &Context, target: usize) -> f32 {
+        // The slider moves the row itself; the glide resumes from there on release.
+        if let Some(at) = self.scrub {
+            self.position = Some(at);
+            return at;
+        }
         let target = target as f32;
         let current = match self.position {
             Some(pos) => pos,
@@ -166,6 +181,21 @@ pub fn drag_step(pos: usize, last: usize, carried: f32, dx: f32, spacing: f32) -
         || (landed == 0 && step.left < 0.0)
         || (landed == last as isize && step.left > 0.0);
     (landed as usize, if past_end { 0.0 } else { step.left })
+}
+
+/// The slider thumb's width: one game's share of the track.
+pub fn thumb_width(track: f32, len: usize) -> f32 {
+    (track / len.max(1) as f32).clamp(MIN_THUMB.min(track), track)
+}
+
+/// The game a slider held at `at` selects: the nearest, except that the
+/// current one stays until the pointer is clearly past the midpoint.
+pub fn scrub_pick(current: usize, at: f32, last: usize) -> usize {
+    if (at - current as f32).abs() <= 0.5 + HOLD {
+        current
+    } else {
+        (at.round().max(0.0) as usize).min(last)
+    }
 }
 
 /// Covers to move for one frame's wheel events. Each event counts on its own:
@@ -459,8 +489,7 @@ impl App {
         // Taken from the drawn cases so the caption never asks for art
         // outside the view while a long jump glides.
         let mut center_icon = None;
-        // Covers centered on the stage, for the scroll bar's thumb.
-        let mut shown = 0;
+        let target_drawn = (first..=last).contains(&target);
 
         for slot in order {
             let index = self.visible[slot];
@@ -490,7 +519,6 @@ impl App {
 
             let geom = CaseGeometry::new(stage_rect, layout, offset, shape);
             let bounds = geom.bounds();
-            shown += usize::from(stage_rect.x_range().contains(bounds.center().x));
             let response = ui
                 .interact(bounds, Id::new(("carousel", index)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
@@ -611,9 +639,15 @@ impl App {
             // Spacing is explicit so the caption matches the height reserved for it.
             ui.spacing_mut().item_spacing.y = 0.;
             let size = if compact_caption { 19. } else { 25. };
-            // The game's icon leads its name, as in a list.
+            // The game's icon leads its name, as in a list. Its room is kept
+            // while a long jump glides toward art not loaded yet, so the
+            // title does not shift sideways when the icon arrives.
             let icon = center_icon.as_ref();
-            let lead = if icon.is_some() { size + 10. } else { 0. };
+            let lead = if icon.is_some() || !target_drawn {
+                size + 10.
+            } else {
+                0.
+            };
             let mut job = egui::text::LayoutJob::simple_singleline(
                 title.clone(),
                 theme::semibold(size),
@@ -637,81 +671,113 @@ impl App {
             ui.interact(name, Id::new("carousel title"), Sense::hover())
                 .on_hover_text(&title);
             ui.add_space(if compact_caption { 4. } else { 10. });
-            self.position_indicator(ui, position, len, shown, avail.x);
+            self.position_slider(ui, position, len, avail.x);
         });
 
         self.apply_game_actions(ui.ctx(), actions);
     }
 
-    /// A scroll bar whose thumb spans the covers in view and glides with
-    /// them, with the selected game's place beside it. Clicking the track
-    /// jumps there; dragging the thumb browses.
-    fn position_indicator(
-        &mut self,
-        ui: &mut Ui,
-        position: f32,
-        len: usize,
-        shown: usize,
-        width: f32,
-    ) {
+    /// The selected game's place in the row: the thumb is one game's share
+    /// of the track. Dragging it moves the row with the pointer and selects
+    /// the nearest game; releasing glides to it. Clicking the track jumps.
+    fn position_slider(&mut self, ui: &mut Ui, position: f32, len: usize, width: f32) {
+        // The row stays for one game so the title does not move as games come and go.
+        let (row, _) = ui.allocate_exact_size(vec2(width, SLIDER_ROW), Sense::hover());
+        if len < 2 {
+            self.carousel.scrub = None;
+            return;
+        }
         let c = colors();
-        let count = format!("{} / {}", self.cursor.pos + 1, len);
-        let label = ui
-            .painter()
-            .layout_no_wrap(count, FontId::proportional(13.5), c.muted);
         let track_width = (width * 0.36).clamp(120., 420.);
-        let size = vec2(track_width + 16. + label.size().x, 22.);
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let track = Rect::from_min_size(rect.left_center() - vec2(0., 3.), vec2(track_width, 6.));
-        let response = ui
-            .interact(
-                track.expand2(vec2(6., 8.)),
-                Id::new("carousel position"),
-                Sense::click_and_drag(),
-            )
-            .on_hover_cursor(CursorIcon::PointingHand);
+        let track = Rect::from_center_size(row.center(), vec2(track_width, 4.));
+        let response = ui.interact(
+            track.expand2(vec2(8., 9.)),
+            Id::new("carousel position"),
+            Sense::click_and_drag(),
+        );
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, true, "Game"));
-        let last = len.saturating_sub(1).max(1) as f32;
-        let thumb_width = (track_width * shown.max(1) as f32 / len as f32).clamp(24., track_width);
-        let travel = (track_width - thumb_width).max(1.);
-        let thumb = |position: f32| {
-            let left = track.left() + travel * (position / last).clamp(0., 1.);
-            Rect::from_min_size(pos2(left, track.top()), vec2(thumb_width, track.height()))
+        let last = (len - 1) as f32;
+        let thumb_w = thumb_width(track_width, len);
+        // Two or more games leave at least half the track to travel.
+        let travel = track_width - thumb_w;
+        let thumb_left = |position: f32| track.left() + travel * (position / last).clamp(0., 1.);
+        let on_thumb = |x: f32| {
+            let left = thumb_left(position);
+            (left - 4.0..=left + thumb_w + 4.0).contains(&x)
         };
-        // Where on the thumb it was grabbed, so a drag doesn't jump it under the pointer.
-        if response.drag_started()
-            && let Some(pointer) = response.interact_pointer_pos()
-        {
-            let held = thumb(position);
-            let grab = if held.x_range().contains(pointer.x) {
-                pointer.x - held.center().x
-            } else {
-                0.
-            };
+        let game_at = |x: f32, grab: f32| ((x - grab - track.left()) / travel).clamp(0., 1.) * last;
+
+        if response.drag_started() {
+            // Grabbing the thumb off center keeps that offset, so it never jumps.
+            let origin = ui.input(|i| i.pointer.press_origin());
+            let grab = origin
+                .filter(|o| on_thumb(o.x))
+                .map_or(thumb_w / 2., |o| o.x - thumb_left(position));
             ui.data_mut(|d| d.insert_temp(response.id, grab));
         }
-        if let Some(pointer) = response.interact_pointer_pos()
-            && (response.clicked() || response.dragged())
+        if response.dragged()
+            && let Some(pointer) = response.interact_pointer_pos()
         {
-            let grab = if response.dragged() {
-                ui.data(|d| d.get_temp::<f32>(response.id))
-                    .unwrap_or_default()
-            } else {
-                0.
-            };
-            let t = (pointer.x - grab - track.left() - thumb_width / 2.) / travel;
-            self.cursor.pos = (t.clamp(0., 1.) * last).round() as usize;
+            let grab = ui
+                .data(|d| d.get_temp::<f32>(response.id))
+                .unwrap_or(thumb_w / 2.);
+            let at = game_at(pointer.x, grab);
+            if self.carousel.scrub != Some(at) {
+                self.carousel.scrub = Some(at);
+                self.cursor.pos = scrub_pick(self.cursor.pos, at, len - 1);
+                // The row moves next frame; without this the last pointer move would leave it behind.
+                ui.ctx().request_repaint();
+            }
+        } else if self.carousel.scrub.take().is_some() {
+            ui.ctx().request_repaint();
         }
-        let lit = response.hovered() || response.dragged();
+        if response.clicked()
+            && let Some(pointer) = response.interact_pointer_pos()
+            && !on_thumb(pointer.x)
+        {
+            self.cursor.pos = game_at(pointer.x, thumb_w / 2.).round() as usize;
+            ui.ctx().request_repaint();
+        }
+
+        let dragging = response.dragged();
+        let over_thumb = response.hover_pos().is_some_and(|p| on_thumb(p.x));
+        if dragging {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if over_thumb {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        } else if response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        let raised = ui.ctx().animate_bool_with_time(
+            response.id.with("raised"),
+            dragging || response.hovered(),
+            0.12,
+        );
         let p = ui.painter();
-        p.rect_filled(track, 3, c.outline.gamma_multiply(0.35));
-        let tone = if lit {
-            c.text.gamma_multiply(0.6)
+        let track_tone = c.outline.gamma_multiply(0.35 + 0.15 * raised);
+        p.rect_filled(theme::snap_rect(p, track), 2, track_tone);
+        let thumb_h = 6. + 2. * raised;
+        let thumb = Rect::from_min_size(
+            pos2(thumb_left(position), row.center().y - thumb_h / 2.),
+            vec2(thumb_w, thumb_h),
+        );
+        let tone = if dragging {
+            c.text.gamma_multiply(0.85)
+        } else if over_thumb {
+            c.text.gamma_multiply(0.65)
         } else {
-            c.muted.gamma_multiply(0.75)
+            c.muted.gamma_multiply(0.8)
         };
-        p.rect_filled(theme::snap_rect(p, thumb(position)), 3, tone);
-        let at = pos2(track.right() + 16., rect.center().y - label.size().y / 2.);
+        p.rect_filled(theme::snap_rect(p, thumb), thumb_h / 2., tone);
+
+        // Left-aligned beside the track, so the track stays centered under
+        // the title and a changing count never moves it.
+        let label = p.layout_no_wrap(
+            format!("{} / {}", self.cursor.pos + 1, len),
+            FontId::proportional(13.5),
+            c.muted,
+        );
+        let at = pos2(track.right() + 16., row.center().y - label.size().y / 2.);
         p.galley(theme::snap_pos(p, at), label, c.muted);
     }
 }
@@ -840,6 +906,29 @@ mod tests {
         assert_eq!(drag_step(1, 9, 0.0, 400.0, 100.0), (0, 0.0));
         assert_eq!(drag_step(9, 9, 0.0, -40.0, 100.0), (9, 0.0));
         assert_eq!(drag_step(0, 9, 0.0, -40.0, 100.0), (0, 40.0));
+    }
+
+    #[test]
+    fn the_thumb_is_one_games_share_of_the_track_with_a_floor() {
+        assert_eq!(thumb_width(400., 2), 200.);
+        assert!((thumb_width(300., 3) - 100.).abs() < 1e-4);
+        assert_eq!(thumb_width(400., 4), 100.);
+        assert_eq!(thumb_width(400., 1000), MIN_THUMB);
+        assert_eq!(thumb_width(400., 1), 400.);
+    }
+
+    #[test]
+    fn a_slider_held_on_a_boundary_keeps_its_game() {
+        // Held anywhere around the midpoint between 2 and 3, the pick never flips.
+        for at in [2.45, 2.5, 2.55, 2.6] {
+            assert_eq!(scrub_pick(2, at, 9), 2, "{at}");
+            assert_eq!(scrub_pick(3, at, 9), 3, "{at}");
+        }
+        assert_eq!(scrub_pick(2, 2.65, 9), 3);
+        assert_eq!(scrub_pick(3, 2.35, 9), 2);
+        // A far jump lands on the nearest game, within the row.
+        assert_eq!(scrub_pick(0, 7.2, 9), 7);
+        assert_eq!(scrub_pick(0, 12.0, 9), 9);
     }
 
     #[test]
