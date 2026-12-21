@@ -325,6 +325,8 @@ pub(super) struct Marks {
     custom: Custom,
     /// Whether a logo is too faint in its own colors, by key, on a dark theme.
     faint: HashMap<(&'static str, bool), bool>,
+    /// How much of its box a one-color mark covers, by key.
+    inks: HashMap<&'static str, f32>,
 }
 
 impl Marks {
@@ -384,6 +386,18 @@ impl Marks {
     }
 
     /// The mark's size in pixels as bundled.
+    /// The share of its box `png` covers drawn in one color, 0 to 1.
+    pub(super) fn ink(&mut self, key: &'static str, png: &[u8]) -> f32 {
+        *self.inks.entry(key).or_insert_with(|| {
+            let Ok(image) = image::load_from_memory(png) else {
+                return INK;
+            };
+            let mask = ink(&image.to_rgba8());
+            let total: f32 = mask.iter().map(|&a| f32::from(a)).sum();
+            total / 255. / mask.len().max(1) as f32
+        })
+    }
+
     pub(super) fn natural(&mut self, key: &'static str, png: &[u8]) -> Vec2 {
         *self.sizes.entry(key).or_insert_with(|| {
             let (w, h) = image::ImageReader::new(std::io::Cursor::new(png))
@@ -492,6 +506,17 @@ pub(super) fn optical(natural: Vec2, side: f32, max_width: f32) -> Vec2 {
         .clamp(side * 0.42, side);
     let size = vec2(height * aspect, height);
     size * (max_width / size.x).min(1.)
+}
+
+/// The share of its box a typical platform mark covers.
+const INK: f32 = 0.42;
+
+/// `size` made larger for a light mark and smaller for a heavy one, so the
+/// NES's thin lettering and the Nintendo 64's solid symbol weigh about the
+/// same as the rest; within limits, and still inside `side` and `max_width`.
+pub(super) fn weighed(size: Vec2, ink: f32, side: f32, max_width: f32) -> Vec2 {
+    let size = size * (INK / ink.max(0.01)).powf(0.35).clamp(0.8, 1.25);
+    size * (side / size.y).min(max_width / size.x).min(1.)
 }
 
 /// Whether most of a logo's color is too close to `canvas` to see, as the
@@ -649,6 +674,20 @@ mod tests {
         ] {
             assert!(!faint(full(id), dark) && !faint(full(id), light), "{id}");
         }
+    }
+
+    #[test]
+    fn light_marks_grow_and_heavy_ones_shrink_within_their_room() {
+        let size = vec2(40., 20.);
+        assert_eq!(weighed(size, INK, 28., 72.), size);
+        let light = weighed(size, 0.3, 28., 72.);
+        let heavy = weighed(size, 0.71, 28., 72.);
+        assert!(light.y > size.y && heavy.y < size.y);
+        assert!(heavy.y >= size.y * 0.8);
+        // Never past the tile, and the same shape.
+        let capped = weighed(vec2(70., 26.), 0.1, 28., 72.);
+        assert!(capped.x <= 72. && capped.y <= 28.);
+        assert!((capped.x / capped.y - 70. / 26.).abs() < 1e-3);
     }
 
     #[test]
