@@ -66,6 +66,64 @@ fn disc_numbers_survive_renaming() {
 }
 
 #[test]
+fn file_names_read_as_titles_but_given_names_stay() {
+    let title = |file: &str| catalog::title(Path::new(file), "");
+    assert_eq!(title("Super_Mario_World.sfc"), "Super Mario World");
+    assert_eq!(title("Super.Mario.World.sfc"), "Super Mario World");
+    assert_eq!(title("F.E.A.R.exe"), "F.E.A.R");
+    assert_eq!(title("Dr.Mario.nes"), "Dr.Mario");
+    assert_eq!(
+        title("Legend of Zelda, The - A Link to the Past (USA).sfc"),
+        "The Legend of Zelda - A Link to the Past"
+    );
+    assert_eq!(title("Bug's Life, A (USA).n64"), "A Bug's Life");
+    assert_eq!(title("Sonic  Adventure.cdi"), "Sonic Adventure");
+    assert_eq!(
+        title("Final_Fantasy_VII (Disc 2).cue"),
+        "Final Fantasy VII (Disc 2)"
+    );
+    assert_eq!(title("Smash_Remix_1.5.2.z64"), "Smash Remix 1.5.2");
+    assert_eq!(title("Mega_Man_X_v1.1 (USA).sfc"), "Mega Man X v1.1");
+    // What the user named it is theirs.
+    let given = catalog::title(Path::new("Legend of Zelda, The.sfc"), "Zelda_Run, The");
+    assert_eq!(given, "Zelda_Run, The");
+}
+
+#[test]
+fn names_the_old_app_copied_from_files_are_tidied_but_renames_kept() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let rmg = file(root, "RMG.exe", []);
+    let remix = file(root, "roms/Smash_Remix_1.5.2.z64", []);
+    let zelda = file(
+        root,
+        "roms/Legend of Zelda, The - Ocarina of Time (USA).z64",
+        [],
+    );
+    let smash = file(root, "roms/Super Smash Bros. (USA).z64", []);
+    let fear = file(root, "roms/F.E.A.R.z64", []);
+    file(root, "emulators.json", json!({"rmg":rmg}).to_string());
+    // As the old app saved them: the file's name, tags removed, unless renamed.
+    let json = json!([
+        {"name":"Smash_Remix_1.5.2","target":remix,"emulator":"rmg"},
+        {"name":"Legend of Zelda, The - Ocarina of Time","target":zelda,"emulator":"rmg"},
+        {"name":"Smash_Bros, The","target":smash,"emulator":"rmg"},
+        {"name":"F.E.A.R","target":fear,"emulator":"rmg"}
+    ])
+    .to_string();
+    let library = file(root, "library.json", &json);
+    let lib = scan_root(&dir);
+    let name = |path: &Path| &lib.games.iter().find(|g| g.path == path).unwrap().name;
+    assert_eq!(name(&remix), "Smash Remix 1.5.2");
+    assert_eq!(name(&zelda), "The Legend of Zelda - Ocarina of Time");
+    assert_eq!(name(&smash), "Smash_Bros, The");
+    assert_eq!(name(&fear), "F.E.A.R");
+    // Read, never rewritten.
+    assert_eq!(fs::read_to_string(library).unwrap(), json);
+    assert!(remix.exists());
+}
+
+#[test]
 fn respects_recursion_and_xml_entities() {
     assert_eq!(
         config::parse(

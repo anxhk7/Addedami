@@ -267,7 +267,19 @@ pub fn title(path: &Path, saved: &str) -> String {
         }
         name = before.trim_end();
     }
-    if !saved.is_empty() {
+    // The old app saved a file's own name, with or without its tags, as
+    // the title. That was no choice of the user's, so it is tidied too.
+    let saved = if saved == stem || saved == name {
+        ""
+    } else {
+        saved
+    };
+    // A name the user gave stays as written; only a file's name is tidied.
+    let tidied;
+    if saved.is_empty() {
+        tidied = tidy(name);
+        name = &tidied;
+    } else {
         name = saved;
     }
     if let Some(label) = disc
@@ -276,4 +288,35 @@ pub fn title(path: &Path, saved: &str) -> String {
         return format!("{name} ({label})");
     }
     name.to_owned()
+}
+
+/// A file name as a title: words apart and the article in front. Only the
+/// name shown changes; the file and the game's identity, its path, do not.
+fn tidy(stem: &str) -> String {
+    let mut name = stem.to_owned();
+    if !name.contains(' ') {
+        if name.contains('_') {
+            name = name.replace('_', " ");
+        } else if name.matches('.').count() >= 2
+            // "F.E.A.R" and "Dr.Mario" keep their dots; "Super.Mario.World" does not.
+            && name.split('.').all(|word| word.chars().count() > 2)
+        {
+            name = name.replace('.', " ");
+        }
+    }
+    let mut name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    // No-Intro names: "Legend of Zelda, The - A Link to the Past".
+    let (head, tail) = match name.find(" - ") {
+        Some(at) => (name[..at].to_owned(), name[at..].to_owned()),
+        None => (name.clone(), String::new()),
+    };
+    for article in ["The", "A", "An"] {
+        if let Some(rest) = head.strip_suffix(&format!(", {article}"))
+            && !rest.is_empty()
+        {
+            name = format!("{article} {rest}{tail}");
+            break;
+        }
+    }
+    name
 }
