@@ -535,7 +535,12 @@ fn notes_summary(notes: &[String]) -> String {
         1 => "\n\n1 scan note:".to_owned(),
         n => format!("\n\n{n} scan notes:"),
     };
-    for note in notes.iter().take(SHOWN) {
+    // The first line says it plainly; the path and Windows' words stay in Settings.
+    for note in notes
+        .iter()
+        .take(SHOWN)
+        .map(|n| n.lines().next().unwrap_or_default())
+    {
         let short: String = note.chars().take(90).collect();
         let cut = if short.len() < note.len() { "…" } else { "" };
         summary += &format!("\n• {short}{cut}");
@@ -562,5 +567,12 @@ mod notes_tests {
         assert!(three.contains("3 scan notes:"));
         assert!(three.contains("…\n• Second") && !three.contains("Third"));
         assert!(three.contains("…and 1 more.") && three.contains("All are under"));
+        // Only a note's plain first line; its path and Windows' words stay in Settings.
+        let note = "Addedami couldn't access the folder Games.\nD:\\Games — Access is denied. (os error 5)";
+        let tip = notes_summary(&[note.into()]);
+        assert!(
+            tip.contains("• Addedami couldn't access the folder Games.\n")
+                && !tip.contains("os error")
+        );
     }
 }
