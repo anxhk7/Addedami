@@ -155,7 +155,7 @@ impl App {
                      it keeps the damaged file separately.",
                 );
                 ui.label("Only restore backups you trust. They can change which executables run.");
-                ui.horizontal(|ui| {
+                theme::footer(ui, |ui| {
                     if ui.button("Cancel").clicked() {
                         self.restore = None;
                     }
@@ -207,15 +207,15 @@ impl App {
                     }
                 });
             ui.separator();
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
                 if ui
                     .add_enabled(self.lib.database.is_some(), theme::primary("Back up now"))
                     .clicked()
                 {
                     change = Some(Change::Backup);
-                }
-                if ui.button("Close").clicked() {
-                    close = true;
                 }
             });
         });

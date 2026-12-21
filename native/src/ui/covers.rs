@@ -262,16 +262,16 @@ impl App {
                 },
             );
             ui.separator();
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
                 if ui.button("Choose a file…").clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter("Cover image", &["png", "jpg", "jpeg"])
                         .pick_file()
                 {
                     file = Some(path);
-                }
-                if ui.button("Cancel").clicked() {
-                    cancel = true;
                 }
             });
         });

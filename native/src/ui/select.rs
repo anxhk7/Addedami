@@ -164,7 +164,7 @@ impl App {
                 ));
             }
             ui.colored_label(colors().muted, "All files stay on disk.");
-            ui.horizontal(|ui| {
+            theme::footer(ui, |ui| {
                 cancel = ui.button("Cancel").clicked();
                 remove = ui
                     .add_enabled(ready, theme::destructive("Remove"))

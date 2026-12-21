@@ -402,6 +402,17 @@ pub(super) fn dialog<T>(
         })
 }
 
+/// A dialog's buttons in Windows 11 order: at the right, the action first
+/// and Cancel or Close last. `add` adds them from the right, so Cancel first.
+pub(super) fn footer<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.add_space(8.);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), add)
+            .inner
+    })
+    .inner
+}
+
 pub(super) fn primary(label: &str) -> impl Widget {
     let label = RichText::new(label)
         .font(semibold(14.))
