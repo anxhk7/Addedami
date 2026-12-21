@@ -418,7 +418,7 @@ pub(super) fn primary(label: &str) -> impl Widget {
 
 pub(super) fn menu(ui: &mut Ui) {
     ui.spacing_mut().button_padding = vec2(10., 6.);
-    ui.spacing_mut().item_spacing.y = 3.;
+    ui.spacing_mut().item_spacing.y = 2.;
     ui.spacing_mut().interact_size.y = 30.;
 }
 
@@ -507,7 +507,8 @@ fn apply_style(style: &mut Style, colors: Colors, base: Visuals) {
     style
         .text_styles
         .insert(TextStyle::Small, FontId::proportional(12.5));
-    style.spacing.menu_margin = Margin::same(7);
+    // Windows 11 menus: a 4 px inset and 8 px corners.
+    style.spacing.menu_margin = Margin::same(4);
     style.spacing.scroll.dormant_handle_opacity = 0.45;
     style.spacing.scroll.floating_width = 5.;
     style.spacing.scroll.handle_min_length = 28.;
@@ -516,7 +517,7 @@ fn apply_style(style: &mut Style, colors: Colors, base: Visuals) {
     visuals.override_text_color = Some(colors.text);
     visuals.weak_text_color = Some(colors.muted);
     visuals.window_corner_radius = 12.into();
-    visuals.menu_corner_radius = 10.into();
+    visuals.menu_corner_radius = 8.into();
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, colors.outline);
     for widget in [
         &mut visuals.widgets.inactive,

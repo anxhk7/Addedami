@@ -252,9 +252,14 @@ const PAGE_ICONS: [Bundled; 8] = images!["page-icons":
     "library" "games" "apps" "work" "star" "music" "film" "code"
 ];
 
-/// Lucide icons for the bar, search and Options, by ID.
-const ICONS: [Bundled; 7] = images!["icons":
-    "layout-grid" "star" "eye-off" "scan-line" "settings" "menu" "search"
+/// Lucide icons for the bar, search and menus, by ID.
+const ICONS: [Bundled; 34] = images!["icons":
+    "layout-grid" "star" "eye-off" "scan-line" "settings" "menu" "search" "play"
+    "info" "star-off" "monitor" "folder-open" "palette" "sliders-horizontal"
+    "image" "refresh-cw" "rotate-ccw" "pencil" "eye" "folder-input" "disc"
+    "gamepad-2" "shield" "arrow-left-right" "gallery-horizontal" "arrow-up-down"
+    "list-filter" "scaling" "list-checks" "plus" "chevron-right" "chevron-left"
+    "check" "trash-2"
 ];
 
 pub(super) fn icon_png(id: &str) -> (&'static str, &'static [u8]) {

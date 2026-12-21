@@ -33,6 +33,16 @@ fn open_submenu(ui: &mut Preview, size: Vec2, frame: &FullOutput, label: &str) -
     ui.frame_at(size, vec![])
 }
 
+/// The library's menu, from the Options button in the header.
+fn library_menu(ui: &mut Preview, size: Vec2) -> FullOutput {
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    let button = options_button(ui, size).center();
+    ui.click(size, button);
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![])
+}
+
 fn pad(ui: &mut Preview, size: Vec2, action: Action) -> FullOutput {
     ui.app.input.test_pad = Some(action);
     ui.frame_at(size, vec![])
@@ -250,7 +260,7 @@ fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
     ui.app.open(Scope::Platform("Steam".into()));
     assert_eq!(ui.app.visible, [0]);
 
-    // The right-click menu has no Move to PC or Programs.
+    // A store game has nothing to manage: no Move to PC or Programs.
     let size = vec2(1180., 760.);
     ui.press(Key::V);
     let card = settled_rect(&mut ui, size, 0).center();
@@ -268,16 +278,11 @@ fn steam_games_show_on_steam_and_all_games_and_ask_to_trust_steam() {
     }
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
+    assert!(text_positions(&menu, "Manage").is_empty());
     let customize = open_submenu(&mut ui, size, &menu, "Customize");
     assert!(!text_positions(&customize, "Hide game").is_empty());
-    ui.click(
-        size,
-        text_positions(&customize, "‹   Customize")[0].center(),
-    );
-    let menu = ui.frame_at(size, vec![]);
-    let more = open_submenu(&mut ui, size, &menu, "More actions");
-    assert!(text_positions(&more, "Move to PC").is_empty());
-    assert!(text_positions(&more, "Move to Programs").is_empty());
+    assert!(text_positions(&customize, "Move to PC").is_empty());
+    assert!(text_positions(&customize, "Move to Programs").is_empty());
     ui.press(Key::Escape);
     ui.press(Key::Escape);
 
@@ -563,9 +568,9 @@ fn compact_card_can_select_the_second_disc_without_granting_trust() {
     }
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
-    let more = open_submenu(&mut ui, size, &menu, "More actions");
-    let submenu = open_submenu(&mut ui, size, &more, "Start with");
-    let choice = text_positions(&submenu, "Disc 2   /   B.chd")[0];
+    let manage = open_submenu(&mut ui, size, &menu, "Manage");
+    let submenu = open_submenu(&mut ui, size, &manage, "Start with");
+    let choice = text_positions(&submenu, "Disc 2: B.chd")[0];
     assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(choice));
     ui.click(size, choice.center());
     assert_eq!(ui.app.lib.plan(0).unwrap().game, second);
@@ -950,10 +955,8 @@ fn scan_notes_shortcut_opens_the_issue_list_and_escape_returns_to_the_grid() {
             removed: vec![],
         });
     }
-    ui.app.open_menu = true;
-    ui.frame_at(size, vec![]);
-    let frame = ui.frame_at(size, vec![]);
-    let over = text_positions(&frame, "Library and view")[0].center();
+    let frame = library_menu(&mut ui, size);
+    let over = text_positions(&frame, "Switch to Carousel")[0].center();
     ui.frame_at(size, vec![Event::PointerMoved(over)]);
     ui.frame_at(
         size,
@@ -1345,9 +1348,7 @@ fn carousel_toggle_persists_across_restart_and_applies_to_every_view() {
     assert_eq!(ui.app.scope.platform(), Some("Game Boy Advance"));
     assert_eq!(ui.app.layout(), ViewLayout::Grid);
 
-    ui.app.open_menu = true;
-    ui.frame_at(size, vec![]);
-    let menu = ui.frame_at(size, vec![]);
+    let menu = library_menu(&mut ui, size);
     ui.click(
         size,
         text_positions(&menu, "Switch to Carousel")[0].center(),
@@ -1426,9 +1427,7 @@ fn layout_stays_put_when_it_could_not_be_saved() {
     ui.app.lib.recovery_needed = true;
     ui.press(Key::V);
     let size = vec2(1180., 760.);
-    ui.app.open_menu = true;
-    ui.frame_at(size, vec![]);
-    let menu = ui.frame_at(size, vec![]);
+    let menu = library_menu(&mut ui, size);
     ui.click(
         size,
         text_positions(&menu, "Switch to Carousel")[0].center(),
@@ -1450,9 +1449,7 @@ fn by_source_groups_games_and_keeps_the_selected_one() {
                 .collect()
         };
         let open_sort_menu = |ui: &mut Preview| {
-            ui.app.open_menu = true;
-            ui.frame_at(size, vec![]);
-            let menu = ui.frame_at(size, vec![]);
+            let menu = library_menu(ui, size);
             open_submenu(ui, size, &menu, "Sort by")
         };
         let choose_sort = |ui: &mut Preview, label: &str| {
@@ -3093,25 +3090,26 @@ fn context_menu_shows_admin_only_for_programs_and_disables_folder_for_store_apps
         ui.frame_at(size, vec![])
     };
 
-    // Added program: Launch game and Details at top level; Show in folder and Launch as administrator under More actions.
+    // Added program, filed as a PC game: Play, Details and Show in folder
+    // first; Launch as administrator under Manage.
     let menu = open_menu(&mut ui, "MyTool");
-    let launch = text_positions(&menu, "Launch game")[0];
+    let launch = text_positions(&menu, "Play")[0];
     let details = text_positions(&menu, "Details…")[0];
-    assert!(launch.top() < details.top());
-    let more = open_submenu(&mut ui, size, &menu, "More actions");
-    let folder = text_positions(&more, "Show in folder")[0];
-    let admin = text_positions(&more, "Launch as administrator")[0];
-    assert!(folder.top() < admin.top());
+    let folder = text_positions(&menu, "Show in folder")[0];
+    assert!(launch.top() < details.top() && details.top() < folder.top());
+    let manage = open_submenu(&mut ui, size, &menu, "Manage");
+    assert!(!text_positions(&manage, "Launch as administrator").is_empty());
     ui.press(Key::Escape);
     ui.press(Key::Escape);
 
-    // Microsoft Store game: no Launch as administrator; Show in folder is present (disabled).
+    // Microsoft Store game: Windows hides its files, so no Show in folder,
+    // and no Launch as administrator.
     let menu = open_menu(&mut ui, "Store Game");
-    let more = open_submenu(&mut ui, size, &menu, "More actions");
-    assert!(text_positions(&more, "Launch as administrator").is_empty());
-    let folder = text_positions(&more, "Show in folder")[0];
-    ui.click(size, folder.center());
-    assert!(ui.app.notice.is_none());
+    assert!(text_positions(&menu, "Show in folder").is_empty());
+    if !text_positions(&menu, "Manage").is_empty() {
+        let manage = open_submenu(&mut ui, size, &menu, "Manage");
+        assert!(text_positions(&manage, "Launch as administrator").is_empty());
+    }
     ui.press(Key::Escape);
     ui.press(Key::Escape);
 
@@ -3353,9 +3351,8 @@ fn view_options_shows_game_actions_only_when_a_game_is_selected() {
     }
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
-    assert!(!text_positions(&menu, "Library and view").is_empty());
     assert!(!text_positions(&menu, "Switch to Carousel").is_empty());
-    assert!(text_positions(&menu, "Launch game").is_empty());
+    assert!(text_positions(&menu, "Play").is_empty());
     assert!(text_positions(&menu, "Details…").is_empty());
     ui.press(Key::Escape);
 
@@ -3365,21 +3362,26 @@ fn view_options_shows_game_actions_only_when_a_game_is_selected() {
     ui.app.open_menu = true;
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
-    assert!(!text_positions(&menu, "Library and view").is_empty());
     assert!(!text_positions(&menu, "Switch to Carousel").is_empty());
-    assert!(text_positions(&menu, "Launch game").is_empty());
+    assert!(text_positions(&menu, "Play").is_empty());
     assert!(text_positions(&menu, "Details…").is_empty());
     ui.press(Key::Escape);
 
-    // With a game visible, View options includes the selected game's actions.
+    // With a game visible, Menu opens the selected game's menu, with the
+    // library's a row further down; the header button opens the library's.
     ui.app.open(Scope::default());
     assert!(!ui.app.visible.is_empty());
     ui.app.open_menu = true;
     ui.frame_at(size, vec![]);
     let menu = ui.frame_at(size, vec![]);
-    assert!(!text_positions(&menu, "Launch game").is_empty());
+    assert!(!text_positions(&menu, "Play").is_empty());
     assert!(!text_positions(&menu, "Details…").is_empty());
     assert!(!text_positions(&menu, "Library and view").is_empty());
+    assert!(text_positions(&menu, "Switch to Carousel").is_empty());
+    ui.press(Key::Escape);
+    let menu = library_menu(&mut ui, size);
+    assert!(text_positions(&menu, "Play").is_empty());
+    assert!(!text_positions(&menu, "Switch to Carousel").is_empty());
     ui.press(Key::Escape);
 }
 
@@ -3542,17 +3544,17 @@ fn options_menu_walks_drills_and_closes_with_a_controller() {
     let frame = ui.frame_at(size, vec![]);
     let focused_id = |ui: &Preview| ui.ctx.memory(|m| m.focused());
     let first = focused_id(&ui).expect("opening Options should focus its first row");
-    let launch_rect = text_positions(&frame, "Launch game")[0];
+    let launch_rect = text_positions(&frame, "Play")[0];
     let first_rect = ui.ctx.read_response(first).unwrap().rect;
     assert!(
         first_rect.contains_rect(launch_rect) && first_rect.height() < 60.,
-        "opening Options focused {first_rect:?} instead of 'Launch game' {launch_rect:?}"
+        "opening Options focused {first_rect:?} instead of 'Play' {launch_rect:?}"
     );
 
     let mut seen = vec![first];
-    // Emulated games list Create desktop shortcut before More actions.
+    // Details, favorite, [desktop shortcut], Show in folder, Customize, Manage.
     let emulated = ui.app.lib.games[ui.app.visible[1]].install().is_some();
-    for step in 0..3 + usize::from(emulated) {
+    for step in 0..5 + usize::from(emulated) {
         pad(&mut ui, size, Action::Down);
         ui.frame_at(size, vec![]);
         let now = focused_id(&ui).expect("focus should stay in Options");
@@ -3567,21 +3569,29 @@ fn options_menu_walks_drills_and_closes_with_a_controller() {
         );
         seen.push(now);
     }
-    let more_rect = text_positions(&frame, "More actions")[0];
+    let manage_rect = text_positions(&frame, "Manage")[0];
     let focused_rect = ui.ctx.read_response(*seen.last().unwrap()).unwrap().rect;
     assert!(
-        focused_rect.contains_rect(more_rect),
-        "expected focus on More actions ({more_rect:?}), got {focused_rect:?}"
+        focused_rect.contains_rect(manage_rect),
+        "expected focus on Manage ({manage_rect:?}), got {focused_rect:?}"
     );
 
+    // A controller opens submenus in place, with Right as well as A.
     pad(&mut ui, size, Action::Accept);
     ui.frame_at(size, vec![]);
-    assert_eq!(ui.app.submenu, Some(menu::Submenu::More));
+    assert_eq!(ui.app.submenu, [menu::Submenu::Manage]);
     assert_eq!(ui.app.cursor.pos, 1);
+    pad(&mut ui, size, Action::Back);
+    ui.frame_at(size, vec![]);
+    assert!(ui.app.submenu.is_empty());
+    assert_eq!(focused_id(&ui), seen.last().copied());
+    pad(&mut ui, size, Action::Right);
+    ui.frame_at(size, vec![]);
+    assert_eq!(ui.app.submenu, [menu::Submenu::Manage]);
 
     pad(&mut ui, size, Action::Back);
     ui.frame_at(size, vec![]);
-    assert_eq!(ui.app.submenu, None);
+    assert!(ui.app.submenu.is_empty());
     assert_eq!(focused_id(&ui), seen.last().copied());
 
     pad(&mut ui, size, Action::Back);
@@ -3621,17 +3631,17 @@ fn stepping_to_the_last_options_row_scrolls_it_into_view() {
             let Shape::Text(text) = &item.shape else {
                 return None;
             };
-            (text.galley.text() == "New page…").then(|| {
+            (text.galley.text() == "Library and view").then(|| {
                 (
                     text.galley.rect.translate(text.pos.to_vec2()),
                     item.clip_rect,
                 )
             })
         })
-        .expect("last row 'New page…' should be drawn after scrolling to it");
+        .expect("last row 'Library and view' should be drawn after scrolling to it");
     assert!(
         row.contains_rect(label_rect),
-        "focused row {row:?} does not contain 'New page…' {label_rect:?}"
+        "focused row {row:?} does not contain 'Library and view' {label_rect:?}"
     );
     assert!(
         row.top() >= clip.top() - 1. && row.bottom() <= clip.bottom() + 1.,
@@ -3763,4 +3773,157 @@ fn controller_buttons_setting_saves_and_survives_a_restart() {
 
     let restarted = Preview::isolated(root.clone());
     assert_eq!(restarted.app.buttons, store::Buttons::PlayStation);
+}
+
+#[test]
+fn a_games_menu_holds_its_actions_and_cascades_for_the_mouse() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let frame = ui.frame_at(size, vec![]);
+    let title = ui.app.lib.games[ui.app.visible[2]].name.clone();
+    let pos = text_positions(&frame, &title)[0].center() - vec2(0., 60.);
+    ui.frame_at(size, vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        ui.frame_at(
+            size,
+            vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    // The right-clicked game becomes the selected one, and the menu is its own.
+    assert_eq!(ui.app.cursor.pos, 2);
+    for row in [
+        "Play",
+        "Details…",
+        "Add to favorites",
+        "Customize",
+        "Manage",
+    ] {
+        assert!(!text_positions(&menu, row).is_empty(), "{row}");
+    }
+    for row in [
+        "Switch to Carousel",
+        "Library and view",
+        "Sort by",
+        "New page…",
+    ] {
+        assert!(text_positions(&menu, row).is_empty(), "{row}");
+    }
+    // A submenu opens beside the menu, which stays as it was.
+    let customize = open_submenu(&mut ui, size, &menu, "Customize");
+    assert!(ui.app.submenu.is_empty());
+    let play = text_positions(&customize, "Play")[0];
+    let rename = text_positions(&customize, "Rename…")[0];
+    assert!(rename.left() > play.right() || rename.right() < play.left());
+    ui.press(Key::Escape);
+    assert!(!Popup::is_any_open(&ui.ctx));
+}
+
+#[test]
+fn a_menu_opened_at_the_window_corner_stays_inside_it() {
+    let mut ui = Preview::new();
+    let size = vec2(800., 540.);
+    let screen = Rect::from_min_size(Pos2::ZERO, size);
+    ui.app.open(Scope::Platform("Super Nintendo".into()));
+    ui.frame_at(size, vec![]);
+    // Nearer the corner than a menu is wide or tall.
+    let corner = pos2(size.x - 100., size.y - bar::BAR_HEIGHT - 60.);
+    ui.frame_at(size, vec![Event::PointerMoved(corner)]);
+    for pressed in [true, false] {
+        ui.frame_at(
+            size,
+            vec![Event::PointerButton {
+                pos: corner,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame_at(size, vec![]);
+    let menu = ui.frame_at(size, vec![]);
+    let sort = text_positions(&menu, "Sort by");
+    assert!(
+        !sort.is_empty() && screen.contains_rect(sort[0]),
+        "{sort:?}"
+    );
+    let submenu = open_submenu(&mut ui, size, &menu, "Sort by");
+    let choice = text_positions(&submenu, "Your order")[0];
+    assert!(screen.contains_rect(choice), "{choice:?}");
+}
+
+#[test]
+fn submenus_open_after_the_mouse_rests_and_survive_a_diagonal_move_into_them() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    let mut time = 100.;
+    // Frames at known times, so hover delays and pointer motion are real.
+    let mut frame = |ui: &mut Preview, step: f64, events: Vec<Event>| {
+        time += step;
+        let mut raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        ui.app.read_controls(&ui.ctx, &mut raw);
+        ui.ctx.run(raw, |ctx| ui.app.draw(ctx))
+    };
+    let library = frame(&mut ui, 0.016, vec![]);
+    let title = ui.app.lib.games[ui.app.visible[0]].name.clone();
+    let game = text_positions(&library, &title)[0].center() - vec2(0., 60.);
+    frame(&mut ui, 0.016, vec![Event::PointerMoved(game)]);
+    for pressed in [true, false] {
+        let button = PointerButton::Secondary;
+        let modifiers = Modifiers::NONE;
+        let event = Event::PointerButton {
+            pos: game,
+            button,
+            pressed,
+            modifiers,
+        };
+        frame(&mut ui, 0.016, vec![event]);
+    }
+    frame(&mut ui, 0.016, vec![]);
+    let menu = frame(&mut ui, 0.016, vec![]);
+    let customize = text_positions(&menu, "Customize")[0].center();
+    let manage = text_positions(&menu, "Manage")[0].center();
+
+    // Passing over a row opens nothing; resting on it does.
+    frame(&mut ui, 0.016, vec![Event::PointerMoved(customize)]);
+    let early = frame(&mut ui, 0.1, vec![]);
+    assert!(text_positions(&early, "Rename…").is_empty());
+    frame(&mut ui, 0.2, vec![]);
+    let open = frame(&mut ui, 0.016, vec![]);
+    let reset = text_positions(&open, "Reset game edits")[0].center();
+
+    // Slowly, on a line across Manage into the submenu's last row: it
+    // stays, though the pointer is over Manage for longer than the delay.
+    let steps = 60;
+    let mut over_manage = 0.;
+    for i in 1..=steps {
+        let at = customize + (reset - customize) * (i as f32 / steps as f32);
+        if (at.y - manage.y).abs() < 15. && (at.x - manage.x).abs() < 100. {
+            over_manage += 0.04;
+        }
+        let shown = frame(&mut ui, 0.04, vec![Event::PointerMoved(at)]);
+        assert!(
+            !text_positions(&shown, "Rename…").is_empty(),
+            "closed at step {i}"
+        );
+    }
+    assert!(over_manage > 0.22, "over Manage for {over_manage} s only");
+
+    // Resting on Manage switches to its submenu.
+    frame(&mut ui, 0.016, vec![Event::PointerMoved(manage)]);
+    frame(&mut ui, 0.3, vec![]);
+    let switched = frame(&mut ui, 0.016, vec![]);
+    assert!(text_positions(&switched, "Rename…").is_empty());
+    assert!(!text_positions(&switched, "Choose console & emulator…").is_empty());
 }
