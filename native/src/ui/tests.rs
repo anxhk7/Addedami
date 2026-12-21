@@ -617,10 +617,29 @@ fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
         button.center()
     };
     open(&mut ui);
+    // The game, its platform and emulator up front; paths only on request.
+    let modal = ui.frame_at(size, vec![]);
+    let plan = ui.app.lib.plan(0).unwrap();
+    let path = plan.executable.display().to_string();
+    let trust = format!("Only create it if you trust {}.", plan.emulator.name);
+    assert!(!text_positions(&modal, &trust).is_empty());
+    let system = catalog::system_name(ui.app.lib.games[0].system);
+    let summary = format!("{system}  ·  {}", plan.emulator.name);
+    assert!(!text_positions(&modal, &summary).is_empty(), "{summary}");
+    assert!(text_positions(&modal, &path).is_empty());
+    let advanced = text_positions(&modal, "Advanced details")[0].center();
+    ui.click(size, advanced);
+    ui.frame_at(size, vec![]);
+    let modal = ui.frame_at(size, vec![]);
+    assert!(!text_positions(&modal, &path).is_empty());
+    // Escape cancels and writes nothing.
     ui.press(Key::Escape);
     assert!(ui.app.shortcut.is_none());
     assert_eq!(fs::read_dir(&desktop).unwrap().count(), 0);
     let pos = open(&mut ui);
+    // Opened again, Advanced details start folded.
+    let modal = ui.frame_at(size, vec![]);
+    assert!(text_positions(&modal, &path).is_empty());
     ui.click(size, pos);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while ui.app.shortcut.is_some() {
@@ -631,6 +650,27 @@ fn desktop_shortcut_requires_confirmation_and_does_not_grant_play_trust() {
     assert!(ui.app.notice.is_some(), "{:?}", ui.app.message);
     assert!(desktop.join(format!("{title}.lnk")).is_file());
     assert!(ui.app.trusted.is_empty() && ui.app.starting.is_none());
+}
+
+#[test]
+fn the_shortcut_dialog_is_compact_with_its_buttons_at_the_bottom() {
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.app.shortcut = Some(launch::Shortcut::Confirm(0));
+    ui.frame_at(size, vec![]);
+    let modal = ui.frame_at(size, vec![]);
+    let heading = text_positions(&modal, "Create desktop shortcut")[0];
+    let create = text_positions(&modal, "Create shortcut")[0];
+    let cancel = text_positions(&modal, "Cancel")[0];
+    let advanced = text_positions(&modal, "Advanced details")[0];
+    // The action comes first, Cancel at the right, on one row under the rest.
+    assert!(create.right() < cancel.left());
+    assert!((create.center().y - cancel.center().y).abs() < 1.);
+    assert!(advanced.bottom() < create.top());
+    assert!(
+        create.bottom() - heading.top() < 320.,
+        "{heading:?} {create:?}"
+    );
 }
 
 #[test]
