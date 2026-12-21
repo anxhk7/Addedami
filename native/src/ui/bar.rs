@@ -117,11 +117,13 @@ impl App {
             None => return Vec2::ZERO,
         };
         let size = logos::optical(natural, side, max_width);
-        // Icons are drawn with their padding, so they look as large as logos.
-        if matches!(mark, Some(Mark::Icon(_))) {
-            size * 0.92
-        } else {
-            size
+        match mark {
+            Some(Mark::Platform(platform)) => {
+                let ink = self.marks.ink(platform.id, platform.png());
+                logos::weighed(size, ink, side, max_width)
+            }
+            // Icons are drawn with their padding, so they look as large as logos.
+            _ => size * 0.92,
         }
     }
 
@@ -219,7 +221,9 @@ impl App {
                         };
                         self.icon(p, "scan-line", at, color);
                         if issues > 0 {
-                            p.circle_filled(at.right_top() + vec2(-1., 1.), 3.5, colors().warning);
+                            // Caution, not error: something was skipped, nothing broke.
+                            let dot = colors().caution;
+                            p.circle_filled(at.right_top() + vec2(-1., 1.), 3.5, dot);
                         }
                     } else {
                         self.icon(p, "settings", at, color);
@@ -254,7 +258,7 @@ impl App {
             return "Scanning folders…".into();
         }
         let emulators = self.lib.installs.len();
-        let mut status = format!(
+        let status = format!(
             "{emulators} {} found. The last scan took {} ms.",
             if emulators == 1 {
                 "emulator"
@@ -263,10 +267,7 @@ impl App {
             },
             self.lib.elapsed.as_millis()
         );
-        if !self.lib.issues.is_empty() {
-            status += "\nScan notes are in View options.";
-        }
-        status
+        status + &notes_summary(&self.lib.issues)
     }
 
     /// Every platform and page, the focused or open one in the middle.
@@ -313,8 +314,9 @@ impl App {
             } else {
                 "Next platform"
             };
+            let target = Rect::from_center_size(center, vec2(SHOULDER.x, PLATFORM_TILE.y));
             let response = ui
-                .interact(badge, Id::new(("platform step", step)), Sense::click())
+                .interact(target, Id::new(("platform step", step)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .on_hover_text(tip);
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, tip));
@@ -334,28 +336,34 @@ impl App {
                 }
                 continue;
             }
-            p.rect(
-                badge,
-                7,
-                if lit {
-                    c.hovered.gamma_multiply(0.6)
-                } else {
-                    Color32::TRANSPARENT
-                },
-                Stroke::new(
-                    1.2_f32,
-                    c.muted.gamma_multiply(if lit { 0.9 } else { 0.55 }),
-                ),
-                StrokeKind::Inside,
-            );
-            let font = if keys {
-                theme::semibold(12.5)
+            if keys {
+                // A key cap, as the hints draw keys.
+                let stroke = Stroke::new(1.2_f32, c.muted.gamma_multiply(0.55));
+                p.rect(badge, 7, Color32::TRANSPARENT, stroke, StrokeKind::Inside);
+                let galley = p.layout_no_wrap(label.into(), theme::semibold(12.5), c.muted);
+                p.galley(
+                    theme::snap_pos(p, badge.center() - galley.size() / 2.),
+                    galley,
+                    c.muted,
+                );
             } else {
-                FontId::proportional(20.)
-            };
-            let galley = p.layout_no_wrap(label.into(), font, c.muted);
-            let at = badge.center() - galley.size() / 2. - vec2(0., if keys { 0. } else { 1.5 });
-            p.galley(theme::snap_pos(p, at), galley, c.muted);
+                // A bare chevron on a tile-high target, lit like a platform tile.
+                let target =
+                    Rect::from_center_size(badge.center(), vec2(SHOULDER.x, PLATFORM_TILE.y));
+                if lit {
+                    p.rect_filled(target, 12, c.hovered.gamma_multiply(0.45));
+                }
+                if response.has_focus() {
+                    p.rect_stroke(target, 12, Stroke::new(2_f32, c.glow), StrokeKind::Inside);
+                }
+                let icon = if side < 0. {
+                    "chevron-left"
+                } else {
+                    "chevron-right"
+                };
+                let at = Rect::from_center_size(badge.center(), Vec2::splat(20.));
+                self.icon(p, icon, at, if lit { c.text } else { c.muted });
+            }
             if ready && response.clicked() {
                 self.cursor.area = Area::Mouse;
                 self.step_platform(step as isize);
@@ -514,4 +522,45 @@ fn tile_button(
     );
     p.galley(theme::snap_pos(p, at), galley, color);
     response
+}
+
+/// The scan notes, for the Scan again tooltip: how many, the first two as
+/// they read, and where to see them all. Empty when there are none.
+fn notes_summary(notes: &[String]) -> String {
+    const SHOWN: usize = 2;
+    if notes.is_empty() {
+        return String::new();
+    }
+    let mut summary = match notes.len() {
+        1 => "\n\n1 scan note:".to_owned(),
+        n => format!("\n\n{n} scan notes:"),
+    };
+    for note in notes.iter().take(SHOWN) {
+        let short: String = note.chars().take(90).collect();
+        let cut = if short.len() < note.len() { "…" } else { "" };
+        summary += &format!("\n• {short}{cut}");
+    }
+    if notes.len() > SHOWN {
+        summary += &format!("\n…and {} more.", notes.len() - SHOWN);
+    }
+    let them = if notes.len() == 1 { "It is" } else { "All are" };
+    summary + &format!("\n{them} under Scan notes in the menu at the top right.")
+}
+
+#[cfg(test)]
+mod notes_tests {
+    use super::notes_summary;
+
+    #[test]
+    fn the_scan_tooltip_counts_and_quotes_the_notes() {
+        assert_eq!(notes_summary(&[]), "");
+        let one = notes_summary(&["Skipped playlist a.m3u. Not a playlist.".into()]);
+        assert!(one.contains("1 scan note:\n• Skipped playlist a.m3u. Not a playlist."));
+        assert!(one.ends_with("It is under Scan notes in the menu at the top right."));
+        let long = "Program unavailable. ".repeat(10);
+        let three = notes_summary(&[long, "Second".into(), "Third".into()]);
+        assert!(three.contains("3 scan notes:"));
+        assert!(three.contains("…\n• Second") && !three.contains("Third"));
+        assert!(three.contains("…and 1 more.") && three.contains("All are under"));
+    }
 }
