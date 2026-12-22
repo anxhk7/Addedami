@@ -234,6 +234,8 @@ pub struct Input {
     pub arrange: bool,
     /// The USB vendor of the controller last used, when Windows tells it.
     pub vendor: Option<u16>,
+    /// The pointer last used was a finger, not a mouse or pen.
+    pub touch: bool,
     /// A button press for the next frame, standing in for a real controller.
     #[cfg(test)]
     pub test_pad: Option<Action>,
@@ -250,6 +252,7 @@ impl Input {
             pending: None,
             arrange: false,
             vendor: None,
+            touch: false,
             #[cfg(test)]
             test_pad: None,
             #[cfg(test)]
@@ -279,6 +282,17 @@ impl Input {
         if !raw.focused {
             self.held.clear();
             return;
+        }
+        // A finger comes as Touch events with the pointer events egui-winit
+        // emulates from it; a mouse as pointer events alone.
+        if raw.events.iter().any(|e| matches!(e, Event::Touch { .. })) {
+            self.touch = true;
+        } else if raw
+            .events
+            .iter()
+            .any(|e| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. }))
+        {
+            self.touch = false;
         }
         // winit leaves repeat detection to egui, which runs after this hook.
         // Track releases even when a text field or dialog owns the key.

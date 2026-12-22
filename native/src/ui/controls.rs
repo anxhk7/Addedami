@@ -33,7 +33,15 @@ impl App {
         self.input.read(raw, &mut self.cursor, keyboard);
         let held = self.input.triggers();
         if let Some(keys) = self.keypad.as_mut() {
-            keys.page = keypad::page(held);
+            // The keypad follows the hand in use: a controller's buttons, or taps.
+            if self.cursor.gamepad {
+                keys.touch = false;
+            } else if self.input.touch {
+                keys.touch = true;
+            }
+            if !keys.touch {
+                keys.page = keypad::page(held);
+            }
         }
         if blocked && self.menu_shown && Popup::is_any_open(ctx) {
             return self.menu_controls(ctx, raw);
@@ -126,30 +134,14 @@ impl App {
                 } else {
                     keypad::button(action)
                 };
-                self.keypad_pressed = ctx.input(|i| i.time);
-                let caret = caret(ctx, &self.query);
-                let effect = match key {
-                    Some(key) => keys.press(key, &mut self.query, caret),
+                match key {
+                    Some(key) => self.keypad_press(ctx, key),
+                    None if action == Action::Back => self.leave_keypad(ctx),
                     None => {
                         keys.step(action);
-                        keypad::Effect::Nothing
+                        self.keypad = Some(keys);
+                        self.keypad_pressed = ctx.input(|i| i.time);
                     }
-                };
-                match effect {
-                    keypad::Effect::Typed(at) => {
-                        self.filter_games();
-                        set_caret(ctx, at);
-                    }
-                    keypad::Effect::Caret(at) => set_caret(ctx, at),
-                    _ => {}
-                }
-                // Done keeps the results; Back on the library clears them.
-                if effect == keypad::Effect::Done || action == Action::Back {
-                    self.close_keypad();
-                    ctx.memory_mut(|m| m.surrender_focus(Id::new(SEARCH)));
-                    self.cursor.grid();
-                } else {
-                    self.keypad = Some(keys);
                 }
             }
             let mut leave = None;
@@ -186,6 +178,34 @@ impl App {
         {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
+    }
+
+    /// Presses `key` on the open keypad, from a controller or a tap: types,
+    /// moves the caret, or closes it.
+    pub(super) fn keypad_press(&mut self, ctx: &Context, key: keypad::Key) {
+        let Some(mut keys) = self.keypad else {
+            return;
+        };
+        self.keypad_pressed = ctx.input(|i| i.time);
+        let caret = caret(ctx, &self.query);
+        let effect = keys.press(key, &mut self.query, caret);
+        self.keypad = Some(keys);
+        match effect {
+            keypad::Effect::Typed(at) => {
+                self.filter_games();
+                set_caret(ctx, at);
+            }
+            keypad::Effect::Caret(at) => set_caret(ctx, at),
+            keypad::Effect::Done => self.leave_keypad(ctx),
+            keypad::Effect::Nothing => {}
+        }
+    }
+
+    /// Done or Back: the results stay, and Back on the library clears them.
+    fn leave_keypad(&mut self, ctx: &Context) {
+        self.close_keypad();
+        ctx.memory_mut(|m| m.surrender_focus(Id::new(SEARCH)));
+        self.cursor.grid();
     }
 
     /// Closes the keypad. Spaces it left are tidied, so spaces alone are no

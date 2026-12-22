@@ -548,6 +548,11 @@ the left stick Caps and **Start** Done. Hold **LT** for symbols or **RT** for
 accents. **Done** or **B** goes to the results; **B** on the results clears
 the search. Spaces alone are not kept as a search.
 
+On a touchscreen, tap the search field to open the same keyboard without
+the controller buttons. Tap a key to type it, **Symbols** or **Accents** to
+switch to that page and again to go back, and **Done** to see the results.
+The keyboard grows with the window.
+
 With a controller, the triggers wait for an open dialog, menu or text
 field, and **RT** in Settings returns to the same game, platform and
 scroll position. A trigger counts once per pull, however long it is held.
