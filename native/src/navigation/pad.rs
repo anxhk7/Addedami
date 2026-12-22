@@ -15,9 +15,11 @@ const RIGHT_TRIGGER: u16 = 0x0800;
 const TRIGGER_PULLED: u8 = 128;
 const TRIGGER_RELEASED: u8 = XINPUT_GAMEPAD_TRIGGER_THRESHOLD as u8;
 
-/// Microsoft's USB vendor ID. XInput reports every controller as an Xbox
-/// one, so the vendor is the only sign of what is really in the user's hand.
+// USB vendor IDs. XInput reports every controller as an Xbox one, so the
+// vendor is the only sign of what is really in the user's hand.
 pub const MICROSOFT: u16 = 0x045e;
+pub const SONY: u16 = 0x054c;
+pub const NINTENDO: u16 = 0x057e;
 
 type Pressed = (Instant, Action, Option<u16>);
 

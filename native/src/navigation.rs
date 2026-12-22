@@ -1,5 +1,5 @@
 mod pad;
-pub use pad::MICROSOFT;
+pub use pad::{MICROSOFT, NINTENDO, SONY};
 
 use eframe::egui::{Context, Event, Key, Modifiers, RawInput};
 use std::collections::HashSet;
@@ -77,6 +77,7 @@ pub enum Area {
 pub struct Cursor {
     pub area: Area,
     pub pos: usize,
+    /// A controller, not the keyboard or mouse, was used last.
     pub gamepad: bool,
     pub reveal: bool,
     /// The bar stop with keyboard or controller focus.
@@ -281,6 +282,7 @@ impl Input {
         for event in &raw.events {
             if matches!(event, Event::PointerMoved(_)) {
                 cursor.area = Area::Mouse;
+                cursor.gamepad = false;
             }
             if matches!(
                 event,
@@ -293,6 +295,7 @@ impl Input {
                     }
             ) {
                 cursor.area = Area::Mouse;
+                cursor.gamepad = false;
                 return;
             }
         }

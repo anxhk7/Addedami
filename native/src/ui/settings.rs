@@ -70,7 +70,7 @@ impl SettingsTab {
     fn tip(self) -> &'static str {
         match self {
             Self::General => "Library kinds and cover downloads",
-            Self::Appearance => "Theme and accent color",
+            Self::Appearance => "Theme, accent color and controller buttons",
             Self::Library => "Add games, saved sources and scan notes",
             Self::Emulators => "Emulator executables and detected cores",
             Self::Advanced => "0.3.0 import and library backups",
@@ -203,6 +203,7 @@ impl App {
                         SettingsTab::General => self.settings_general(ui),
                         SettingsTab::Appearance => {
                             self.settings_appearance(ui);
+                            self.settings_buttons(ui);
                             None
                         }
                         SettingsTab::Library => self.settings_library(ui),
@@ -272,7 +273,34 @@ impl App {
                 self.open_at_sign_in = Some(crate::startup::enabled());
             }
         });
-        section_divider(ui);
+        action
+    }
+
+    fn settings_appearance(&mut self, ui: &mut Ui) {
+        if self.lib.recovery_needed {
+            return;
+        }
+        let mut accent = self.accent;
+        let mut appearance = self.appearance;
+        ui.add_enabled_ui(self.scan.is_none(), |ui| {
+            appearance_chips(ui, &mut appearance);
+            section_divider(ui);
+            accent_chips(ui, &mut accent);
+            section_divider(ui);
+        });
+        let appearance_changed = appearance != self.appearance;
+        if appearance_changed {
+            self.appearance = appearance;
+            self.save_choice(VIEWS[0], store::ViewChoice::Appearance(appearance));
+        }
+        if appearance_changed || accent != self.accent {
+            self.accent = accent;
+            theme::apply(ui.ctx(), accent, appearance);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn settings_buttons(&mut self, ui: &mut Ui) {
         section_heading(ui, "Controller buttons");
         let mut buttons = self.buttons;
         ui.horizontal_wrapped(|ui| {
@@ -296,35 +324,11 @@ impl App {
         });
         ui.colored_label(
             colors().muted,
-            "Automatic shows Xbox buttons for Xbox controllers and simple shapes for others.",
+            "Automatic follows the controller in use, with simple shapes for one Windows can't name.",
         );
         if buttons != self.buttons {
             self.buttons = buttons;
             self.save_choice(VIEWS[0], store::ViewChoice::Buttons(buttons));
-        }
-        action
-    }
-
-    fn settings_appearance(&mut self, ui: &mut Ui) {
-        if self.lib.recovery_needed {
-            return;
-        }
-        let mut accent = self.accent;
-        let mut appearance = self.appearance;
-        ui.add_enabled_ui(self.scan.is_none(), |ui| {
-            appearance_chips(ui, &mut appearance);
-            section_divider(ui);
-            accent_chips(ui, &mut accent);
-        });
-        let appearance_changed = appearance != self.appearance;
-        if appearance_changed {
-            self.appearance = appearance;
-            self.save_choice(VIEWS[0], store::ViewChoice::Appearance(appearance));
-        }
-        if appearance_changed || accent != self.accent {
-            self.accent = accent;
-            theme::apply(ui.ctx(), accent, appearance);
-            ui.ctx().request_repaint();
         }
     }
 
