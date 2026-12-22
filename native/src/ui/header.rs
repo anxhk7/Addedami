@@ -137,11 +137,12 @@ impl App {
         });
     }
 
-    /// The header's name for the open destination, and its mark. All games
-    /// shows the selected game's platform, as that platform's own page would.
+    /// The header's name for the open destination, and its mark. All games in
+    /// the carousel shows the selected game's platform, as that platform's own
+    /// page would. The grid doesn't: there the selection follows the mouse.
     pub(super) fn platform_title(&self) -> (String, Option<bar::Mark>) {
         let selected = match self.scope {
-            Scope::Category(Category::All) => self
+            Scope::Category(Category::All) if self.layout() == store::ViewLayout::Carousel => self
                 .visible
                 .get(self.cursor.pos)
                 .map(|&index| catalog::system_name(self.lib.games[index].system)),

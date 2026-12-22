@@ -677,6 +677,20 @@ mod tests {
     }
 
     #[test]
+    fn the_nintendo_64_mark_shades_its_faces_in_one_color() {
+        let n64 = platform("Nintendo 64").unwrap();
+        assert!(!n64.own_colors);
+        let mark = scaled(n64.png, [160, 160], Tone::Mono);
+        // The top, left and right faces, as shares of the tint.
+        for share in [1., 0.8, 0.55] {
+            let ink = (255. * share) as u8;
+            let near = |p: &&Color32| p.a().abs_diff(ink) < 4;
+            assert!(mark.pixels.iter().filter(near).count() > 1000, "{share}");
+        }
+        assert_eq!(mark.pixels[0].a(), 0);
+    }
+
+    #[test]
     fn light_marks_grow_and_heavy_ones_shrink_within_their_room() {
         let size = vec2(40., 20.);
         assert_eq!(weighed(size, INK, 28., 72.), size);
