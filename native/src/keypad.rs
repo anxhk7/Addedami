@@ -154,6 +154,9 @@ pub struct Keypad {
     row: usize,
     pub page: Page,
     pub caps: bool,
+    /// Opened or last used by touch: keys are tapped, and Symbols and
+    /// Accents switch the page, as there is no trigger to hold.
+    pub touch: bool,
 }
 
 impl Default for Keypad {
@@ -164,6 +167,7 @@ impl Default for Keypad {
             row: 1,
             page: Page::Letters,
             caps: false,
+            touch: false,
         }
     }
 }
@@ -241,8 +245,22 @@ impl Keypad {
                 apply(key, self.caps, query, caret).map_or(Effect::Nothing, Effect::Typed)
             }
             Key::Left | Key::Right => Effect::Caret(move_caret(query, caret, key == Key::Right)),
-            // Only a held trigger shows these pages; see `page`.
-            Key::Symbols | Key::Accents => Effect::Nothing,
+            // On a controller only a held trigger shows these pages; see `page`.
+            Key::Symbols | Key::Accents => {
+                if self.touch {
+                    let page = if key == Key::Symbols {
+                        Page::Symbols
+                    } else {
+                        Page::Accents
+                    };
+                    self.page = if self.page == page {
+                        Page::Letters
+                    } else {
+                        page
+                    };
+                }
+                Effect::Nothing
+            }
             Key::Caps => {
                 self.caps = !self.caps;
                 Effect::Nothing
@@ -391,6 +409,22 @@ mod tests {
         assert_eq!(button(Previous), Some(Key::Left));
         assert_eq!(button(Menu), Some(Key::Done));
         assert_eq!(button(Accept), None);
+    }
+
+    #[test]
+    fn on_touch_the_page_keys_switch_pages() {
+        let mut keys = Keypad {
+            touch: true,
+            ..Default::default()
+        };
+        let mut query = String::new();
+        keys.press(Key::Symbols, &mut query, 0);
+        assert_eq!(keys.page, Page::Symbols);
+        keys.press(Key::Accents, &mut query, 0);
+        assert_eq!(keys.page, Page::Accents);
+        keys.press(Key::Accents, &mut query, 0);
+        assert_eq!(keys.page, Page::Letters);
+        assert!(query.is_empty());
     }
 
     #[test]

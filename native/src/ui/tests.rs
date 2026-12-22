@@ -1427,6 +1427,89 @@ fn a_controller_types_a_search_on_the_keypad_and_done_keeps_the_results() {
     assert!(ui.app.keypad.is_none());
 }
 
+/// A finger on `pos`, as egui-winit reports one: Touch events with the
+/// pointer events it emulates from them.
+fn tap(ui: &mut Preview, size: Vec2, pos: Pos2) -> FullOutput {
+    let touch = |phase| Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase,
+        pos,
+        force: None,
+    };
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let down = vec![
+        touch(egui::TouchPhase::Start),
+        Event::PointerMoved(pos),
+        button(true),
+    ];
+    ui.frame_at(size, down);
+    let up = vec![
+        touch(egui::TouchPhase::End),
+        button(false),
+        Event::PointerGone,
+    ];
+    ui.frame_at(size, up);
+    ui.frame_at(size, vec![])
+}
+
+#[test]
+fn a_tap_on_search_brings_the_keypad_without_controller_buttons() {
+    let mut ui = Preview::new();
+    let size = vec2(800., 540.);
+    ui.frame_at(size, vec![]);
+    let field = ui.ctx.read_response(Id::new(SEARCH)).unwrap().rect.center();
+    let frame = tap(&mut ui, size, field);
+    assert!(ui.app.keypad.is_some_and(|keys| keys.touch));
+    assert!(ui.ctx.memory(|m| m.has_focus(Id::new(SEARCH))));
+    assert!(text_positions(&frame, "Select").is_empty());
+    let key = |frame: &FullOutput, label: &str| {
+        let found = text_positions(frame, label);
+        assert_eq!(found.len(), 1, "{label:?}");
+        found[0].center()
+    };
+    let frame = tap(&mut ui, size, key(&frame, "f"));
+    assert_eq!(ui.app.query, "f");
+    assert!(ui.ctx.memory(|m| m.has_focus(Id::new(SEARCH))));
+    // No trigger to hold: a tap switches the page, and another goes back.
+    let frame = tap(&mut ui, size, key(&frame, "Symbols"));
+    assert_eq!(ui.app.keypad.unwrap().page, keypad::Page::Symbols);
+    let frame = tap(&mut ui, size, key(&frame, "Symbols"));
+    assert_eq!(ui.app.keypad.unwrap().page, keypad::Page::Letters);
+    let frame = tap(&mut ui, size, key(&frame, "i"));
+    assert_eq!(ui.app.query, "fi");
+    assert_eq!(ui.app.visible.len(), 1);
+    tap(&mut ui, size, key(&frame, "Done"));
+    assert!(ui.app.keypad.is_none());
+    assert_eq!(ui.app.query, "fi");
+}
+
+#[test]
+fn the_keypad_fits_and_grows_with_the_window() {
+    for (size, wide) in [(vec2(800., 540.), false), (vec2(1920., 1080.), true)] {
+        let mut ui = Preview::new();
+        pad(&mut ui, size, Action::Search);
+        let frame = ui.frame_at(size, vec![]);
+        let window = Rect::from_min_size(Pos2::ZERO, size);
+        for label in ["q", "p", "Backspace", "Done", "Select"] {
+            let at = text_positions(&frame, label);
+            assert!(
+                at.len() == 1 && window.contains_rect(at[0]),
+                "{label} at {size:?}"
+            );
+        }
+        // A key is the space between the centers of Q and W.
+        let x = |label| text_positions(&frame, label)[0].center().x;
+        let step = x("w") - x("q");
+        assert!((44.0..=46.).contains(&step) != wide, "{step} at {size:?}");
+    }
+}
+
 #[test]
 fn search_owns_typing_and_enter_transfers_to_results_without_launching() {
     let mut ui = Preview::new();

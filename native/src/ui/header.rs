@@ -219,6 +219,18 @@ impl App {
             self.cursor.area = Area::Mouse;
             input.request_focus();
         }
+        // A finger has no keyboard: a tap on the field brings the keypad.
+        if can_search
+            && self.input.touch
+            && self.keypad.is_none()
+            && (hit.clicked() || input.clicked())
+        {
+            input.request_focus();
+            let mut keys = keypad::Keypad::default();
+            keys.touch = true;
+            self.keypad = Some(keys);
+            self.keypad_pressed = ui.input(|i| i.time);
+        }
         if input.changed() {
             self.filter_games();
         }
@@ -246,20 +258,30 @@ impl App {
     }
 
     /// The on-screen keyboard, in the middle of the window: the text above,
-    /// the keys, then what A and B do. Only a controller opens it, so its
-    /// keys take no clicks; the panel keeps clicks from reaching the covers
-    /// beneath.
+    /// the keys, then what A and B do. A controller selects keys, so they
+    /// show its buttons; on touch they are tapped, and show only their names.
+    /// The panel keeps clicks from reaching the covers beneath.
     fn keypad_panel(&mut self, ctx: &Context) {
         use keypad::Key;
-        // One character key. Wider than tall, as on a console keyboard.
-        const UNIT: Vec2 = vec2(40., 38.);
         const GAP: f32 = 4.;
         const PAD: f32 = 16.;
-        const FIELD: f32 = 40.;
-        const HINTS: f32 = 24.;
         let Some(keys) = self.keypad else {
             return;
         };
+        let touch = keys.touch;
+        // Keys grow with the window, from the smallest window's 40 x 38 to
+        // 56 wide, so they stay finger-sized on a tablet without filling a TV.
+        let window = ctx.content_rect().size() - Vec2::splat(48.);
+        let width = (window.x - 2. * PAD - 15. * GAP) / keypad::COLUMNS as f32;
+        let hints = if touch { 0. } else { 34. };
+        // The text box scales with the keys: 40 to their 38.
+        let fixed = 2. * PAD + 12. + 5. * GAP + hints;
+        let height = (window.y - fixed) / (keypad::ROWS as f32 + 40. / 38.);
+        let unit = vec2(width.clamp(40., 56.), 0.);
+        let unit = vec2(unit.x, (unit.x * 0.95).min(height).max(30.));
+        let scale = unit.y / 38.;
+        let field_height = 40. * scale;
+        let glyph = glyphs::SIZE * scale;
         let selected = keys.selected();
         let caret = controls::caret(ctx, &self.query);
         let c = colors();
@@ -269,16 +291,28 @@ impl App {
         } else {
             Color32::BLACK
         };
-        let grid = vec2(
-            keypad::COLUMNS as f32 * (UNIT.x + GAP) - GAP,
-            keypad::ROWS as f32 * (UNIT.y + GAP) - GAP,
-        );
-        let size = vec2(grid.x, FIELD + 12. + grid.y + 10. + HINTS) + Vec2::splat(2. * PAD);
+        let step = unit + Vec2::splat(GAP);
+        let grid = vec2(keypad::COLUMNS as f32, keypad::ROWS as f32) * step - Vec2::splat(GAP);
+        let size = vec2(grid.x, field_height + 12. + grid.y + hints) + Vec2::splat(2. * PAD);
+        let mut tapped = None;
         egui::Area::new(Id::new("search keypad"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let (rect, panel) = ui.allocate_exact_size(size, Sense::hover());
+                // A press on the panel takes the field's focus, and the keypad
+                // with it, as the finger goes down and again as it lifts: give
+                // it back until then.
+                let ours = Id::new("keypad press");
+                if panel.contains_pointer() && ctx.input(|i| i.pointer.any_pressed()) {
+                    ctx.data_mut(|d| d.insert_temp(ours, ()));
+                }
+                if ctx.data(|d| d.get_temp::<()>(ours)).is_some() {
+                    ctx.memory_mut(|m| m.request_focus(Id::new(SEARCH)));
+                    if ctx.input(|i| i.pointer.any_released()) {
+                        ctx.data_mut(|d| d.remove::<()>(ours));
+                    }
+                }
                 let p = ui.painter().clone();
                 p.rect(
                     rect,
@@ -288,19 +322,24 @@ impl App {
                     StrokeKind::Inside,
                 );
                 let inner = rect.shrink(PAD);
-                let field = Rect::from_min_size(inner.min, vec2(grid.x, FIELD));
-                self.keypad_field(ui, &p, field, caret);
+                let field = Rect::from_min_size(inner.min, vec2(grid.x, field_height));
+                self.keypad_field(ui, &p, field, caret, scale);
 
                 let origin = pos2(inner.left(), field.bottom() + 12.);
                 for (key, cell) in keypad::keys(keys.page) {
-                    let at = origin
-                        + vec2(cell.column as f32, cell.row as f32) * (UNIT + Vec2::splat(GAP));
+                    let at = origin + vec2(cell.column as f32, cell.row as f32) * step;
                     let span = vec2(cell.width as f32, cell.height as f32);
-                    let rect = Rect::from_min_size(
-                        at,
-                        span * (UNIT + Vec2::splat(GAP)) - Vec2::splat(GAP),
-                    );
-                    let on = key == selected;
+                    let rect = Rect::from_min_size(at, span * step - Vec2::splat(GAP));
+                    let on = if touch {
+                        let id = Id::new(("keypad key", cell.column, cell.row));
+                        let response = ui.interact(rect, id, Sense::click());
+                        if response.clicked() {
+                            tapped = Some(key);
+                        }
+                        response.is_pointer_button_down_on()
+                    } else {
+                        key == selected
+                    };
                     let toggled = match key {
                         Key::Symbols => keys.page == keypad::Page::Symbols,
                         Key::Accents => keys.page == keypad::Page::Accents,
@@ -331,7 +370,7 @@ impl App {
                                 rect.center(),
                                 Align2::CENTER_CENTER,
                                 text,
-                                theme::semibold(16.),
+                                theme::semibold(16. * scale),
                                 ink,
                             );
                             continue;
@@ -342,14 +381,17 @@ impl App {
                             } else {
                                 (glyphs::Pad::West, "Backspace")
                             };
-                            let center =
-                                pos2(rect.left() + 12. + glyphs::SIZE / 2., rect.center().y);
-                            self.keypad_glyph(&p, center, pad, ink);
+                            let mut left = rect.left() + 12. * scale;
+                            if !touch {
+                                let center = pos2(left + glyph / 2., rect.center().y);
+                                self.keypad_glyph(&p, center, pad, glyph, ink);
+                                left += glyph + 8. * scale;
+                            }
                             p.text(
-                                center + vec2(glyphs::SIZE / 2. + 8., 0.),
+                                pos2(left, rect.center().y),
                                 Align2::LEFT_CENTER,
                                 label,
-                                theme::semibold(14.),
+                                theme::semibold(14. * scale),
                                 ink,
                             );
                             continue;
@@ -361,33 +403,48 @@ impl App {
                         Key::Caps => side(glyphs::Pad::LeftStick, "Caps"),
                         Key::Done => side(glyphs::Pad::Start, "Done"),
                     };
-                    // The button centered above its name.
-                    self.keypad_glyph(&p, rect.center() - vec2(0., 11.), pad, ink);
+                    // The button centered above its name; touch shows the name alone.
+                    let name_at = if touch {
+                        rect.center()
+                    } else {
+                        let at = rect.center() - vec2(0., 11. * scale);
+                        self.keypad_glyph(&p, at, pad, glyph, ink);
+                        rect.center() + vec2(0., 15. * scale)
+                    };
                     p.text(
-                        rect.center() + vec2(0., 15.),
+                        name_at,
                         Align2::CENTER_CENTER,
                         label,
-                        theme::semibold(13.),
+                        theme::semibold(13. * scale),
                         ink,
                     );
                 }
 
-                let mut left = inner.left();
-                let middle = inner.bottom() - HINTS / 2.;
-                for (pad, label) in [(glyphs::Pad::South, "Select"), (glyphs::Pad::East, "Back")] {
-                    self.keypad_glyph(&p, pos2(left + glyphs::SIZE / 2., middle), pad, c.text);
-                    let text = p.layout_no_wrap(label.into(), FontId::proportional(13.), c.text);
-                    let width = text.size().x;
-                    let at = pos2(left + glyphs::SIZE + 6., middle - text.size().y / 2.);
-                    p.galley(theme::snap_pos(&p, at), text, c.text.gamma_multiply(0.85));
-                    left += glyphs::SIZE + 6. + width + 18.;
+                if !touch {
+                    let mut left = inner.left();
+                    let middle = inner.bottom() - 12.;
+                    for (pad, label) in
+                        [(glyphs::Pad::South, "Select"), (glyphs::Pad::East, "Back")]
+                    {
+                        let at = pos2(left + glyphs::SIZE / 2., middle);
+                        self.keypad_glyph(&p, at, pad, glyphs::SIZE, c.text);
+                        let text =
+                            p.layout_no_wrap(label.into(), FontId::proportional(13.), c.text);
+                        let width = text.size().x;
+                        let at = pos2(left + glyphs::SIZE + 6., middle - text.size().y / 2.);
+                        p.galley(theme::snap_pos(&p, at), text, c.text.gamma_multiply(0.85));
+                        left += glyphs::SIZE + 6. + width + 18.;
+                    }
                 }
             });
+        if let Some(key) = tapped {
+            self.keypad_press(ctx, key);
+        }
     }
 
     /// The search text in the keypad, with its caret. Long text scrolls so
     /// the caret stays in sight.
-    fn keypad_field(&mut self, ui: &Ui, p: &Painter, field: Rect, caret: usize) {
+    fn keypad_field(&mut self, ui: &Ui, p: &Painter, field: Rect, caret: usize, scale: f32) {
         let c = colors();
         p.rect(
             field,
@@ -396,8 +453,8 @@ impl App {
             Stroke::new(1_f32, c.glow),
             StrokeKind::Inside,
         );
-        let font = FontId::proportional(18.);
-        let inside = field.shrink2(vec2(12., 0.));
+        let font = FontId::proportional(18. * scale);
+        let inside = field.shrink2(vec2(12. * scale, 0.));
         if self.query.is_empty() {
             p.text(
                 inside.left_center(),
@@ -415,7 +472,7 @@ impl App {
         let shift = (caret_x - inside.width() + 2.).max(0.);
         let text = p.layout_no_wrap(self.query.clone(), font, c.text);
         let clipped = p.with_clip_rect(inside.expand2(vec2(2., 0.)));
-        let half = text.size().y.max(18.) / 2.;
+        let half = text.size().y.max(18. * scale) / 2.;
         let top = field.center().y - text.size().y / 2.;
         clipped.galley(pos2(inside.left() - shift, top), text, c.text);
         // Blinks like the search field's caret, solid for a moment after
@@ -444,9 +501,16 @@ impl App {
         }
     }
 
-    fn keypad_glyph(&mut self, p: &Painter, center: Pos2, pad: glyphs::Pad, ink: Color32) {
+    fn keypad_glyph(
+        &mut self,
+        p: &Painter,
+        center: Pos2,
+        pad: glyphs::Pad,
+        size: f32,
+        ink: Color32,
+    ) {
         let glyph = (self.family(), pad);
-        glyphs::paint(&mut self.marks, p, center, glyphs::SIZE, glyph, ink);
+        glyphs::paint(&mut self.marks, p, center, size, glyph, ink);
     }
 }
 
