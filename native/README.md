@@ -1,7 +1,7 @@
 # Addedami for emulators
 
 The [first Windows x64 beta](https://github.com/anxhk7/Addedami/releases/tag/v0.4.0-beta.1)
-is available. This branch includes changes for **0.4.0-beta.3**. The main screen
+is available. This branch includes changes for **0.4.0-beta.4**. The main screen
 puts game covers, console filters and search together. The launcher runs as
 a single native process using Rust and egui through eframe. It replaces
 the Electron app, whose last release was 0.3.0.
@@ -16,7 +16,7 @@ into the same folder. In PowerShell, check the download from that folder.
 Set `$setup` to the exact filename of the version you downloaded.
 
 ```powershell
-$setup = 'Addedami-0.4.0-beta.3-x64-Setup.exe'
+$setup = 'Addedami-0.4.0-beta.4-x64-Setup.exe'
 $expected = (Get-Content -LiteralPath "$setup.sha256" -Raw).Trim()
 $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
 if ($expected -ne "$actual  $setup") { throw 'Checksum mismatch. Stop and download both files again.' }
@@ -485,7 +485,7 @@ Add notes at `native/releases/v<version>.md`. After building the installer,
 verify the intended tag from the repository root.
 
 ```powershell
-.\native\windows\Test-Release.ps1 -Tag v0.4.0-beta.3
+.\native\windows\Test-Release.ps1 -Tag v0.4.0-beta.4
 ```
 
 Pull requests and pushes to main run the Rust checks, Windows launch
