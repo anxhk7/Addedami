@@ -1,7 +1,11 @@
 use super::Action;
 use eframe::egui::Context;
 use std::{
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -27,6 +31,8 @@ pub(super) struct Controller {
     focus: Sender<bool>,
     focused_since: Option<Instant>,
     actions: Receiver<Pressed>,
+    /// The triggers held on any controller: 1 for LT, 2 for RT.
+    triggers: Arc<AtomicU8>,
 }
 
 /// The USB vendor of the controller in `slot`, when Windows tells it.
@@ -66,6 +72,8 @@ impl Controller {
     pub fn new(ctx: Context) -> Self {
         let (focus, changes) = mpsc::channel();
         let (send, actions) = mpsc::sync_channel(1);
+        let triggers = Arc::new(AtomicU8::new(0));
+        let held = triggers.clone();
         // Sleeping here keeps disconnected devices and repeated polls out of
         // the render loop. Only a new action requests a frame.
         thread::spawn(move || {
@@ -79,6 +87,7 @@ impl Controller {
             loop {
                 let now = Instant::now();
                 let mut delay = Duration::from_secs(1);
+                let mut pulled = 0;
                 if active {
                     let mut next = None;
                     for (id, slot) in slots.iter_mut().enumerate() {
@@ -94,6 +103,7 @@ impl Controller {
                                 slot.vendor = vendor(id as u32);
                             }
                             let action = slot.sample(state.Gamepad, now);
+                            pulled |= slot.triggers;
                             next = next.or(action.map(|action| (action, slot.vendor)));
                         } else {
                             *slot = Slot::default();
@@ -101,6 +111,12 @@ impl Controller {
                     }
                     if now >= probe {
                         probe = now + Duration::from_secs(1);
+                    }
+                    let bits = u8::from(pulled & LEFT_TRIGGER != 0)
+                        | u8::from(pulled & RIGHT_TRIGGER != 0) << 1;
+                    // A frame for a release too: the keypad shows a page only while held.
+                    if held.swap(bits, Ordering::Relaxed) != bits {
+                        ctx.request_repaint();
                     }
                     if let Some((action, vendor)) = next
                         && send.try_send((now, action, vendor)).is_ok()
@@ -111,6 +127,7 @@ impl Controller {
                 match changes.recv_timeout(delay) {
                     Ok(focused) => {
                         active = focused;
+                        held.store(0, Ordering::Relaxed);
                         slots.fill(Slot::default());
                         probe = Instant::now();
                     }
@@ -123,7 +140,14 @@ impl Controller {
             focus,
             focused_since: None,
             actions,
+            triggers,
         }
+    }
+
+    /// Whether LT and RT are held.
+    pub fn triggers(&self) -> (bool, bool) {
+        let bits = self.triggers.load(Ordering::Relaxed);
+        (bits & 1 != 0, bits & 2 != 0)
     }
 
     /// The newest press while the window has focus, and its controller's vendor.
@@ -224,6 +248,7 @@ impl Slot {
             (XINPUT_GAMEPAD_Y, Search),
             (XINPUT_GAMEPAD_START, Menu),
             (XINPUT_GAMEPAD_BACK, ToggleLayout),
+            (XINPUT_GAMEPAD_LEFT_THUMB, LeftStick),
             (LEFT_TRIGGER, LibraryMenu),
             (RIGHT_TRIGGER, Settings),
         ];
@@ -249,6 +274,7 @@ mod tests {
             (XINPUT_GAMEPAD_Y, Search),
             (XINPUT_GAMEPAD_START, Menu),
             (XINPUT_GAMEPAD_BACK, ToggleLayout),
+            (XINPUT_GAMEPAD_LEFT_THUMB, LeftStick),
         ] {
             let mut slot = Slot::default();
             let start = Instant::now();
@@ -298,6 +324,7 @@ mod tests {
             focus,
             focused_since: None,
             actions,
+            triggers: Arc::default(),
         };
         assert_eq!(pad.take(true), None);
         send.send((Instant::now(), Accept, None)).unwrap();

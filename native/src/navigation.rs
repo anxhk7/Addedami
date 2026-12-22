@@ -29,6 +29,8 @@ pub enum Action {
     LibraryMenu,
     /// Opens or leaves Settings (RT).
     Settings,
+    /// A press on the left stick: caps on the search keypad.
+    LeftStick,
 }
 
 impl Action {
@@ -235,6 +237,9 @@ pub struct Input {
     /// A button press for the next frame, standing in for a real controller.
     #[cfg(test)]
     pub test_pad: Option<Action>,
+    /// LT and RT held, standing in for a real controller.
+    #[cfg(test)]
+    pub test_triggers: (bool, bool),
 }
 
 impl Input {
@@ -247,7 +252,20 @@ impl Input {
             vendor: None,
             #[cfg(test)]
             test_pad: None,
+            #[cfg(test)]
+            test_triggers: (false, false),
         }
+    }
+
+    /// Whether LT and RT are held right now.
+    pub fn triggers(&self) -> (bool, bool) {
+        #[cfg(test)]
+        if self.test_triggers != (false, false) {
+            return self.test_triggers;
+        }
+        self.pad
+            .as_ref()
+            .map_or((false, false), |pad| pad.triggers())
     }
 
     // Handle library shortcuts before egui assigns directional focus to a

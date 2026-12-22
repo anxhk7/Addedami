@@ -1,5 +1,5 @@
 use crate::{
-    catalog,
+    catalog, keypad,
     library::{self, Library},
     navigation::{Action, Area, Cursor, Input},
     store::{self, Change, Edits, GameMatch, Update, VIEWS},
@@ -185,6 +185,10 @@ pub struct App {
     saving: Option<store::PendingSave>,
     art: Option<Thumbnails>,
     query: String,
+    /// The on-screen keyboard, open while a controller types a search.
+    keypad: Option<keypad::Keypad>,
+    /// When the keypad last opened or took a press: its caret blinks from there.
+    keypad_pressed: f64,
     /// The open category and platform.
     scope: Scope,
     /// The game each scope had selected when it was left, to return to.
@@ -331,6 +335,8 @@ impl App {
             saving: None,
             art: None,
             query: String::new(),
+            keypad: None,
+            keypad_pressed: 0.,
             scope: Scope::default(),
             positions: HashMap::new(),
             platforms: vec![],

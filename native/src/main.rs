@@ -9,6 +9,7 @@ mod gog;
 mod icons;
 mod identify;
 mod instance;
+mod keypad;
 mod library;
 mod microsoft;
 mod navigation;

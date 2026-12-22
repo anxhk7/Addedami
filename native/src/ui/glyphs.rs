@@ -44,6 +44,10 @@ pub(super) enum Pad {
     East,
     /// X, Square, Y.
     West,
+    /// Y, Triangle, X.
+    North,
+    /// A press on the left stick: LS, L3.
+    LeftStick,
     /// Menu, Options, Plus.
     Start,
     /// View, Create, Minus.
@@ -73,6 +77,13 @@ fn id(family: Family, pad: Pad) -> &'static str {
         (Pad::West, PlayStation) => "playstation_button_square",
         (Pad::West, Nintendo) => "switch_button_y",
         (Pad::West, Neutral) => "switch_buttons_left",
+        (Pad::North, Xbox) => "xbox_button_y",
+        (Pad::North, PlayStation) => "playstation_button_triangle",
+        (Pad::North, Nintendo) => "switch_button_x",
+        (Pad::North, Neutral) => "switch_buttons_up",
+        // The pack draws no outline of the Switch stick press.
+        (Pad::LeftStick, Xbox | Neutral | Nintendo) => "xbox_ls",
+        (Pad::LeftStick, PlayStation) => "playstation_button_l3",
         // Controllers made for XInput carry the Xbox layout's other buttons.
         (Pad::Start, Xbox | Neutral) => "xbox_button_menu",
         (Pad::Start, PlayStation) => "playstation5_button_options",
@@ -172,6 +183,8 @@ mod tests {
                 Pad::South,
                 Pad::East,
                 Pad::West,
+                Pad::North,
+                Pad::LeftStick,
                 Pad::Start,
                 Pad::Select,
                 Pad::LeftBumper,

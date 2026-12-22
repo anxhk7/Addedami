@@ -132,6 +132,7 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(search), |ui| {
             self.search_field(ui, search.width(), can_search);
         });
+        self.keypad_panel(ui.ctx());
         ui.scope_builder(UiBuilder::new().max_rect(options), |ui| {
             self.view_options_button(ui, options.size());
         });
@@ -199,6 +200,10 @@ impl App {
         let mut field = rect.shrink2(vec2(0., 3.));
         field.min.x += 34.;
         field.max.x -= 34.;
+        // The keypad draws its own caret; one blinking caret at a time.
+        if self.keypad.is_some() {
+            ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
+        }
         let input = ui.place(
             field,
             TextEdit::singleline(&mut self.query)
@@ -238,6 +243,210 @@ impl App {
                 self.clear_search(ui.ctx());
             }
         }
+    }
+
+    /// The on-screen keyboard, in the middle of the window: the text above,
+    /// the keys, then what A and B do. Only a controller opens it, so its
+    /// keys take no clicks; the panel keeps clicks from reaching the covers
+    /// beneath.
+    fn keypad_panel(&mut self, ctx: &Context) {
+        use keypad::Key;
+        // One character key. Wider than tall, as on a console keyboard.
+        const UNIT: Vec2 = vec2(40., 38.);
+        const GAP: f32 = 4.;
+        const PAD: f32 = 16.;
+        const FIELD: f32 = 40.;
+        const HINTS: f32 = 24.;
+        let Some(keys) = self.keypad else {
+            return;
+        };
+        let selected = keys.selected();
+        let caret = controls::caret(ctx, &self.query);
+        let c = colors();
+        // The selected key's edge stands out from the accent in either theme.
+        let edge = if ctx.theme() == Theme::Dark {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
+        };
+        let grid = vec2(
+            keypad::COLUMNS as f32 * (UNIT.x + GAP) - GAP,
+            keypad::ROWS as f32 * (UNIT.y + GAP) - GAP,
+        );
+        let size = vec2(grid.x, FIELD + 12. + grid.y + 10. + HINTS) + Vec2::splat(2. * PAD);
+        egui::Area::new(Id::new("search keypad"))
+            .order(Order::Foreground)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let p = ui.painter().clone();
+                p.rect(
+                    rect,
+                    12,
+                    c.panel,
+                    Stroke::new(1_f32, c.outline.gamma_multiply(0.8)),
+                    StrokeKind::Inside,
+                );
+                let inner = rect.shrink(PAD);
+                let field = Rect::from_min_size(inner.min, vec2(grid.x, FIELD));
+                self.keypad_field(ui, &p, field, caret);
+
+                let origin = pos2(inner.left(), field.bottom() + 12.);
+                for (key, cell) in keypad::keys(keys.page) {
+                    let at = origin
+                        + vec2(cell.column as f32, cell.row as f32) * (UNIT + Vec2::splat(GAP));
+                    let span = vec2(cell.width as f32, cell.height as f32);
+                    let rect = Rect::from_min_size(
+                        at,
+                        span * (UNIT + Vec2::splat(GAP)) - Vec2::splat(GAP),
+                    );
+                    let on = key == selected;
+                    let toggled = match key {
+                        Key::Symbols => keys.page == keypad::Page::Symbols,
+                        Key::Accents => keys.page == keypad::Page::Accents,
+                        Key::Caps => keys.caps,
+                        _ => false,
+                    };
+                    if on {
+                        p.rect(
+                            rect,
+                            0,
+                            c.accent,
+                            Stroke::new(2_f32, edge),
+                            StrokeKind::Inside,
+                        );
+                    } else {
+                        p.rect_filled(rect, 0, if toggled { c.selected } else { c.button });
+                    }
+                    let ink = if on {
+                        c.on_accent
+                    } else {
+                        c.text.gamma_multiply(0.9)
+                    };
+                    let side = |pad, label| (pad, label);
+                    let (pad, label) = match key {
+                        Key::Char(ch) => {
+                            let text = keypad::text(ch, keys.caps);
+                            p.text(
+                                rect.center(),
+                                Align2::CENTER_CENTER,
+                                text,
+                                theme::semibold(16.),
+                                ink,
+                            );
+                            continue;
+                        }
+                        Key::Backspace | Key::Space => {
+                            let (pad, label) = if key == Key::Space {
+                                (glyphs::Pad::North, "Space")
+                            } else {
+                                (glyphs::Pad::West, "Backspace")
+                            };
+                            let center =
+                                pos2(rect.left() + 12. + glyphs::SIZE / 2., rect.center().y);
+                            self.keypad_glyph(&p, center, pad, ink);
+                            p.text(
+                                center + vec2(glyphs::SIZE / 2. + 8., 0.),
+                                Align2::LEFT_CENTER,
+                                label,
+                                theme::semibold(14.),
+                                ink,
+                            );
+                            continue;
+                        }
+                        Key::Left => side(glyphs::Pad::LeftBumper, "Left"),
+                        Key::Right => side(glyphs::Pad::RightBumper, "Right"),
+                        Key::Symbols => side(glyphs::Pad::LeftTrigger, "Symbols"),
+                        Key::Accents => side(glyphs::Pad::RightTrigger, "Accents"),
+                        Key::Caps => side(glyphs::Pad::LeftStick, "Caps"),
+                        Key::Done => side(glyphs::Pad::Start, "Done"),
+                    };
+                    // The button centered above its name.
+                    self.keypad_glyph(&p, rect.center() - vec2(0., 11.), pad, ink);
+                    p.text(
+                        rect.center() + vec2(0., 15.),
+                        Align2::CENTER_CENTER,
+                        label,
+                        theme::semibold(13.),
+                        ink,
+                    );
+                }
+
+                let mut left = inner.left();
+                let middle = inner.bottom() - HINTS / 2.;
+                for (pad, label) in [(glyphs::Pad::South, "Select"), (glyphs::Pad::East, "Back")] {
+                    self.keypad_glyph(&p, pos2(left + glyphs::SIZE / 2., middle), pad, c.text);
+                    let text = p.layout_no_wrap(label.into(), FontId::proportional(13.), c.text);
+                    let width = text.size().x;
+                    let at = pos2(left + glyphs::SIZE + 6., middle - text.size().y / 2.);
+                    p.galley(theme::snap_pos(&p, at), text, c.text.gamma_multiply(0.85));
+                    left += glyphs::SIZE + 6. + width + 18.;
+                }
+            });
+    }
+
+    /// The search text in the keypad, with its caret. Long text scrolls so
+    /// the caret stays in sight.
+    fn keypad_field(&mut self, ui: &Ui, p: &Painter, field: Rect, caret: usize) {
+        let c = colors();
+        p.rect(
+            field,
+            0,
+            c.surface_deep,
+            Stroke::new(1_f32, c.glow),
+            StrokeKind::Inside,
+        );
+        let font = FontId::proportional(18.);
+        let inside = field.shrink2(vec2(12., 0.));
+        if self.query.is_empty() {
+            p.text(
+                inside.left_center(),
+                Align2::LEFT_CENTER,
+                "Search",
+                font.clone(),
+                c.muted.gamma_multiply(0.85),
+            );
+        }
+        let before = &self.query[..keypad::byte(&self.query, caret)];
+        let caret_x = p
+            .layout_no_wrap(before.into(), font.clone(), c.text)
+            .size()
+            .x;
+        let shift = (caret_x - inside.width() + 2.).max(0.);
+        let text = p.layout_no_wrap(self.query.clone(), font, c.text);
+        let clipped = p.with_clip_rect(inside.expand2(vec2(2., 0.)));
+        let half = text.size().y.max(18.) / 2.;
+        let top = field.center().y - text.size().y / 2.;
+        clipped.galley(pos2(inside.left() - shift, top), text, c.text);
+        // Blinks like the search field's caret, solid for a moment after
+        // each press, and only while the window has focus.
+        let ctx = ui.ctx();
+        let cursor = &ui.visuals().text_cursor;
+        if !ctx.input(|i| i.focused) {
+            return;
+        }
+        let mut shown = true;
+        if cursor.blink {
+            let cycle = cursor.on_duration + cursor.off_duration;
+            let since = ctx.input(|i| i.time) - self.keypad_pressed;
+            let at = (since % cycle as f64) as f32;
+            shown = at < cursor.on_duration;
+            ctx.request_repaint_after_secs(if shown {
+                cursor.on_duration - at
+            } else {
+                cycle - at
+            });
+        }
+        if shown {
+            let x = inside.left() + caret_x - shift;
+            let middle = field.center().y;
+            clipped.vline(x, middle - half..=middle + half, cursor.stroke);
+        }
+    }
+
+    fn keypad_glyph(&mut self, p: &Painter, center: Pos2, pad: glyphs::Pad, ink: Color32) {
+        let glyph = (self.family(), pad);
+        glyphs::paint(&mut self.marks, p, center, glyphs::SIZE, glyph, ink);
     }
 }
 
