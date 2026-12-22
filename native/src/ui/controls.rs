@@ -20,6 +20,7 @@ impl App {
     }
 
     pub(super) fn read_controls(&mut self, ctx: &Context, raw: &mut RawInput) {
+        self.menu_shortcut = None;
         let blocked = self.obstructed(ctx);
         let focused = ctx.memory(|m| m.focused());
         let search = focused == Some(Id::new(SEARCH));
@@ -158,9 +159,15 @@ impl App {
                 if !modifiers.is_none() {
                     return true;
                 }
-                if *key == Key::V {
+                let shortcut = match key {
+                    Key::V => Some(ToggleLayout),
+                    Key::F => Some(Favorite),
+                    Key::I => Some(Details),
+                    _ => None,
+                };
+                if shortcut.is_some() {
                     if *pressed && !repeat {
-                        self.input.pending = Some(ToggleLayout);
+                        self.input.pending = shortcut;
                     }
                     return false;
                 }
@@ -191,6 +198,7 @@ impl App {
             Some(Back) => back = true,
             // The button that opened it closes it.
             Some(Menu | LibraryMenu) => self.menu_close = true,
+            Some(action @ (Favorite | Details)) => self.menu_shortcut = Some(action),
             // The menu names this button, so it works from there too: the
             // menu closes and the library switches its view.
             Some(ToggleLayout) => {
