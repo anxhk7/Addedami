@@ -416,7 +416,7 @@ impl App {
             });
             let lit = response.hovered() && self.cursor.area == Area::Mouse;
             let brand = match &mark {
-                Some(Mark::Platform(platform)) => logos::brand_or(platform, c.glow),
+                Some(Mark::Platform(platform)) => logos::brand(platform),
                 _ => c.glow,
             };
             if active {

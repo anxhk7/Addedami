@@ -31,18 +31,16 @@ pub(super) struct Platform {
     pub(super) full: (&'static str, &'static [u8]),
     /// Draw the compact logo in its own colors when selected, not in `brand`.
     own_colors: bool,
+    /// Draw the compact logo's grays as solid lighter and darker tones.
+    shaded: bool,
     /// Draw the full logo in its own colors, not in the text color.
     full_colors: bool,
     /// Tints a one-color logo when selected, and the platform's background.
-    brand: Option<Color32>,
+    brand: Color32,
 }
 
-const fn rgb(hex: u32) -> Option<Color32> {
-    Some(Color32::from_rgb(
-        (hex >> 16) as u8,
-        (hex >> 8) as u8,
-        hex as u8,
-    ))
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
 const PNGS: [Bundled; 29] = images!["platforms":
@@ -58,43 +56,44 @@ const FULL: [Bundled; 29] = images!["platforms/full":
 ];
 
 /// By system ID: full name, whether the compact and the full logo keep their
-/// colors, and the brand color.
-const PLATFORMS: [(&str, &str, bool, bool, Option<Color32>); 29] = [
-    ("gamecube", "Nintendo GameCube", false, false, rgb(0x6a4fd0)),
-    ("wii", "Nintendo Wii", true, true, None),
-    ("wiiu", "Nintendo Wii U", true, true, rgb(0x009ac7)),
-    ("ps1", "PlayStation", false, false, rgb(0x2a63c4)),
-    ("ps2", "PlayStation 2", true, true, rgb(0x2a63c4)),
-    ("psp", "PlayStation Portable", false, false, None),
-    ("ps3", "PlayStation 3", false, false, None),
-    ("saturn", "Sega Saturn", false, false, None),
-    ("dreamcast", "Sega Dreamcast", true, true, rgb(0xe2541c)),
-    ("xbox", "Xbox", true, true, rgb(0x6fb52c)),
-    ("xbox360", "Xbox 360", true, true, rgb(0x6fb52c)),
+/// colors, and the color that stands for it. No two look alike; each comes
+/// from what the comment names.
+const PLATFORMS: [(&str, &str, bool, bool, Color32); 29] = [
+    ("gamecube", "Nintendo GameCube", false, false, rgb(0x6a4fd0)), // the indigo console
+    ("wii", "Nintendo Wii", true, true, rgb(0x78cdf5)),             // the disc slot's light
+    ("wiiu", "Nintendo Wii U", true, true, rgb(0x008ab8)),          // its logo
+    ("ps1", "PlayStation", false, false, rgb(0xf2c200)),            // the yellow in its symbol
+    ("ps2", "PlayStation 2", true, true, rgb(0x24459e)),            // its logo
+    ("psp", "PlayStation Portable", false, false, rgb(0x7fe0b0)),   // the triangle button's green
+    ("ps3", "PlayStation 3", false, false, rgb(0xe06ad0)),          // the square button's pink
+    ("saturn", "Sega Saturn", false, false, rgb(0xd9b48f)),         // the ringed planet
+    ("dreamcast", "Sega Dreamcast", true, true, rgb(0xe8601c)),     // the swirl
+    ("xbox", "Xbox", true, true, rgb(0xb9de1c)),                    // the glow in its logo's X
+    ("xbox360", "Xbox 360", true, true, rgb(0x6db33f)),             // the ring of light
     (
         "nes",
         "Nintendo Entertainment System",
         false,
         false,
         rgb(0xd9262c),
-    ),
-    ("snes", "Super Nintendo", true, true, rgb(0xd9262c)),
-    ("n64", "Nintendo 64", false, true, rgb(0xe8352a)),
-    ("gb", "Game Boy", false, false, None),
-    ("gbc", "Game Boy Color", true, true, rgb(0x5a4fb0)),
-    ("gba", "Game Boy Advance", true, true, rgb(0x2b2bd0)),
-    ("nds", "Nintendo DS", false, false, None),
-    ("n3ds", "Nintendo 3DS", false, false, rgb(0xce181e)),
-    ("genesis", "Sega Genesis", false, false, None),
-    ("atari2600", "Atari 2600", true, true, rgb(0xd9262c)),
-    ("atari5200", "Atari 5200", true, true, rgb(0x5b8de0)),
-    ("atari7800", "Atari 7800", true, true, rgb(0xa51c1c)),
-    ("jaguar", "Atari Jaguar", true, true, rgb(0xd9262c)),
-    ("steam", "Steam", true, true, rgb(0x1a9fff)),
-    ("epic", "Epic Games", false, false, None),
-    ("gog", "GOG", false, false, rgb(0x8a3fd1)),
-    ("riot", "Riot Games", false, false, rgb(0xd13639)),
-    ("microsoft", "Microsoft Store", true, true, rgb(0x00a4ef)),
+    ), // its logo
+    ("snes", "Super Nintendo", true, true, rgb(0xb79ae6)),          // the purple buttons
+    ("n64", "Nintendo 64", false, true, rgb(0x069330)),             // the logo's green faces
+    ("gb", "Game Boy", false, false, rgb(0xa8246a)),                // the magenta buttons
+    ("gbc", "Game Boy Color", true, true, rgb(0x00a596)),           // the teal console
+    ("gba", "Game Boy Advance", true, true, rgb(0x3414d8)),         // its logo
+    ("nds", "Nintendo DS", false, false, rgb(0x1fbfc4)),            // the turquoise console
+    ("n3ds", "Nintendo 3DS", false, false, rgb(0xf58fbf)),          // the pink console
+    ("genesis", "Sega Genesis", false, false, rgb(0x1f74e0)),       // Sonic
+    ("atari2600", "Atari 2600", true, true, rgb(0x96602f)),         // the wood grain
+    ("atari5200", "Atari 5200", true, true, rgb(0x6187e5)),         // its logo's blue
+    ("atari7800", "Atari 7800", true, true, rgb(0x7c0f22)),         // its logo's dark red
+    ("jaguar", "Atari Jaguar", true, true, rgb(0xe58a1a)),          // the cat's amber eyes
+    ("steam", "Steam", true, true, rgb(0x47708f)),                  // the client's slate blue
+    ("epic", "Epic Games", false, false, rgb(0xe0218a)),            // Fortnite's pink llama
+    ("gog", "GOG", false, false, rgb(0xa62fc4)),                    // its purple logo
+    ("riot", "Riot Games", false, false, rgb(0x9c8426)),            // League of Legends' gold
+    ("microsoft", "Microsoft Store", true, true, rgb(0x00a8f5)),    // the logo's blue square
 ];
 
 impl Platform {
@@ -123,6 +122,7 @@ pub(super) fn platform(name: &str) -> Option<Platform> {
                 png: bundled(&PNGS, id).1,
                 full: bundled(&FULL, id),
                 own_colors,
+                shaded: id == "n64",
                 full_colors,
                 brand,
             },
@@ -303,6 +303,8 @@ pub(super) fn page_icon_png(id: &str) -> Option<&'static [u8]> {
 pub(super) enum Tone {
     /// As one color: dark ink and color become the tint, light parts clear.
     Mono,
+    /// As solid tones of one color: black becomes the tint, grays darker ones.
+    Shaded,
     /// In its own colors, without the black and gray parts `Neutrals` draws.
     Hues,
     /// Only the black and gray parts, as a mask for the tint.
@@ -344,6 +346,7 @@ impl Marks {
         if let Some(&png) = self.custom.get(&(platform.id, false)) {
             platform.png = png;
             platform.own_colors = true;
+            platform.shaded = false;
         }
         if let Some(&png) = self.custom.get(&(platform.id, true)) {
             platform.full.1 = png;
@@ -478,10 +481,19 @@ impl Marks {
             }
             // Pale brands, like Xbox's green, are deepened on the light theme.
             true => {
-                let brand = brand_or(platform, colors().text);
+                let brand = brand(platform);
                 (Tone::Mono, theme::legible(brand, colors().canvas, 3.))
             }
             false => (Tone::Mono, muted),
+        };
+        let (tone, tint) = match platform.shaded {
+            // The tint is the lightest face. A light theme's is dark, so it
+            // is lifted to leave room for the darker ones.
+            true if colors().text.r() <= 128 => {
+                (Tone::Shaded, tint.lerp_to_gamma(Color32::WHITE, 0.4))
+            }
+            true => (Tone::Shaded, tint),
+            false => (tone, tint),
         };
         let tint = tint.gamma_multiply(opacity);
         self.paint(
@@ -539,16 +551,16 @@ fn faint(png: &[u8], canvas: Color32) -> bool {
     lost * 100 > hues * 35
 }
 
+/// How far a brand color moves toward white on a dark theme.
+const LIFT: f32 = 0.3;
+
 /// The platform's brand color, lifted to read on dark backgrounds.
-pub(super) fn brand_or(platform: &Platform, fallback: Color32) -> Color32 {
-    let Some(brand) = platform.brand else {
-        return fallback;
-    };
+pub(super) fn brand(platform: &Platform) -> Color32 {
     if colors().text.r() > 128 {
         // Light text means a dark theme.
-        brand.lerp_to_gamma(Color32::WHITE, 0.3)
+        platform.brand.lerp_to_gamma(Color32::WHITE, LIFT)
     } else {
-        brand
+        platform.brand
     }
 }
 
@@ -556,7 +568,7 @@ pub(super) fn brand_or(platform: &Platform, fallback: Color32) -> Color32 {
 /// the app accent when the platform has none, always clear on the canvas.
 pub(super) fn accent(system: &str) -> Color32 {
     let c = colors();
-    let brand = platform(catalog::system_name(system)).map_or(c.glow, |p| brand_or(&p, c.glow));
+    let brand = platform(catalog::system_name(system)).map_or(c.glow, |p| brand(&p));
     theme::legible(brand, c.canvas, 3.)
 }
 
@@ -576,6 +588,17 @@ fn scaled(png: &[u8], [w, h]: [u32; 2], tone: Tone) -> ColorImage {
     };
     match tone {
         Tone::Mono => mask(&ink(&image)),
+        Tone::Shaded => {
+            let clear = GrayImage::from_fn(image.width(), image.height(), |x, y| {
+                image::Luma([image.get_pixel(x, y)[3]])
+            });
+            let (mut tones, cover) = (mask(&ink(&image)), mask(&clear));
+            for (tone, cover) in tones.pixels.iter_mut().zip(cover.pixels) {
+                let v = tone.r().min(cover.a());
+                *tone = Color32::from_rgba_premultiplied(v, v, v, cover.a());
+            }
+            tones
+        }
         Tone::Neutrals => mask(&GrayImage::from_fn(
             image.width(),
             image.height(),
@@ -652,6 +675,22 @@ mod tests {
     }
 
     #[test]
+    fn every_platform_has_a_color_of_its_own() {
+        for lift in [0., LIFT] {
+            let shown = PLATFORMS.map(|(id, .., brand)| {
+                let [r, g, b, _] = brand.lerp_to_gamma(Color32::WHITE, lift).to_array();
+                (id, theme::oklab([r, g, b]))
+            });
+            for (i, (a, x)) in shown.iter().enumerate() {
+                for (b, y) in &shown[..i] {
+                    let apart = (0..3).map(|k| (x[k] - y[k]).powi(2)).sum::<f32>().sqrt();
+                    assert!(apart > 0.06, "{a} and {b}: {apart}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn colored_logos_too_faint_on_a_theme_take_one_color_there() {
         let (dark, light) = (
             Color32::from_rgb(16, 16, 18),
@@ -677,14 +716,14 @@ mod tests {
     }
 
     #[test]
-    fn the_nintendo_64_mark_shades_its_faces_in_one_color() {
+    fn the_nintendo_64_mark_shades_its_faces_in_solid_tones_of_one_color() {
         let n64 = platform("Nintendo 64").unwrap();
-        assert!(!n64.own_colors);
-        let mark = scaled(n64.png, [160, 160], Tone::Mono);
+        assert!(!n64.own_colors && n64.shaded);
+        let mark = scaled(n64.png, [160, 160], Tone::Shaded);
         // The top, left and right faces, as shares of the tint.
-        for share in [1., 0.8, 0.55] {
+        for share in [1., 0.72, 0.45] {
             let ink = (255. * share) as u8;
-            let near = |p: &&Color32| p.a().abs_diff(ink) < 4;
+            let near = |p: &&Color32| p.a() == 255 && p.r().abs_diff(ink) < 4;
             assert!(mark.pixels.iter().filter(near).count() > 1000, "{share}");
         }
         assert_eq!(mark.pixels[0].a(), 0);
@@ -796,7 +835,7 @@ mod tests {
 
         let marks = Marks::new(custom);
         let n64 = marks.custom(platform("Nintendo 64").unwrap());
-        assert!(n64.own_colors && n64.full_colors);
+        assert!(n64.own_colors && n64.full_colors && !n64.shaded);
         assert_eq!(size(n64.png), (20, 10));
         let bundled = platform("Nintendo 64").unwrap();
         assert!(!bundled.own_colors && bundled.full_colors);
