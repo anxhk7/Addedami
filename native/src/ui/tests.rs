@@ -4934,3 +4934,49 @@ fn select_and_v_switch_the_view_from_an_open_menu() {
     assert_eq!(ui.app.layout(), Carousel);
     assert!(!Popup::is_any_open(&ui.ctx));
 }
+
+#[test]
+fn favorite_and_details_work_from_a_games_open_menu_but_not_the_librarys() {
+    let size = vec2(1180., 760.);
+    let mut ui = Preview::new();
+    ui.frame_at(size, vec![]);
+    pad(&mut ui, size, Action::Right);
+    let index = ui.app.visible[ui.app.cursor.pos];
+    let name = ui.app.lib.games[index].name.clone();
+    let favorite = |ui: &mut Preview| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ui.app.scan.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+            ui.frame_at(size, vec![]);
+        }
+        let problem = ui.app.toasts.problem();
+        assert!(problem.is_none(), "{problem:?}");
+        let game = ui.app.lib.games.iter().find(|g| g.name == name);
+        game.unwrap().favorite
+    };
+    let before = favorite(&mut ui);
+
+    // The library's menu has no such rows.
+    settle(&mut ui, size, Action::LibraryMenu, "library menu");
+    pad(&mut ui, size, Action::Favorite);
+    pad(&mut ui, size, Action::Details);
+    assert!(Popup::is_any_open(&ui.ctx) && ui.app.details.is_none());
+    assert_eq!(favorite(&mut ui), before);
+    settle(&mut ui, size, Action::LibraryMenu, "close it");
+
+    // X on a controller, then F on the keyboard.
+    settle(&mut ui, size, Action::Menu, "game menu");
+    pad(&mut ui, size, Action::Favorite);
+    assert_ne!(favorite(&mut ui), before);
+    assert!(!Popup::is_any_open(&ui.ctx));
+    settle(&mut ui, size, Action::Menu, "game menu");
+    ui.press(Key::F);
+    assert_eq!(favorite(&mut ui), before);
+
+    settle(&mut ui, size, Action::Menu, "game menu");
+    ui.press(Key::I);
+    let details = ui.app.details.as_ref().expect("Details opened");
+    assert_eq!(ui.app.lib.games[details.index].name, name);
+    assert!(!Popup::is_any_open(&ui.ctx));
+}

@@ -455,6 +455,11 @@ impl App {
         }
     }
 
+    /// Whether `action`'s key or button was pressed over this menu.
+    fn take_shortcut(&mut self, action: Action) -> bool {
+        self.menu_shortcut.take_if(|a| *a == action).is_some()
+    }
+
     /// What most visits to a game's menu are for, then the rest a level down.
     fn game_menu(&mut self, ui: &mut Ui, index: usize, actions: &mut GameActions) {
         let game = &self.lib.games[index];
@@ -470,10 +475,8 @@ impl App {
             actions.clicked = Some(index);
             ui.close();
         }
-        if self
-            .row(ui, Some("info"), "Details…", Tail::Key("I"))
-            .clicked()
-        {
+        let details = self.row(ui, Some("info"), "Details…", Tail::Key("I"));
+        if details.clicked() || self.take_shortcut(Action::Details) {
             actions.inspect = Some(index);
             ui.close();
         }
@@ -483,7 +486,8 @@ impl App {
         } else {
             ("star", "Add to favorites")
         };
-        if self.row(ui, Some(icon), favorite, Tail::Key("F")).clicked() {
+        let row = self.row(ui, Some(icon), favorite, Tail::Key("F"));
+        if row.clicked() || self.take_shortcut(Action::Favorite) {
             let game = &self.lib.games[index];
             let mut edits = game.edits.clone();
             edits.favorite = Some(!game.favorite);

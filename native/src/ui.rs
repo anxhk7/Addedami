@@ -154,6 +154,8 @@ pub struct App {
     menu_focus: Option<Id>,
     /// An arrow, Home or End for Options, set aside before egui sees it.
     menu_step: Option<Action>,
+    /// Favorite or Details pressed over a menu, for the row that shows it.
+    menu_shortcut: Option<Action>,
     /// Options was drawn last frame, so keys and buttons go to it.
     menu_shown: bool,
     /// Back was pressed on Options' first level.
@@ -312,6 +314,7 @@ impl App {
             menu_return: Vec::new(),
             menu_focus: None,
             menu_step: None,
+            menu_shortcut: None,
             menu_shown: false,
             menu_close: false,
             focus_menu: false,
