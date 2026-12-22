@@ -541,6 +541,13 @@ or right, press **Enter** or **A** to open it, then move up to its games.
 Press **Ctrl+F** to search. **Enter** or **Down** leaves the search field and
 selects a result. Press **Enter** again to play.
 
+With a controller, **Y** opens an on-screen keyboard. Move with the D-pad
+and press **A** to select a key. The buttons shown on its keys work from
+anywhere: **X** Backspace, **Y** Space, **LB** and **RB** move the cursor,
+the left stick Caps and **Start** Done. Hold **LT** for symbols or **RT** for
+accents. **Done** or **B** goes to the results; **B** on the results clears
+the search. Spaces alone are not kept as a search.
+
 With a controller, the triggers wait for an open dialog, menu or text
 field, and **RT** in Settings returns to the same game, platform and
 scroll position. A trigger counts once per pull, however long it is held.

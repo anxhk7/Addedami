@@ -24,9 +24,17 @@ impl App {
         let blocked = self.obstructed(ctx);
         let focused = ctx.memory(|m| m.focused());
         let search = focused == Some(Id::new(SEARCH));
+        // A click elsewhere or a dialog took the field: the keypad goes with it.
+        if !search {
+            self.close_keypad();
+        }
         let trust = self.confirm.is_some();
         let keyboard = !blocked && (trust || focused.is_none());
         self.input.read(raw, &mut self.cursor, keyboard);
+        let held = self.input.triggers();
+        if let Some(keys) = self.keypad.as_mut() {
+            keys.page = keypad::page(held);
+        }
         if blocked && self.menu_shown && Popup::is_any_open(ctx) {
             return self.menu_controls(ctx, raw);
         }
@@ -101,6 +109,49 @@ impl App {
             return;
         }
         if search && raw.focused && !trust {
+            // Typing on a real keyboard hands the field back to it, caret
+            // and all. Not tidied: the user is still writing.
+            let typing = raw
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Text(_) | Event::Key { pressed: true, .. }));
+            if typing {
+                self.keypad = None;
+            }
+            if let Some(mut keys) = self.keypad
+                && let Some(action) = self.input.pending.take()
+            {
+                let key = if action == Action::Accept {
+                    Some(keys.selected())
+                } else {
+                    keypad::button(action)
+                };
+                self.keypad_pressed = ctx.input(|i| i.time);
+                let caret = caret(ctx, &self.query);
+                let effect = match key {
+                    Some(key) => keys.press(key, &mut self.query, caret),
+                    None => {
+                        keys.step(action);
+                        keypad::Effect::Nothing
+                    }
+                };
+                match effect {
+                    keypad::Effect::Typed(at) => {
+                        self.filter_games();
+                        set_caret(ctx, at);
+                    }
+                    keypad::Effect::Caret(at) => set_caret(ctx, at),
+                    _ => {}
+                }
+                // Done keeps the results; Back on the library clears them.
+                if effect == keypad::Effect::Done || action == Action::Back {
+                    self.close_keypad();
+                    ctx.memory_mut(|m| m.surrender_focus(Id::new(SEARCH)));
+                    self.cursor.grid();
+                } else {
+                    self.keypad = Some(keys);
+                }
+            }
             let mut leave = None;
             raw.events.retain(|event| {
                 if let Event::Key {
@@ -119,6 +170,7 @@ impl App {
             if leave.is_some() || self.input.pending.is_some() {
                 let cancel = leave == Some(true) || self.input.pending == Some(Action::Back);
                 self.input.pending = None;
+                self.close_keypad();
                 ctx.memory_mut(|m| m.surrender_focus(Id::new(SEARCH)));
                 if cancel {
                     self.query.clear();
@@ -133,6 +185,14 @@ impl App {
             && let Some(id) = focused
         {
             ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+    }
+
+    /// Closes the keypad. Spaces it left are tidied, so spaces alone are no
+    /// search when it opens again.
+    fn close_keypad(&mut self) {
+        if self.keypad.take().is_some() && keypad::normalize(&mut self.query) {
+            self.filter_games();
         }
     }
 
@@ -280,6 +340,11 @@ impl App {
             }
             Search => {
                 ctx.memory_mut(|m| m.request_focus(Id::new(SEARCH)));
+                if self.cursor.gamepad {
+                    self.keypad = Some(keypad::Keypad::default());
+                    self.keypad_pressed = ctx.input(|i| i.time);
+                    set_caret(ctx, self.query.chars().count());
+                }
                 return;
             }
             Next | Previous => {
@@ -402,6 +467,10 @@ impl App {
         };
         // Only what is worth knowing at a glance; the rest is in Options.
         let mut hints = vec![];
+        // The keypad shows its own.
+        if self.keypad.is_some() {
+            return;
+        }
         if self.cursor.area == Area::Toast {
             if let Some(label) = self.toasts.focused_label() {
                 hints.push((key("Enter", Pad::South), label));
@@ -505,6 +574,24 @@ fn arrow_or_enter(action: Action) -> Option<Key> {
         Action::Accept => Key::Enter,
         _ => return None,
     })
+}
+
+/// Where the keypad types in the search field: a character index.
+pub(super) fn caret(ctx: &Context, query: &str) -> usize {
+    let len = query.chars().count();
+    egui::text_edit::TextEditState::load(ctx, Id::new(SEARCH))
+        .and_then(|state| state.cursor.char_range())
+        .map_or(len, |range| range.primary.index.min(len))
+}
+
+fn set_caret(ctx: &Context, index: usize) {
+    let id = Id::new(SEARCH);
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let at = egui::text::CCursor::new(index);
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(at)));
+    state.store(ctx, id);
 }
 
 /// Presses and releases `key` as if typed, for egui to handle this frame.

@@ -1352,6 +1352,82 @@ fn keyboard_moves_between_real_grid_bar_and_platforms() {
 }
 
 #[test]
+fn a_controller_types_a_search_on_the_keypad_and_done_keeps_the_results() {
+    let mut ui = Preview::new();
+    let size = vec2(800., 540.);
+    pad(&mut ui, size, Action::Search);
+    assert!(ui.app.keypad.is_some());
+    assert!(ui.ctx.memory(|m| m.has_focus(Id::new(SEARCH))));
+    // From Q: down to A, right to F; up to R, right to I.
+    for action in [Action::Down, Action::Right, Action::Right, Action::Right] {
+        pad(&mut ui, size, action);
+    }
+    pad(&mut ui, size, Action::Accept);
+    for action in [
+        Action::Up,
+        Action::Right,
+        Action::Right,
+        Action::Right,
+        Action::Right,
+    ] {
+        pad(&mut ui, size, action);
+    }
+    pad(&mut ui, size, Action::Accept);
+    assert_eq!(ui.app.query, "fi");
+    assert_eq!(ui.app.visible.len(), 1);
+    let caret = egui::text_edit::TextEditState::load(&ui.ctx, Id::new(SEARCH))
+        .and_then(|state| state.cursor.char_range())
+        .unwrap();
+    assert_eq!(caret.primary.index, 2);
+    // LB moves the caret, Y types a space there and X deletes it again.
+    pad(&mut ui, size, Action::Previous);
+    pad(&mut ui, size, Action::Search);
+    assert_eq!(ui.app.query, "f i");
+    pad(&mut ui, size, Action::Favorite);
+    assert_eq!(ui.app.query, "fi");
+    pad(&mut ui, size, Action::LeftStick);
+    pad(&mut ui, size, Action::Accept);
+    assert_eq!(ui.app.query, "fIi");
+    pad(&mut ui, size, Action::Favorite);
+    // Start is Done: the results stay.
+    pad(&mut ui, size, Action::Menu);
+    assert!(ui.app.keypad.is_none());
+    assert!(!ui.ctx.memory(|m| m.has_focus(Id::new(SEARCH))));
+    assert_eq!(ui.app.cursor.area, Area::Grid);
+    assert_eq!((ui.app.query.as_str(), ui.app.visible.len()), ("fi", 1));
+    pad(&mut ui, size, Action::Back);
+    assert!(ui.app.query.is_empty());
+    assert_eq!(ui.app.visible.len(), 41);
+    // Spaces alone are no search once the keypad closes.
+    for _ in 0..4 {
+        pad(&mut ui, size, Action::Search);
+    }
+    assert_eq!(ui.app.query, "   ");
+    pad(&mut ui, size, Action::Back);
+    assert!(ui.app.keypad.is_none() && ui.app.query.is_empty());
+    // Symbols show only while LT is held.
+    pad(&mut ui, size, Action::Search);
+    ui.app.input.test_triggers = (true, false);
+    ui.frame_at(size, vec![]);
+    assert_eq!(ui.app.keypad.unwrap().page, keypad::Page::Symbols);
+    ui.app.input.test_triggers = (false, false);
+    ui.frame_at(size, vec![]);
+    assert_eq!(ui.app.keypad.unwrap().page, keypad::Page::Letters);
+    // A real keyboard takes over the field and its caret.
+    ui.frame_at(size, vec![Event::Text("f".into())]);
+    assert!(ui.app.keypad.is_none());
+    assert!(ui.ctx.memory(|m| m.has_focus(Id::new(SEARCH))));
+    assert_eq!(ui.app.query, "f");
+    // A click elsewhere takes the field and the keypad with it.
+    pad(&mut ui, size, Action::Back);
+    pad(&mut ui, size, Action::Search);
+    assert!(ui.app.keypad.is_some());
+    ui.click(size, pos2(size.x / 2., 20.));
+    ui.frame_at(size, vec![]);
+    assert!(ui.app.keypad.is_none());
+}
+
+#[test]
 fn search_owns_typing_and_enter_transfers_to_results_without_launching() {
     let mut ui = Preview::new();
     ui.press(Key::End);

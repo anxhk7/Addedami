@@ -263,12 +263,14 @@ const ICONS: [Bundled; 38] = images!["icons":
 ];
 
 /// Kenney's controller buttons, by the names in the pack.
-const GLYPHS: [Bundled; 30] = images!["glyphs":
+const GLYPHS: [Bundled; 36] = images!["glyphs":
     "playstation5_button_create"
     "playstation5_button_options"
     "playstation_button_circle"
     "playstation_button_cross"
+    "playstation_button_l3"
     "playstation_button_square"
+    "playstation_button_triangle"
     "playstation_trigger_l1_alternative"
     "playstation_trigger_l2_alternative"
     "playstation_trigger_r1_alternative"
@@ -276,12 +278,14 @@ const GLYPHS: [Bundled; 30] = images!["glyphs":
     "switch_buttons_down"
     "switch_buttons_left"
     "switch_buttons_right"
+    "switch_buttons_up"
     "switch_button_a"
     "switch_button_b"
     "switch_button_l"
     "switch_button_minus"
     "switch_button_plus"
     "switch_button_r"
+    "switch_button_x"
     "switch_button_y"
     "switch_button_zl"
     "switch_button_zr"
@@ -290,7 +294,9 @@ const GLYPHS: [Bundled; 30] = images!["glyphs":
     "xbox_button_menu"
     "xbox_button_view"
     "xbox_button_x"
+    "xbox_button_y"
     "xbox_lb"
+    "xbox_ls"
     "xbox_lt"
     "xbox_rb"
     "xbox_rt"
