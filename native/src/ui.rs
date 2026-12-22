@@ -1752,23 +1752,29 @@ impl App {
         }
     }
 
-    /// One backdrop behind the header, library and bar, lit faintly in the
-    /// open platform's color.
+    /// The open platform's color, or the app's own in Settings and on pages
+    /// that aren't a platform's.
+    fn backdrop_tint(&self) -> Color32 {
+        match self.platform_mark(self.scope.platform()) {
+            Some(bar::Mark::Platform(platform)) if self.settings.is_none() => {
+                logos::brand(&platform)
+            }
+            _ => colors().ambient,
+        }
+    }
+
+    /// One backdrop behind the header, library and bar, lit faintly.
     fn backdrop(&mut self, ctx: &Context) {
         let c = colors();
         let screen = ctx.content_rect();
         let p = ctx.layer_painter(LayerId::background());
         theme::paint_vertical_gradient(&p, screen, c.canvas_top, c.canvas_bottom);
-        let tint = match self.platform_mark(self.scope.platform()) {
-            Some(bar::Mark::Platform(platform)) => logos::brand_or(&platform, c.ambient),
-            _ => c.ambient,
-        };
         theme::paint_radial_glow(
             &p,
             pos2(screen.center().x, screen.top() + header::HEADER_HEIGHT),
             screen.width() * 0.62,
             screen.height() * 0.5,
-            tint.gamma_multiply(0.16),
+            self.backdrop_tint().gamma_multiply(0.16),
         );
     }
 

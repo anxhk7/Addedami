@@ -646,7 +646,7 @@ pub(super) fn legible(color: Color32, behind: Color32, ratio: f32) -> Color32 {
 
 // Oklab, where equal lightness looks equally light in every hue.
 // https://bottosson.github.io/posts/oklab/
-fn oklab(color: [u8; 3]) -> [f32; 3] {
+pub(super) fn oklab(color: [u8; 3]) -> [f32; 3] {
     let [r, g, b] = color.map(ecolor::linear_f32_from_gamma_u8);
     let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
     let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();

@@ -4051,6 +4051,19 @@ fn first_row_selection_ring_stays_inside_the_grid_clip_rect() {
 }
 
 #[test]
+fn settings_drops_the_open_platforms_tint() {
+    let mut ui = Preview::new();
+    let plain = ui.app.backdrop_tint();
+    ui.app.open(Scope::Platform("Nintendo 64".into()));
+    let n64 = ui.app.backdrop_tint();
+    assert_ne!(n64, plain);
+    ui.app.settings = Some(SettingsTab::General);
+    assert_eq!(ui.app.backdrop_tint(), plain);
+    ui.app.settings = None;
+    assert_eq!(ui.app.backdrop_tint(), n64);
+}
+
+#[test]
 fn settings_hides_bar_and_search_and_restores_library_state() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);

@@ -36,8 +36,8 @@ The rest are the whole logo, trimmed to its edges, except `n64.png`.
 `n64.png` is made from `n64.svg` in this folder: the 3D N of
 [N64 Logo.svg](https://www.mariowiki.com/File:N64_Logo.svg) from the Super
 Mario Wiki, every face's outline unchanged, without the lettering. Its colors
-are three grays, so the app draws the top, left and right faces as 100%, 80%
-and 55% of one color. The logo is Nintendo's copyrighted artwork and
+are three grays, so the app draws the top, left and right faces as 100%, 72%
+and 45% of one color. The logo is Nintendo's copyrighted artwork and
 trademark; the wiki lists it as fair use, not under a free license.
 
 `n64-controller.svg` is an original drawing made for Addedami, the mark used
