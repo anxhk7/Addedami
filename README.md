@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  A Windows launcher for your emulated games.<br>
+  A Windows launcher for your games and emulators.<br>
   <sub>Pronounced uh-DEAD-uh-me (/əˈdɛdəmi/)</sub>
 </p>
 
@@ -15,12 +15,13 @@
   <a href="native/README.md">Guide</a>
 </p>
 
-Addedami finds installed emulators and their games, shows box art and
-icons, and launches a game from its cover. The Windows x64 app is
-written in Rust. Browse by console, search with **Ctrl+F**, or pick a
-favorite with an XInput controller.
+Addedami finds your emulators and their games, along with games from
+Steam, Epic Games, GOG, Riot Games and the Microsoft Store. It shows
+their box art and launches a game from its cover. Browse by console or
+store, search with **Ctrl+F**, or use an XInput controller. The Windows
+x64 app is written in Rust.
 
-![Addedami showing a sample library with ten covers, console filters and search](docs/readme/native-grid.png)
+![Addedami showing a sample library as a grid of covers, with the console bar along the bottom](docs/readme/native-grid.png)
 
 ## Try it
 
@@ -30,12 +31,13 @@ favorite with an XInput controller.
    installer is unsigned. Open **Addedami** from Start. It checks for
    updates when it starts and offers to restart into a new version.
 2. Bring your own emulators and games. Addedami checks common install
-   locations, emulator settings and nearby game folders. Open **Emulators
-   & folders** to add more paths or resolve uncertain matches.
-3. Choose a console or search by title. Click a cover, press **Enter**
-   or press **A** to play. Verify the detected emulator path before
-   trusting it. Right-click a cover to inspect the launch, choose artwork
-   or edit the title.
+   locations, emulator settings and nearby game folders. Open **Settings →
+   Library** to add games and programs or resolve uncertain matches, and
+   **Settings → Emulators** to add an emulator or its games folder.
+3. Choose a console in the bottom bar or search by title. Click a cover, press
+   **Enter** or press **A** to play. Verify the detected emulator path before
+   trusting it. Right-click a cover to inspect the launch, choose artwork or
+   edit the title.
 
 **Coming from the preview or 0.3.0?** Uninstall **Addedami Native
 Preview** first; its library carries over. A 0.3.0 library can be
@@ -55,22 +57,23 @@ These are recognized file types. Gameplay compatibility depends on
 the game and emulator. For shared formats such as `.iso`, use **Review
 matches** to resolve an uncertain match.
 
-**Multi-disc games (beta 2)** share one card when their filenames have
-matching disc numbers in sequence. You can also drop an existing `.m3u`
-playlist onto the library. See [disc naming and playlist examples](native/README.md#play-multi-disc-games-beta-2).
+**Multi-disc games** share one card when their filenames have matching disc
+numbers in sequence. You can also drop an existing `.m3u` playlist onto the
+library. See [disc naming and playlist
+examples](native/README.md#play-multi-disc-games).
 
-**Compressed ROMs (beta 2)** appear as individual game cards when you
+**Compressed ROMs** appear as individual game cards when you
 drop a ZIP or 7z onto the library or scan a games folder. See
-[archive support and limits](native/README.md#play-compressed-roms-beta-2).
+[archive support and limits](native/README.md#play-compressed-roms).
 
-**[Launch settings](native/README.md#set-launch-options-for-a-game-beta-2) (beta 2)**
+**[Launch settings](native/README.md#set-launch-options-for-a-game)**
 remember display and boot preferences on supported emulators and custom
 arguments for each game and emulator or RetroArch core.
 
-**RetroArch (beta 2)** detects installed cores and uses compatible
-system playlist defaults. Right-click a game and
-select **Choose console & emulator** to save a specific core. See
-[RetroArch setup and matching](native/README.md#use-retroarch-cores-beta-2).
+**RetroArch** support detects installed cores and uses compatible
+system playlist defaults. Right-click a game and select **Manage →
+Choose console & emulator** to save a specific core. See
+[RetroArch setup and matching](native/README.md#use-retroarch-cores).
 
 ### Nintendo
 
