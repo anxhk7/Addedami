@@ -1,29 +1,36 @@
-//! Controller prompts with the controller's own button names and symbols,
-//! drawn as shapes so they stay sharp at any display scale.
+//! Input prompts: the controller's own buttons, and keys as key caps.
 use super::*;
-use crate::{navigation::MICROSOFT, store::Buttons};
+use crate::{
+    navigation::{MICROSOFT, NINTENDO, SONY},
+    store::Buttons,
+};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Family {
     Xbox,
     PlayStation,
     Nintendo,
-    /// Shapes that name no brand, for controllers Windows can't tell apart.
+    /// Face buttons by place, for controllers Windows can't tell apart.
     Neutral,
 }
 
 impl Family {
     /// XInput presents every controller as an Xbox one, and PlayStation and
     /// Nintendo controllers reach it only through tools that mimic one. So
-    /// only a Microsoft vendor ID means Xbox; anything else gets neutral
-    /// shapes until the user picks a family in Settings.
+    /// only the maker's vendor ID names a family; anything else gets neutral
+    /// shapes until the user picks one in Settings.
     pub(super) fn of(buttons: Buttons, vendor: Option<u16>) -> Self {
         match buttons {
             Buttons::Xbox => Self::Xbox,
             Buttons::PlayStation => Self::PlayStation,
             Buttons::Nintendo => Self::Nintendo,
-            Buttons::Automatic if vendor == Some(MICROSOFT) => Self::Xbox,
-            Buttons::Automatic => Self::Neutral,
+            Buttons::Automatic => match vendor {
+                Some(MICROSOFT) => Self::Xbox,
+                Some(SONY) => Self::PlayStation,
+                Some(NINTENDO) => Self::Nintendo,
+                _ => Self::Neutral,
+            },
         }
     }
 }
@@ -47,205 +54,81 @@ pub(super) enum Pad {
     RightTrigger,
 }
 
-/// How wide a glyph `height` tall is.
-pub(super) fn width(pad: Pad, height: f32) -> f32 {
-    match pad {
-        Pad::LeftBumper | Pad::RightBumper | Pad::LeftTrigger | Pad::RightTrigger => height * 1.6,
-        _ => height,
+/// The side of the square a prompt is drawn in, and the height of a key cap.
+pub(super) const SIZE: f32 = 22.;
+
+/// The bundled drawing of `pad` as `family` shows it.
+fn id(family: Family, pad: Pad) -> &'static str {
+    use Family::*;
+    match (pad, family) {
+        (Pad::South, Xbox) => "xbox_button_a",
+        (Pad::South, PlayStation) => "playstation_button_cross",
+        (Pad::South, Nintendo) => "switch_button_b",
+        (Pad::South, Neutral) => "switch_buttons_down",
+        (Pad::East, Xbox) => "xbox_button_b",
+        (Pad::East, PlayStation) => "playstation_button_circle",
+        (Pad::East, Nintendo) => "switch_button_a",
+        (Pad::East, Neutral) => "switch_buttons_right",
+        (Pad::West, Xbox) => "xbox_button_x",
+        (Pad::West, PlayStation) => "playstation_button_square",
+        (Pad::West, Nintendo) => "switch_button_y",
+        (Pad::West, Neutral) => "switch_buttons_left",
+        // Controllers made for XInput carry the Xbox layout's other buttons.
+        (Pad::Start, Xbox | Neutral) => "xbox_button_menu",
+        (Pad::Start, PlayStation) => "playstation5_button_options",
+        (Pad::Start, Nintendo) => "switch_button_plus",
+        (Pad::Select, Xbox | Neutral) => "xbox_button_view",
+        (Pad::Select, PlayStation) => "playstation5_button_create",
+        (Pad::Select, Nintendo) => "switch_button_minus",
+        (Pad::LeftBumper, Xbox | Neutral) => "xbox_lb",
+        (Pad::LeftBumper, PlayStation) => "playstation_trigger_l1_alternative",
+        (Pad::LeftBumper, Nintendo) => "switch_button_l",
+        (Pad::RightBumper, Xbox | Neutral) => "xbox_rb",
+        (Pad::RightBumper, PlayStation) => "playstation_trigger_r1_alternative",
+        (Pad::RightBumper, Nintendo) => "switch_button_r",
+        (Pad::LeftTrigger, Xbox | Neutral) => "xbox_lt",
+        (Pad::LeftTrigger, PlayStation) => "playstation_trigger_l2_alternative",
+        (Pad::LeftTrigger, Nintendo) => "switch_button_zl",
+        (Pad::RightTrigger, Xbox | Neutral) => "xbox_rt",
+        (Pad::RightTrigger, PlayStation) => "playstation_trigger_r2_alternative",
+        (Pad::RightTrigger, Nintendo) => "switch_button_zr",
     }
 }
 
-/// Draws `pad` as `family` shows it, centered in `rect`.
-pub(super) fn paint(p: &Painter, rect: Rect, family: Family, pad: Pad, color: Color32) {
-    let h = rect.height().min(rect.width());
-    let c = rect.center();
-    let stroke = Stroke::new((h / 14.).max(1.2), color);
-    let r = h / 2. - stroke.width / 2.;
-    let letter = |text: &str| {
-        p.text(
-            c,
-            Align2::CENTER_CENTER,
-            text,
-            theme::semibold(h * 0.5),
-            color,
-        );
-    };
-    match pad {
-        Pad::LeftBumper | Pad::RightBumper => {
-            let left = pad == Pad::LeftBumper;
-            let body =
-                Rect::from_center_size(c, vec2(width(pad, h), h * 0.78)).shrink(stroke.width / 2.);
-            // A shoulder button is rounder on its outer top corner.
-            let round = h * 0.36;
-            let corners = CornerRadius {
-                nw: if left { round } else { h * 0.14 } as u8,
-                ne: if left { h * 0.14 } else { round } as u8,
-                sw: (h * 0.14) as u8,
-                se: (h * 0.14) as u8,
-            };
-            p.rect_stroke(body, corners, stroke, StrokeKind::Middle);
-            let text = match (family, left) {
-                (Family::Xbox, true) => "LB",
-                (Family::Xbox, false) => "RB",
-                (Family::PlayStation, true) => "L1",
-                (Family::PlayStation, false) => "R1",
-                (_, true) => "L",
-                (_, false) => "R",
-            };
-            p.text(
-                c,
-                Align2::CENTER_CENTER,
-                text,
-                theme::semibold(h * 0.42),
-                color,
-            );
-        }
-        Pad::LeftTrigger | Pad::RightTrigger => {
-            let left = pad == Pad::LeftTrigger;
-            let body =
-                Rect::from_center_size(c, vec2(width(pad, h), h * 0.86)).shrink(stroke.width / 2.);
-            // A trigger is round across its whole top, unlike a shoulder button.
-            let corners = CornerRadius {
-                nw: (h * 0.4) as u8,
-                ne: (h * 0.4) as u8,
-                sw: (h * 0.14) as u8,
-                se: (h * 0.14) as u8,
-            };
-            p.rect_stroke(body, corners, stroke, StrokeKind::Middle);
-            let text = match (family, left) {
-                (Family::PlayStation, true) => "L2",
-                (Family::PlayStation, false) => "R2",
-                (Family::Nintendo, true) => "ZL",
-                (Family::Nintendo, false) => "ZR",
-                (_, true) => "LT",
-                (_, false) => "RT",
-            };
-            p.text(
-                c + vec2(0., h * 0.03),
-                Align2::CENTER_CENTER,
-                text,
-                theme::semibold(h * 0.46),
-                color,
-            );
-        }
-        Pad::Select => {
-            // Two overlapping windows, as on the View button.
-            let windows = |p: &Painter| {
-                let size = vec2(h * 0.3, h * 0.24);
-                let back = Rect::from_min_size(c + vec2(-h * 0.2, -h * 0.17), size);
-                p.rect_stroke(back, 1, stroke, StrokeKind::Middle);
-                p.rect_filled(back.translate(vec2(h * 0.1, h * 0.1)), 1, color);
-            };
-            match family {
-                Family::Xbox => {
-                    p.circle_stroke(c, r, stroke);
-                    windows(p);
-                }
-                Family::PlayStation => {
-                    // Create: a small pill with a burst of three strokes.
-                    let pill = Rect::from_center_size(c, vec2(h * 0.62, h * 0.92));
-                    p.rect_stroke(pill, (h * 0.3) as u8, stroke, StrokeKind::Middle);
-                    let base = c + vec2(0., h * 0.16);
-                    for dx in [-0.13, 0., 0.13] {
-                        let tip = c + vec2(h * dx, -h * 0.16);
-                        p.line_segment([base, tip], stroke);
-                    }
-                }
-                Family::Nintendo => {
-                    p.circle_stroke(c, r, stroke);
-                    let arm = h * 0.22;
-                    p.line_segment([c - vec2(arm, 0.), c + vec2(arm, 0.)], stroke);
-                }
-                Family::Neutral => {
-                    let square = Rect::from_center_size(c, Vec2::splat(2. * r));
-                    p.rect_stroke(square, (h * 0.22) as u8, stroke, StrokeKind::Middle);
-                    windows(p);
-                }
-            }
-        }
-        Pad::Start => {
-            let lines = |half: f32, gap: f32| {
-                for dy in [-gap, 0., gap] {
-                    p.line_segment([c + vec2(-half, dy), c + vec2(half, dy)], stroke);
-                }
-            };
-            match family {
-                Family::Xbox => {
-                    p.circle_stroke(c, r, stroke);
-                    lines(h * 0.2, h * 0.16);
-                }
-                Family::PlayStation => {
-                    // Options: a small pill with three lines, as on the DualSense.
-                    let pill = Rect::from_center_size(c, vec2(h * 0.62, h * 0.92));
-                    p.rect_stroke(pill, (h * 0.3) as u8, stroke, StrokeKind::Middle);
-                    lines(h * 0.13, h * 0.14);
-                }
-                Family::Nintendo => {
-                    p.circle_stroke(c, r, stroke);
-                    let arm = h * 0.22;
-                    p.line_segment([c - vec2(arm, 0.), c + vec2(arm, 0.)], stroke);
-                    p.line_segment([c - vec2(0., arm), c + vec2(0., arm)], stroke);
-                }
-                Family::Neutral => {
-                    let square = Rect::from_center_size(c, Vec2::splat(2. * r));
-                    p.rect_stroke(square, (h * 0.22) as u8, stroke, StrokeKind::Middle);
-                    lines(h * 0.2, h * 0.16);
-                }
-            }
-        }
-        Pad::South | Pad::East | Pad::West => match family {
-            Family::Neutral => {
-                // Four buttons in a diamond with the one to press filled.
-                let d = h * 0.29;
-                let dot = h * 0.13;
-                for (at, offset) in [
-                    (Pad::South, vec2(0., d)),
-                    (Pad::East, vec2(d, 0.)),
-                    (Pad::West, vec2(-d, 0.)),
-                    (Pad::Start, vec2(0., -d)),
-                ] {
-                    if at == pad {
-                        p.circle_filled(c + offset, dot * 1.25, color);
-                    } else {
-                        p.circle_stroke(c + offset, dot, Stroke::new(stroke.width * 0.8, color));
-                    }
-                }
-            }
-            Family::Xbox => {
-                p.circle_stroke(c, r, stroke);
-                letter(match pad {
-                    Pad::South => "A",
-                    Pad::East => "B",
-                    _ => "X",
-                });
-            }
-            Family::Nintendo => {
-                p.circle_stroke(c, r, stroke);
-                letter(match pad {
-                    Pad::South => "B",
-                    Pad::East => "A",
-                    _ => "Y",
-                });
-            }
-            Family::PlayStation => {
-                p.circle_stroke(c, r, stroke);
-                let s = h * 0.19;
-                match pad {
-                    Pad::South => {
-                        p.line_segment([c - vec2(s, s), c + vec2(s, s)], stroke);
-                        p.line_segment([c + vec2(-s, s), c + vec2(s, -s)], stroke);
-                    }
-                    Pad::East => {
-                        p.circle_stroke(c, s * 1.05, stroke);
-                    }
-                    _ => {
-                        let square = Rect::from_center_size(c, Vec2::splat(s * 1.9));
-                        p.rect_stroke(square, 1, stroke, StrokeKind::Middle);
-                    }
-                }
-            }
-        },
-    }
+/// Draws `pad` as `family` shows it, in a square of `size` around `center`.
+pub(super) fn paint(
+    marks: &mut logos::Marks,
+    p: &Painter,
+    center: Pos2,
+    size: f32,
+    (family, pad): (Family, Pad),
+    color: Color32,
+) {
+    let (key, png) = logos::glyph_png(id(family, pad));
+    let at = Rect::from_center_size(center, Vec2::splat(size));
+    let (align, tone) = (Align2::CENTER_CENTER, logos::Tone::Mono);
+    marks.paint(p, key, png, at, align, tone, color);
+}
+
+/// A key's name, laid out for `keycap`, and the width of its cap.
+pub(super) fn key_name(p: &Painter, key: &str, color: Color32) -> (Arc<Galley>, f32) {
+    let name = p.layout_no_wrap(key.into(), theme::semibold(12.), color);
+    let width = (name.size().x + 13.).max(SIZE);
+    (name, width)
+}
+
+/// A keyboard key around `center`, in the weight of the controller glyphs.
+pub(super) fn keycap(p: &Painter, center: Pos2, (name, width): (Arc<Galley>, f32), color: Color32) {
+    let cap = theme::snap_rect(p, Rect::from_center_size(center, vec2(width, SIZE)));
+    p.rect(
+        cap,
+        6,
+        color.gamma_multiply(0.06),
+        Stroke::new(1.2_f32, color.gamma_multiply(0.55)),
+        StrokeKind::Inside,
+    );
+    let at = theme::snap_pos(p, cap.center() - name.size() / 2.);
+    p.galley(at, name, color);
 }
 
 #[cfg(test)]
@@ -253,10 +136,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_microsoft_controller_gets_xbox_prompts_unless_chosen() {
+    fn a_controller_gets_its_makers_prompts_unless_others_are_chosen() {
         assert_eq!(
             Family::of(Buttons::Automatic, Some(MICROSOFT)),
             Family::Xbox
+        );
+        assert_eq!(
+            Family::of(Buttons::Automatic, Some(SONY)),
+            Family::PlayStation
+        );
+        assert_eq!(
+            Family::of(Buttons::Automatic, Some(NINTENDO)),
+            Family::Nintendo
         );
         // Steam Input's virtual controller, a third-party pad, or no answer.
         for vendor in [Some(0x28de), Some(0x20d6), None] {
@@ -267,5 +158,36 @@ mod tests {
             Family::PlayStation
         );
         assert_eq!(Family::of(Buttons::Nintendo, None), Family::Nintendo);
+    }
+
+    #[test]
+    fn every_button_has_a_drawing_and_select_is_each_makers_own() {
+        for family in [
+            Family::Xbox,
+            Family::PlayStation,
+            Family::Nintendo,
+            Family::Neutral,
+        ] {
+            for pad in [
+                Pad::South,
+                Pad::East,
+                Pad::West,
+                Pad::Start,
+                Pad::Select,
+                Pad::LeftBumper,
+                Pad::RightBumper,
+                Pad::LeftTrigger,
+                Pad::RightTrigger,
+            ] {
+                let (_, png) = logos::glyph_png(id(family, pad));
+                assert!(!png.is_empty(), "{family:?} {pad:?}");
+            }
+        }
+        assert_eq!(id(Family::Xbox, Pad::Select), "xbox_button_view");
+        assert_eq!(
+            id(Family::PlayStation, Pad::Select),
+            "playstation5_button_create"
+        );
+        assert_eq!(id(Family::Nintendo, Pad::Select), "switch_button_minus");
     }
 }

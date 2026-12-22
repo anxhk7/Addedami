@@ -148,6 +148,7 @@ impl App {
                 let Event::Key {
                     key,
                     pressed,
+                    repeat,
                     modifiers,
                     ..
                 } = event
@@ -156,6 +157,12 @@ impl App {
                 };
                 if !modifiers.is_none() {
                     return true;
+                }
+                if *key == Key::V {
+                    if *pressed && !repeat {
+                        self.input.pending = Some(ToggleLayout);
+                    }
+                    return false;
                 }
                 let action = match key {
                     Key::ArrowUp => Up,
@@ -184,6 +191,12 @@ impl App {
             Some(Back) => back = true,
             // The button that opened it closes it.
             Some(Menu | LibraryMenu) => self.menu_close = true,
+            // The menu names this button, so it works from there too: the
+            // menu closes and the library switches its view.
+            Some(ToggleLayout) => {
+                self.menu_close = true;
+                self.input.pending = Some(ToggleLayout);
+            }
             _ => {}
         }
         self.menu_step = step;
@@ -430,7 +443,7 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(12., 0.);
                             for (prompt, description) in hints {
-                                hint(ui, prompt, family, description);
+                                hint(ui, &mut self.marks, prompt, family, description);
                             }
                         });
                     });
@@ -445,53 +458,33 @@ enum Prompt {
 }
 
 /// A key or button and what it does.
-fn hint(ui: &mut Ui, prompt: Prompt, family: glyphs::Family, description: &str) {
+fn hint(
+    ui: &mut Ui,
+    marks: &mut logos::Marks,
+    prompt: Prompt,
+    family: glyphs::Family,
+    description: &str,
+) {
     let c = colors();
-    let label = ui
-        .painter()
-        .layout_no_wrap(description.into(), FontId::proportional(13.), c.text);
-    let key = match &prompt {
-        Prompt::Key(key) => Some(ui.painter().layout_no_wrap(
-            (*key).into(),
-            theme::semibold(11.5),
-            c.text,
-        )),
+    let p = ui.painter().clone();
+    let label = p.layout_no_wrap(description.into(), FontId::proportional(13.), c.text);
+    let key = match prompt {
+        Prompt::Key(key) => Some(glyphs::key_name(&p, key, c.text)),
         Prompt::Pad(_) => None,
     };
-    let key_width = match (&prompt, &key) {
-        (Prompt::Pad(pad), _) => glyphs::width(*pad, 20.),
-        (_, Some(key)) => key.size().x + 14.,
-        _ => 0.,
-    };
-    let size = vec2(key_width + 6. + label.size().x, 23.);
+    let width = key.as_ref().map_or(glyphs::SIZE, |(_, width)| *width);
+    let size = vec2(width + 6. + label.size().x, 23.);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let badge = theme::snap_rect(ui.painter(), rect.with_max_x(rect.left() + key_width));
-    let p = ui.painter();
+    let center = rect.left_center() + vec2(width / 2., 0.);
     match (prompt, key) {
         (Prompt::Pad(pad), _) => {
-            let glyph = Rect::from_center_size(badge.center(), vec2(key_width, 20.));
-            glyphs::paint(p, glyph, family, pad, c.text);
+            glyphs::paint(marks, &p, center, glyphs::SIZE, (family, pad), c.text);
         }
-        (_, Some(key)) => {
-            p.rect_stroke(
-                badge,
-                6,
-                Stroke::new(1_f32, c.muted.gamma_multiply(0.6)),
-                StrokeKind::Inside,
-            );
-            p.galley(
-                theme::snap_pos(p, badge.center() - key.size() / 2.),
-                key,
-                c.text,
-            );
-        }
+        (_, Some(key)) => glyphs::keycap(&p, center, key, c.text),
         _ => {}
     }
-    p.galley(
-        theme::snap_pos(p, badge.right_center() + vec2(6., -label.size().y / 2.)),
-        label,
-        c.text.gamma_multiply(0.85),
-    );
+    let at = rect.left_center() + vec2(width + 6., -label.size().y / 2.);
+    p.galley(theme::snap_pos(&p, at), label, c.text.gamma_multiply(0.85));
 }
 
 /// The key a controller's move or A stands for in Settings and dialogs.

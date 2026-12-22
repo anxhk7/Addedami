@@ -89,6 +89,13 @@ impl App {
         glyphs::Family::of(self.buttons, self.input.vendor)
     }
 
+    /// A controller button around `center`, as the controller in use shows it.
+    pub(super) fn glyph(&mut self, p: &Painter, center: Pos2, pad: glyphs::Pad) {
+        let glyph = (self.family(), pad);
+        let ink = colors().text.gamma_multiply(0.85);
+        glyphs::paint(&mut self.marks, p, center, glyphs::SIZE, glyph, ink);
+    }
+
     /// The icon for a page or a kind of program that has no logo.
     pub(super) fn platform_icon(&self, name: &str) -> Option<&'static str> {
         match self.lib.pages.iter().find(|page| page.name == name) {
@@ -222,15 +229,11 @@ impl App {
                     }
                 },
             );
-            // With a controller, RT in the tile's free corner, as LB and RB
-            // flank the platforms.
-            if stop == Stop::Settings && self.cursor.gamepad && self.cursor.area != Area::Mouse {
-                // In the tile's top padding, clear of the gear below it.
-                let h = 16.;
-                let pad = glyphs::Pad::RightTrigger;
-                let w = glyphs::width(pad, h);
-                let at = Rect::from_min_size(tile.right_top() + vec2(-w - 2., 1.), vec2(w, h));
-                glyphs::paint(ui.painter(), at, self.family(), pad, colors().muted);
+            // With a controller, RT beside the gear, as LB and RB flank the
+            // platforms.
+            if stop == Stop::Settings && self.cursor.gamepad {
+                let at = tile.center() + vec2(ICON / 2. + 6. + glyphs::SIZE / 2., 0.);
+                self.glyph(ui.painter(), at, glyphs::Pad::RightTrigger);
             }
             let response = match stop {
                 Stop::Scan => response.on_hover_text(format!("{label}\n{}", self.scan_status())),
@@ -282,8 +285,7 @@ impl App {
     ) -> Option<Stop> {
         let c = colors();
         let gamepad = self.cursor.gamepad;
-        let keys = self.cursor.area != Area::Mouse;
-        let family = self.family();
+        let keys = gamepad || self.cursor.area != Area::Mouse;
         let mut chosen = None;
         let count = self.platforms.len();
         // As many as fit, at most MAX_SHOWN, and an odd number when they scroll
@@ -330,8 +332,7 @@ impl App {
                 } else {
                     glyphs::Pad::RightBumper
                 };
-                let glyph = Rect::from_center_size(badge.center(), vec2(SHOULDER.x, 22.));
-                glyphs::paint(p, glyph, family, pad, c.muted);
+                self.glyph(ui.painter(), badge.center(), pad);
                 if ready && response.clicked() {
                     self.cursor.area = Area::Mouse;
                     self.step_platform(step as isize);
@@ -339,15 +340,8 @@ impl App {
                 continue;
             }
             if keys {
-                // A key cap, as the hints draw keys.
-                let stroke = Stroke::new(1.2_f32, c.muted.gamma_multiply(0.55));
-                p.rect(badge, 7, Color32::TRANSPARENT, stroke, StrokeKind::Inside);
-                let galley = p.layout_no_wrap(label.into(), theme::semibold(12.5), c.muted);
-                p.galley(
-                    theme::snap_pos(p, badge.center() - galley.size() / 2.),
-                    galley,
-                    c.muted,
-                );
+                let ink = c.text.gamma_multiply(0.85);
+                glyphs::keycap(p, badge.center(), glyphs::key_name(p, label, ink), ink);
             } else {
                 // A bare chevron on a tile-high target, lit like a platform tile.
                 let target =

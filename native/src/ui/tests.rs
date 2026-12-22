@@ -4111,7 +4111,7 @@ fn controller_down_in_settings_moves_keyboard_focus() {
 fn controller_buttons_setting_saves_and_survives_a_restart() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
-    ui.app.settings = Some(SettingsTab::General);
+    ui.app.settings = Some(SettingsTab::Appearance);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
     let playstation = text_positions(&frame, "PlayStation")[0];
@@ -4884,7 +4884,7 @@ fn the_library_menu_shows_the_view_button_to_a_controller() {
     let size = vec2(1180., 760.);
     ui.frame_at(size, vec![]);
     ui.frame_at(size, vec![]);
-    pad(&mut ui, size, Action::Right);
+    // The very first press: nothing else has put the mouse aside.
     pad(&mut ui, size, Action::LibraryMenu);
     ui.frame_at(size, vec![]);
     let frame = ui.frame_at(size, vec![]);
@@ -4901,4 +4901,23 @@ fn the_library_menu_shows_the_view_button_to_a_controller() {
     ui.frame_at(size, vec![Event::PointerMoved(pos2(40., 400.))]);
     let frame = ui.frame_at(size, vec![]);
     assert!(key_v(&frame), "the V key missing for the mouse");
+}
+
+#[test]
+fn select_and_v_switch_the_view_from_an_open_menu() {
+    use store::ViewLayout::{Carousel, Grid};
+    let mut ui = Preview::new();
+    let size = vec2(1180., 760.);
+    ui.frame_at(size, vec![]);
+    for (menu, layout) in [(Action::LibraryMenu, Carousel), (Action::Menu, Grid)] {
+        settle(&mut ui, size, menu, "open the menu");
+        assert!(Popup::is_any_open(&ui.ctx));
+        settle(&mut ui, size, Action::ToggleLayout, "Select");
+        assert_eq!(ui.app.layout(), layout);
+        assert!(!Popup::is_any_open(&ui.ctx), "the menu closed");
+    }
+    settle(&mut ui, size, Action::LibraryMenu, "open the menu");
+    ui.press(Key::V);
+    assert_eq!(ui.app.layout(), Carousel);
+    assert!(!Popup::is_any_open(&ui.ctx));
 }

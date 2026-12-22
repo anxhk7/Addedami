@@ -133,12 +133,9 @@ impl App {
         self.icon(&p, "menu", glyph, c.text);
         // With a controller, LT beside it, as LB and RB flank the platforms.
         // Drawn in the header's free space, so nothing moves when it shows.
-        if self.cursor.gamepad && self.cursor.area != Area::Mouse {
-            let h = 22.;
-            let pad = glyphs::Pad::LeftTrigger;
-            let w = glyphs::width(pad, h);
-            let at = Rect::from_center_size(rect.left_center() - vec2(8. + w / 2., 0.), vec2(w, h));
-            glyphs::paint(&p, at, self.family(), pad, c.muted);
+        if self.cursor.gamepad {
+            let at = rect.left_center() - vec2(8. + glyphs::SIZE / 2., 0.);
+            self.glyph(&p, at, glyphs::Pad::LeftTrigger);
         }
         if response.clicked() {
             self.menu_game = false;
@@ -893,19 +890,16 @@ impl App {
         } else {
             (c.muted, c.muted.gamma_multiply(0.55))
         };
+        let key_ink = ink.gamma_multiply(0.85);
         let galley = ui
             .painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(14.5), ink);
         let key = match tail {
-            Tail::Key(key) => Some(ui.painter().layout_no_wrap(
-                key.to_owned(),
-                FontId::proportional(13.),
-                c.muted,
-            )),
+            Tail::Key(key) => Some(glyphs::key_name(ui.painter(), key, key_ink)),
             _ => None,
         };
         let tail_width = match (&tail, &key) {
-            (Tail::Key(_), Some(key)) => key.size().x + 28.,
+            (Tail::Key(_), Some((_, width))) => width + 20.,
             (Tail::Opens, _) => ICON + 20.,
             _ => 0.,
         };
@@ -948,9 +942,7 @@ impl App {
         match (tail, key) {
             // With a controller, its button where it has one; a key it
             // cannot press is left out. The room stays, so nothing moves.
-            (Tail::Key(name), Some(_))
-                if self.cursor.gamepad && self.cursor.area != Area::Mouse =>
-            {
+            (Tail::Key(name), Some(_)) if self.cursor.gamepad => {
                 let pad = match name {
                     "Enter" => Some(glyphs::Pad::South),
                     "F" => Some(glyphs::Pad::West),
@@ -958,17 +950,13 @@ impl App {
                     _ => None,
                 };
                 if let Some(pad) = pad {
-                    let size = 18.;
-                    let at = Rect::from_center_size(
-                        pos2(rect.right() - PAD - size / 2., mid),
-                        Vec2::splat(size),
-                    );
-                    glyphs::paint(&p, at, self.family(), pad, c.muted);
+                    let at = pos2(rect.right() - PAD - glyphs::SIZE / 2., mid);
+                    self.glyph(&p, at, pad);
                 }
             }
             (Tail::Key(_), Some(key)) => {
-                let at = pos2(rect.right() - PAD - key.size().x, mid - key.size().y / 2.);
-                p.galley(theme::snap_pos(&p, at), key, c.muted);
+                let at = pos2(rect.right() - PAD - key.1 / 2., mid);
+                glyphs::keycap(&p, at, key, key_ink);
             }
             (Tail::Opens, _) => {
                 let at = Rect::from_center_size(

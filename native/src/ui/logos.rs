@@ -262,6 +262,44 @@ const ICONS: [Bundled; 38] = images!["icons":
     "check" "trash-2" "circle-check" "triangle-alert" "circle-x" "x"
 ];
 
+/// Kenney's controller buttons, by the names in the pack.
+const GLYPHS: [Bundled; 30] = images!["glyphs":
+    "playstation5_button_create"
+    "playstation5_button_options"
+    "playstation_button_circle"
+    "playstation_button_cross"
+    "playstation_button_square"
+    "playstation_trigger_l1_alternative"
+    "playstation_trigger_l2_alternative"
+    "playstation_trigger_r1_alternative"
+    "playstation_trigger_r2_alternative"
+    "switch_buttons_down"
+    "switch_buttons_left"
+    "switch_buttons_right"
+    "switch_button_a"
+    "switch_button_b"
+    "switch_button_l"
+    "switch_button_minus"
+    "switch_button_plus"
+    "switch_button_r"
+    "switch_button_y"
+    "switch_button_zl"
+    "switch_button_zr"
+    "xbox_button_a"
+    "xbox_button_b"
+    "xbox_button_menu"
+    "xbox_button_view"
+    "xbox_button_x"
+    "xbox_lb"
+    "xbox_lt"
+    "xbox_rb"
+    "xbox_rt"
+];
+
+pub(super) fn glyph_png(id: &str) -> (&'static str, &'static [u8]) {
+    bundled(&GLYPHS, id)
+}
+
 pub(super) fn icon_png(id: &str) -> (&'static str, &'static [u8]) {
     bundled(&ICONS, id)
 }
