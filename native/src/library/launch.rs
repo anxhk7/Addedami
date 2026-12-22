@@ -343,7 +343,7 @@ impl Plan {
                 .spawn()
                 .map_err(|e| match e.raw_os_error() {
                     Some(ERROR_ELEVATION_REQUIRED) => {
-                        "It needs administrator rights, which Addedami can't give it yet.".into()
+                        "It needs administrator rights. Open its menu and choose Manage, then Launch as administrator.".into()
                     }
                     _ => start_error("it", e),
                 })?;
