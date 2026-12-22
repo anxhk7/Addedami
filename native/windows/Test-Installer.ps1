@@ -49,9 +49,19 @@ function Assert-Installed {
     if ($link.TargetPath -ne $app -or $link.WorkingDirectory -ne $folder -or $link.Arguments) {
         throw 'Start menu shortcut is incorrect.'
     }
-    $check = Start-Process -FilePath $app -ArgumentList '--check-migration' -WindowStyle Hidden -PassThru
-    if (-not $check.WaitForExit(30000)) { throw 'Installed migration check timed out.' }
-    if ($check.ExitCode -ne 0) { throw "Installed migration check failed with exit code $($check.ExitCode)." }
+    $errors = [IO.Path]::GetTempFileName()
+    try {
+        $check = Start-Process -FilePath $app -ArgumentList '--check-migration' -WindowStyle Hidden -PassThru -RedirectStandardError $errors
+        # Windows PowerShell only keeps the exit code of a process whose handle was read.
+        $null = $check.Handle
+        if (-not $check.WaitForExit(30000)) { throw 'Installed migration check timed out.' }
+        if ($check.ExitCode -ne 0) {
+            $reason = Get-Content -LiteralPath $errors -Raw -Encoding UTF8
+            throw "Installed migration check failed with exit code $($check.ExitCode). $reason"
+        }
+    } finally {
+        Remove-Item -LiteralPath $errors -ErrorAction SilentlyContinue
+    }
     # Windows or antivirus can hold the exe for a moment after the check exits;
     # the steps that follow lock, replace or delete it.
     Wait-Unlocked
