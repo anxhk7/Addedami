@@ -3116,9 +3116,16 @@ fn several_games_are_selected_removed_and_unhidden_together() {
 }
 
 #[test]
-fn all_games_header_names_the_selected_games_platform() {
+fn all_games_header_names_the_selected_games_platform_only_in_the_carousel() {
     let mut ui = Preview::new();
     ui.app.open(Scope::default());
+    assert_eq!(ui.app.layout(), store::ViewLayout::Grid);
+    for pos in 0..ui.app.visible.len() {
+        ui.app.cursor.pos = pos;
+        let (name, mark) = ui.app.platform_title();
+        assert!(name == "All games" && mark.is_none(), "{name}");
+    }
+    ui.app.set_layout(store::ViewLayout::Carousel);
     let systems: Vec<_> = ui
         .app
         .visible
@@ -3257,11 +3264,8 @@ fn opening_settings_and_returning_preserves_filter_layout_and_scroll() {
     let saved_layout = ui.app.layout();
 
     let open_settings = |ui: &mut Preview| {
-        let frame = ui.frame_at(size, vec![]);
-        let tile = text_positions(&frame, "Settings")
-            .into_iter()
-            .find(|r| r.top() > size.y - bar::BAR_HEIGHT)
-            .unwrap();
+        ui.frame_at(size, vec![]);
+        let tile = ui.bar_tile("Settings").unwrap();
         ui.click(size, tile.center());
         assert_eq!(ui.app.settings, Some(SettingsTab::General));
     };
@@ -3299,38 +3303,32 @@ fn opening_settings_and_returning_preserves_filter_layout_and_scroll() {
 fn settings_bar_tile_sits_at_the_right_without_shifting_bar() {
     let mut ui = Preview::new();
     let size = vec2(1180., 760.);
-    let bar_tiles = |frame: &FullOutput| {
-        ["All", "Favorites", "Hidden", "Scan again", "Settings"].map(|label| {
-            text_positions(frame, label)
-                .into_iter()
-                .find(|r| r.top() > size.y - bar::BAR_HEIGHT)
-                .expect(label)
-        })
-    };
+    let labels = ["All", "Favorites", "Hidden", "Scan again", "Settings"];
+    let bar_tiles = |ui: &Preview| labels.map(|label| ui.bar_tile(label).expect(label));
 
     ui.frame_at(size, vec![]);
-    let before_frame = ui.frame_at(size, vec![]);
-    let before = bar_tiles(&before_frame);
+    let frame = ui.frame_at(size, vec![]);
+    // Icons alone: the names are in the tooltips.
+    for label in labels {
+        assert!(text_positions(&frame, label).is_empty(), "{label}");
+    }
+    let before = bar_tiles(&ui);
     let [all, favorites, hidden, scan_again, settings] = before;
     assert!(all.right() < favorites.left() && favorites.right() < hidden.left());
     assert!(hidden.right() < scan_again.left() && scan_again.right() < settings.left());
 
     ui.click(size, settings.center());
     assert_eq!(ui.app.settings, Some(SettingsTab::General));
-    let in_settings = ui.frame_at(size, vec![]);
-    for label in ["All", "Favorites", "Hidden", "Scan again"] {
-        assert!(
-            text_positions(&in_settings, label)
-                .into_iter()
-                .all(|r| r.top() <= size.y - bar::BAR_HEIGHT),
-            "bar label {label} should be hidden in Settings"
-        );
+    ui.frame_at(size, vec![]);
+    ui.frame_at(size, vec![]);
+    for label in labels {
+        assert!(ui.bar_tile(label).is_none(), "{label} shows in Settings");
     }
 
     ui.press(Key::Escape);
     assert!(ui.app.settings.is_none());
-    let after_frame = ui.frame_at(size, vec![]);
-    let after = bar_tiles(&after_frame);
+    ui.frame_at(size, vec![]);
+    let after = bar_tiles(&ui);
     for (before, after) in before.into_iter().zip(after) {
         assert!((before.center().x - after.center().x).abs() <= 1.5);
         assert_eq!(before.bottom(), after.bottom());
@@ -3749,20 +3747,14 @@ fn view_options_shows_game_actions_only_when_a_game_is_selected() {
 fn bottom_bar_switches_categories_and_platforms_and_keeps_settings_anchored() {
     let mut ui = Preview::new();
     let size = vec2(1280., 720.);
-    let bar_label = |frame: &FullOutput, label: &str, size: Vec2| {
-        text_positions(frame, label)
-            .into_iter()
-            .find(|r| r.top() > size.y - bar::BAR_HEIGHT)
-            .expect(label)
-    };
 
     ui.frame_at(size, vec![]);
-    let frame = ui.frame_at(size, vec![]);
-    ui.click(size, bar_label(&frame, "Favorites", size).center());
+    ui.frame_at(size, vec![]);
+    ui.click(size, ui.bar_tile("Favorites").unwrap().center());
     assert_eq!(ui.app.scope, Scope::Category(Category::Favorites));
 
-    let frame = ui.frame_at(size, vec![]);
-    ui.click(size, bar_label(&frame, "Hidden", size).center());
+    ui.frame_at(size, vec![]);
+    ui.click(size, ui.bar_tile("Hidden").unwrap().center());
     assert_eq!(ui.app.scope, Scope::Category(Category::Hidden));
 
     let gba_index = ui
@@ -3784,8 +3776,8 @@ fn bottom_bar_switches_categories_and_platforms_and_keeps_settings_anchored() {
         ] {
             ui.app.open(scope.clone());
             ui.frame_at(size, vec![]);
-            let frame = ui.frame_at(size, vec![]);
-            let settings = bar_label(&frame, "Settings", size);
+            ui.frame_at(size, vec![]);
+            let settings = ui.bar_tile("Settings").unwrap();
             let distance = size.x - settings.right();
             match expected {
                 None => expected = Some(distance),
@@ -4071,19 +4063,17 @@ fn settings_hides_bar_and_search_and_restores_library_state() {
     assert_eq!(ui.app.cursor.pos, 3);
     assert_eq!(ui.app.layout(), store::ViewLayout::Carousel);
 
-    let frame = ui.frame_at(size, vec![]);
-    let tile = text_positions(&frame, "Settings")
-        .into_iter()
-        .find(|r| r.top() > size.y - bar::BAR_HEIGHT)
-        .unwrap();
+    ui.frame_at(size, vec![]);
+    let tile = ui.bar_tile("Settings").unwrap();
     ui.click(size, tile.center());
     assert_eq!(ui.app.settings, Some(SettingsTab::General));
 
     ui.frame_at(size, vec![]);
     let settings_frame = ui.frame_at(size, vec![]);
-    for hidden in ["Favorites", "Scan again", "Search"] {
+    assert!(text_positions(&settings_frame, "Search").is_empty());
+    for hidden in ["Favorites", "Scan again"] {
         assert!(
-            text_positions(&settings_frame, hidden).is_empty(),
+            ui.bar_tile(hidden).is_none(),
             "{hidden:?} should not be drawn while Settings is open"
         );
     }

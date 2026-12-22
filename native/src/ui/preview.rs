@@ -59,6 +59,13 @@ impl Preview {
         }
     }
 
+    /// The bottom bar's category, Scan again or Settings button, which show
+    /// no text to look for.
+    pub(super) fn bar_tile(&self, label: &str) -> Option<Rect> {
+        let tile = self.ctx.read_response(Id::new(("bar", label)))?;
+        Some(tile.rect)
+    }
+
     pub(super) fn press(&mut self, button: Key) {
         self.frame(vec![
             key(button, true, Modifiers::NONE),
@@ -118,13 +125,17 @@ impl Preview {
 
     fn choose(&mut self, label: &str) -> Check {
         self.wait()?;
-        // Newly opened windows first measure their contents, then center them.
+        // Newly opened windows first measure their contents, then center them,
+        // and toasts take 0.2 s to slide off the bar after Settings closes.
         let size = vec2(1180., 760.);
-        self.frame_at(size, vec![]);
+        for _ in 0..15 {
+            self.frame_at(size, vec![]);
+        }
         let frame = self.frame_at(size, vec![]);
         let button = text_positions(&frame, label)
             .first()
             .copied()
+            .or_else(|| self.bar_tile(label))
             .ok_or_else(|| format!("Missing control: {label}"))?;
         self.click(size, button.center());
         self.wait()

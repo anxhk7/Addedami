@@ -180,7 +180,7 @@ impl App {
                 focus == Some(i),
                 |p, at, color| self.icon(p, icon, at, color),
             );
-            if response.clicked() {
+            if response.on_hover_text(category.label()).clicked() {
                 chosen = Some(Stop::Category(category));
             }
         }
@@ -189,15 +189,7 @@ impl App {
         let settings = self.stops() - 1;
         let mut x = rect.right();
         for stop in [Stop::Settings, Stop::Scan] {
-            let width = if stop == Stop::Scan {
-                TILE.x + 12.
-            } else {
-                TILE.x
-            };
-            let tile = Rect::from_min_size(
-                pos2(x - width, rect.center().y - TILE.y / 2.),
-                vec2(width, TILE.y),
-            );
+            let tile = Rect::from_min_size(pos2(x - TILE.x, rect.center().y - TILE.y / 2.), TILE);
             x = tile.left() - 2.;
             let (label, at) = match stop {
                 Stop::Scan => ("Scan again", settings - 1),
@@ -241,8 +233,8 @@ impl App {
                 glyphs::paint(ui.painter(), at, self.family(), pad, colors().muted);
             }
             let response = match stop {
-                Stop::Scan => response.on_hover_text(self.scan_status()),
-                _ => response,
+                Stop::Scan => response.on_hover_text(format!("{label}\n{}", self.scan_status())),
+                _ => response.on_hover_text(label),
             };
             if response.clicked() && !scanning {
                 chosen = Some(stop);
@@ -489,7 +481,7 @@ impl App {
     }
 }
 
-/// A square button with an icon over a small label.
+/// A button with an icon. `label` names it for screen readers.
 fn tile_button(
     ui: &mut Ui,
     rect: Rect,
@@ -517,20 +509,9 @@ fn tile_button(
     let color = if active || lit { c.text } else { c.muted };
     icon(
         p,
-        Rect::from_center_size(rect.center() - vec2(0., 9.), Vec2::splat(ICON)),
+        Rect::from_center_size(rect.center(), Vec2::splat(ICON)),
         color,
     );
-    let font = if active {
-        theme::semibold(12.5)
-    } else {
-        FontId::proportional(12.5)
-    };
-    let galley = p.layout_no_wrap(label.into(), font, color);
-    let at = pos2(
-        rect.center().x - galley.size().x / 2.,
-        rect.bottom() - 6. - galley.size().y,
-    );
-    p.galley(theme::snap_pos(p, at), galley, color);
     response
 }
 
