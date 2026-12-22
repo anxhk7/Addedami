@@ -57,57 +57,67 @@ The Rust app saves its own changes in
 
 - Choose a console, or press **Ctrl+F** to search the current view. Clear
   the search with **×** to keep the selected console or collection.
-- Switch any view between **Grid** and **Carousel** with the header chips, **V**
-  on the keyboard, or **View** (Back) on a controller. Each sidebar view
-  remembers its own layout, defaulting to **Grid**, and keeps the selected game
-  when you switch. In **Carousel**, click a side case or scroll the mouse wheel
-  to step through covers, and click the center case or press **Enter** to play.
-- Sort any view **A to Z** or in **Your order**. **All games**, **Favorites**,
-  **Hidden** and the pages you make can also sort **By source**, which keeps
-  each console's and store's games together. Each view remembers its choice.
+- The bar along the bottom has **All**, **Favorites** and **Hidden** at the
+  left, your consoles, stores and pages in the middle, and **Scan again** and
+  **Settings** at the right. The menu button at the top right, or a right-click
+  on an empty spot, opens the library menu.
+- Switch any view between **Grid** and **Carousel** in the library menu, with
+  **V** on the keyboard, or **View** (Back) on a controller. Each view
+  remembers its own layout, defaulting to **Grid**, and keeps the selected
+  game when you switch. In **Carousel**, click a side case or scroll the mouse
+  wheel to step through covers, and click the center case or press **Enter**
+  to play.
+- Under **Sort by** in the library menu, sort any view **A to Z** or in **Your
+  order**. **All games**, **Favorites**, **Hidden** and the pages you make can
+  also sort **By source**, which keeps each console's and store's games
+  together. Each view remembers its choice.
 - In **Your order**, drag cards in **Grid** to arrange them, or select one and
   press **Alt** and an arrow key, which works in **Carousel** too. **Esc**
   cancels a drag. Each view has its own order, and new games go last. Clear the
   search first: results can't be arranged. A finger scrolls instead of dragging.
-- Press **Select** in **Grid**, or **Ctrl**+click and **Shift**+click, to pick
-  several games, then **Remove…** them together. Files and programs you added
-  leave the library. Games that scans find, and ROMs in archives, move to
-  **Hidden**, where **Select** can unhide several at once. Nothing is deleted
-  from disk.
-- Pick an accent color in **Emulators & folders**, or make your own with
-  **Custom**. The whole app takes on its hue.
-- Right-click a card to rename, favorite or hide a game. **Hidden** lists
-  games you can unhide. **Reset game edits** restores the title, visibility
-  and favorite status from the source and takes the game off its page.
-  Renaming leaves the filename intact.
-- The sidebar lists sources in two groups: **Consoles** for emulated games,
-  and **Windows** for added programs and store games. An open console's or
-  store's tab shows its logo at the top.
-- Make your own sidebar tabs with **+** beside **Pages**. Right-click a card
-  and choose **Move to page** to put it on one, or **New page…** there to make
-  a page for it. A game is on one page at a time and leaves its console's or
-  store's tab; **All games** and **Favorites** still show it. **Back to** in the
-  same menu returns it. Right-click a page to change its name or icon, or to
-  remove it. Removing a page sends its games back and deletes nothing.
+- Choose **Select games** in the library menu in **Grid**, or **Ctrl**+click
+  and **Shift**+click, to pick several games, then **Remove…** them together.
+  Files and programs you added leave the library. Games that scans find, and
+  ROMs in archives, move to **Hidden**, where selecting lets you unhide
+  several at once. Nothing is deleted from disk.
+- Under **Settings → Appearance**, choose a light or dark theme, or follow
+  Windows. Pick an accent color there, or make your own with **Custom**. Text,
+  panels and menus take on its hue.
+- Right-click a card to favorite a game, or choose **Customize** there to
+  rename or hide it. **Hidden** lists games you can unhide. **Reset game
+  edits** restores the title, visibility and favorite status from the source
+  and takes the game off its page. Renaming leaves the filename intact.
+- An open console or store shows its logo at the top and lights the background
+  in its own color.
+- Make your own pages with **New page…** in the library menu. Right-click a
+  card and choose **Customize → Move to page** to put it on one, or **New
+  page…** there to make a page for it. A game is on one page at a time and
+  leaves its console or store; **All games** and **Favorites** still show it.
+  **Back to** in the same menu returns it. Right-click a page in the bottom
+  bar to change its name or icon, or to remove it. Removing a page sends its
+  games back and deletes nothing.
 - Click a card to play. For an automatically detected executable, verify
   its path the first time you use it each session. A matching filename
   alone cannot establish that a file is trustworthy.
 - Under **Show in library**, click a chip to show or hide
   **Emulators**, **PC ports**, **Steam**, **Epic Games**, **GOG**, **Riot
   Games**, **Microsoft Store**, **Other PC games** or **Programs**, in any mix.
-  The first-run welcome asks, and the chips stay in **Emulators & folders**.
+  The first-run welcome asks, and the chips stay in **Settings → General**. The
+  same choices are under **Filters** in the library menu.
   Hidden kinds leave every view and count. Scans still find them, and their
   edits are kept for when you turn them back on.
-- Open **Emulators & folders** to choose a recognized executable or attach a
-  games folder to it. These choices survive restarts. The **Scan notes**
-  tab lists problems and cached disc header counts. When a scan finds an
-  issue, a shortcut in the sidebar opens that tab directly.
+- Open **Settings → Emulators** to choose a recognized executable or attach a
+  games folder to it. These choices survive restarts.
   **Use default** clears an executable override. **Remove** forgets a
   manually added folder. A game can still appear through another source.
-- Choose **Add mixed folder** to scan one folder for all installed emulators.
-  Open **Review matches** to assign a console and emulator to an uncertain
-  file. These files stay out of the playable grid until resolved.
-- Choose **Add game files…** to select one or more games without scanning
+- **Scan notes**, under **Settings → Library**, lists problems and cached disc
+  header counts. When a scan finds an issue, **Scan again** shows a dot and the
+  library menu links to the notes.
+- Under **Settings → Library**, choose **Add mixed folder** to scan one folder
+  for all installed emulators. Open **Review matches** to assign a console and
+  emulator to an uncertain file. These files stay out of the playable grid
+  until resolved.
+- Choose **Add game files…** there to select one or more games without scanning
   their parent folders. You can also drop files and folders together from
   Explorer. Each dropped folder becomes a mixed folder. Dropping a whole
   drive or network share scans it just like **Add mixed folder**. Choose a
@@ -117,26 +127,27 @@ The Rust app saves its own changes in
   A saved path can point to a game already in the library. **Scan notes**
   lists unsupported saved paths. Closing during the initial file check
   cancels that batch. Once the save starts, the app waits for it to finish.
-- Find saved files under **Emulators & folders → Individual game files**.
+- Find saved files under **Settings → Library → Individual game files**.
   **Remove** forgets the path and leaves the game on disk. A game may
   still appear through a scanned folder or an imported library. Reconnect
   an offline drive and choose **Scan again** to pick up missing files.
-- Right-click a card and choose **Choose console & emulator** to change
-  the match for that file. **Use automatic matching** clears the override
+- Right-click a card and choose **Manage → Choose console & emulator** to
+  change the match for that file. **Use automatic matching** clears the override
   and keeps your game edits and chosen cover.
 - After moving a manually added folder, choose **Locate** beside the saved
   path. Game edits and manual matches follow the relative paths under that folder.
   A conflict cancels the change. If a drive is offline, the app keeps its
   choices and edits. Reconnect the drive and choose **Scan again**.
-- Right-click a game and choose **Choose cover** to save a local PNG or
-  JPEG. **Reset cover** removes that choice and restores automatic selection.
+- Right-click a game and choose **Customize → Choose cover** to save a local
+  PNG or JPEG. **Reset cover** removes that choice and restores automatic
+  selection.
 
-### Set launch options for a game (beta 2)
+### Set launch options for a game
 
-Right-click a game and choose **Launch settings**. The settings apply to
-this game with its current emulator or RetroArch core. Switching back to a
-previous match brings back its settings. Each ROM in an archive has its
-own settings. A multi-disc card shares one set for all its starting discs.
+Right-click a game and choose **Manage → Launch settings**. The settings apply
+to this game with its current emulator or RetroArch core. Switching back to a
+previous match brings back its settings. Each ROM in an archive has its own
+settings. A multi-disc card shares one set for all its starting discs.
 
 | Emulator            | Display                | Boot             |
 | ------------------- | ---------------------- | ---------------- |
@@ -168,9 +179,9 @@ other files. Addedami asks you to review custom arguments the first time
 you play with them each session. **Launch details** shows the resulting
 options. Recreate existing desktop shortcuts to pick up changes.
 
-### Use RetroArch cores (beta 2)
+### Use RetroArch cores
 
-1. Open **Emulators & folders** and look for RetroArch. If needed, use
+1. Open **Settings → Emulators** and look for RetroArch. If needed, use
    **Choose emulator…** to select `retroarch.exe`. Addedami recognizes
    installed copies, Steam libraries listed in `libraryfolders.vdf` and
    portable folders named `RetroArch` or `RetroArch-Win64` under your
@@ -186,7 +197,7 @@ options. Recreate existing desktop shortcuts to pick up changes.
    import options. In a shared folder, compatible standalone emulators
    keep priority. Shared disc formats can need **Review matches**.
 4. To change the selection for one game, right-click it, select
-   **Choose console & emulator** and pick a RetroArch core. The choice
+   **Manage → Choose console & emulator** and pick a RetroArch core. The choice
    survives rescans. A missing saved core sends the game to **Review
    matches**. Reinstall it, select another match or use **Use automatic
    matching**.
@@ -215,7 +226,7 @@ play with it in a session, even if you selected RetroArch yourself.
 Desktop shortcuts capture the selected core and bypass the session
 prompt. Recreate a shortcut if you switch cores or move the DLL.
 
-### Play multi-disc games (beta 2)
+### Play multi-disc games
 
 Put numbered discs together in one folder. For example, `Voyage (Disc 1).chd`
 and `Voyage (Disc 2).chd` share a card with a **2 discs** badge. Numbers
@@ -250,12 +261,12 @@ the files and any edits for other discs intact.
 DuckStation, Dolphin and RetroArch cores with M3U support open the
 playlist directly. Other emulators and
 numbered sets start with the first disc. Right-click the card and choose
-**Start with** to select a specific disc until the next scan. **Launch
+**Manage → Start with** to select a specific disc until the next scan. **Launch
 details** shows the launch target and disc order. Desktop shortcuts use
 the current target. To change discs during play, use the emulator's own
 disc controls.
 
-### Play compressed ROMs (beta 2)
+### Play compressed ROMs
 
 Drop a `.zip` or `.7z` on the library, use **Add game files…** or put it
 in a scanned games folder. Each supported cartridge ROM gets a card with
@@ -298,13 +309,13 @@ Folder scans quietly skip unreadable or unsupported archives. Add a file
 explicitly to see the reason in **Scan notes**. Open **Review matches**
 for ROMs without a compatible emulator.
 
-### Create a desktop shortcut (beta 2)
+### Create a desktop shortcut
 
-Right-click a game and choose **Create desktop shortcut…**. Verify both
-paths, then choose **Create shortcut**. Open the new Windows shortcut to
-start the game with the same emulator, options and working directory as
-the cover in Addedami. Addedami can stay closed. Windows starts the
-emulator directly, so the shortcut skips Addedami's session trust prompt.
+Right-click a game and choose **Create desktop shortcut…**. Check both paths
+under **Advanced details**, then choose **Create shortcut**. Open the new
+Windows shortcut to start the game with the same emulator, options and working
+directory as the cover in Addedami. Addedami can stay closed. Windows starts
+the emulator directly, so the shortcut skips Addedami's session trust prompt.
 Creating it does not grant trust inside Addedami.
 
 Addedami checks for a miniature save icon first, including GameCube and
@@ -321,11 +332,11 @@ Removing the shortcut leaves the library, game and saves intact.
 
 ### Add PC games and programs
 
-Open **Emulators & folders** and choose **Add program…**, or drop `.exe`
+Open **Settings → Library** and choose **Add program…**, or drop `.exe`
 and `.lnk` files on the window. Choose **Game** or **Program** for them.
 Games appear under **PC** and **All games**. Programs appear only under
-**Programs**. Right-click a card and choose **Move to PC** or **Move to
-Programs** to change it later.
+**Programs**. Right-click a card and choose **Manage → Move to
+PC** or **Manage → Move to Programs** to change it later.
 
 A shortcut is read when you add it. Addedami saves the program it opens,
 its arguments and its start folder, then starts that program directly
@@ -333,14 +344,14 @@ without a command shell. A shortcut with arguments asks for trust the
 first time you play it each session. Add the shortcut again after you
 change it. Removing the shortcut file afterwards doesn't affect the card.
 
-The card uses the program's own icon. Choose a local cover with **Choose
-cover**. Known PC ports and recomps download the cover of the console game
-they came from: Unleashed Recompiled, Marathon Recompiled, Sonic Project-06,
-Shadow Recomp, Sonic 3 A.I.R., 2 Ship 2 Harkinian, Zelda 64: Recompiled, Ship
-of Harkinian and sm64coopdx. Addedami recognizes them by the card's name, the
-added file's or the program's, not by folder. Sonic Project-06's own file is
-`Sonic the Hedgehog.exe`, so rename its card to Sonic Project-06 to get the
-cover.
+The card uses the program's own icon. Choose a local cover with **Customize →
+Choose cover**. Known PC ports and recomps download the cover of the console
+game they came from: Unleashed Recompiled, Marathon Recompiled, Sonic
+Project-06, Shadow Recomp, Sonic 3 A.I.R., 2 Ship 2 Harkinian, Zelda 64:
+Recompiled, Ship of Harkinian and sm64coopdx. Addedami recognizes them by the
+card's name, the added file's or the program's, not by folder. Sonic
+Project-06's own file is `Sonic the Hedgehog.exe`, so rename its card to Sonic
+Project-06 to get the cover.
 
 Other cards under **PC**, such as repacks, get the tall cover of the game with
 the same name on Steam's store. Only an exact name counts, apart from case,
@@ -348,8 +359,9 @@ spaces, accents and punctuation. If a card has no cover or the wrong one,
 rename it to the name on its Steam page, or use **Choose cover**. Cards under
 **Programs** other than known ports are never looked up.
 
-A program that needs administrator rights doesn't start yet; Play says so.
-Find added programs under **Emulators & folders → Programs**, where
+Play can't start a program that needs administrator rights. Right-click its
+card and choose **Manage → Launch as administrator** instead.
+Find added programs under **Settings → Library → Programs**, where
 **Remove** forgets one and leaves its files on disk.
 
 ### Play Steam games
@@ -359,7 +371,7 @@ on each scan, from Steam's `appmanifest_<id>.acf` files. They appear under
 **Steam** and **All games**. A game still on its first download waits
 until it finishes, and one you uninstall leaves on the next scan. Steam's
 RetroArch is listed under emulators instead. To keep an installed game
-out of view, right-click it and choose **Hide game**.
+out of view, right-click it and choose **Customize → Hide game**.
 
 Play runs `steam.exe` with the game's `steam://rungameid/<id>` link, as
 Windows does when you open one, so Steam handles updates and sign-in. The
@@ -503,16 +515,17 @@ the latest release. Installed copies find either kind through the updater.
 ## Keyboard and controller navigation
 
 Press an arrow key or move the D-pad or left stick to highlight a game.
-The bottom bar shows shortcuts for the current input device. Moving the
-mouse returns to pointer controls.
+The bottom-right corner shows shortcuts for the current input device. If the
+controller buttons shown don't match yours, choose them under **Settings →
+Appearance → Controller buttons**. Moving the mouse returns to pointer controls.
 
 | Action                                        | Keyboard            | XInput controller   |
 | --------------------------------------------- | ------------------- | ------------------- |
-| Browse games or sidebar entries               | Arrow keys          | D-pad or left stick |
-| Play the highlighted game or enter the grid   | Enter               | A                   |
+| Browse games or the bottom bar                | Arrow keys          | D-pad or left stick |
+| Play the highlighted game or open a bar item  | Enter               | A                   |
 | Inspect launch details from the grid          | I                   | Menu, then Details  |
 | Search                                        | Ctrl+F              | Y                   |
-| Clear search, return to the sidebar or cancel | Esc                 | B                   |
+| Clear search, go to the bottom bar or cancel  | Esc                 | B                   |
 | Toggle a favorite                             | F                   | X                   |
 | Open the highlighted game's menu              | M                   | Menu (Start)        |
 | Open or close the library menu                |                     | LT                  |
@@ -523,10 +536,10 @@ mouse returns to pointer controls.
 | Scroll a page of games                        | Page Up / Page Down |                     |
 | Jump to the first or last item                | Home / End          |                     |
 
-Move left from the first column to reach the sidebar. Choose a view with
-up or down, then move right to browse its games. Press **Ctrl+F** to
-search. **Enter** or **Down** leaves the search field and selects a
-result. Press **Enter** again to play.
+Move down from the last row to reach the bottom bar. Choose a view with left
+or right, press **Enter** or **A** to open it, then move up to its games.
+Press **Ctrl+F** to search. **Enter** or **Down** leaves the search field and
+selects a result. Press **Enter** again to play.
 
 With a controller, the triggers wait for an open dialog, menu or text
 field, and **RT** in Settings returns to the same game, platform and
@@ -536,9 +549,9 @@ The first launch through an automatically detected emulator starts with
 **Cancel** selected. Check the executable path, then move right and press
 **Enter** or **A** to trust it for this session.
 
-The Windows preview uses XInput. Controllers that only expose DirectInput
-need an XInput mapping. Controller navigation covers browsing, favorites
-and launching. Use the keyboard or mouse for text entry and configuration.
+Addedami uses XInput. Controllers that only expose DirectInput
+need an XInput mapping. A controller can also use the menus and Settings.
+Use the keyboard for text entry.
 When returning from a game, release any held buttons before navigating.
 
 ## Covers and icons
@@ -550,7 +563,7 @@ SQLite. The original image can move. Use images up to 12 MB and 4096 pixels
 per side. **Locate** carries these choices to a reconnected folder.
 
 **Download missing covers automatically** is on by default. Turn it off in
-**Emulators & folders** to use local images and cached downloads only.
+**Settings → General** to use local images and cached downloads only.
 Downloads run separately from scanning and local image decoding as rows
 come into view. When a game first appears, Addedami can also copy a resized
 thumbnail from the 0.3.0 download cache into the native cache. This works
@@ -564,8 +577,8 @@ temporary failures after 30 seconds and then after another two minutes.
 Scrolling away defers retries until the card comes back into view.
 
 Hover over a card for the reason its cover is missing. Right-click and
-choose **Retry cover download** for one game, or open **Emulators & folders**
-and choose **Retry missing covers in view**. These actions respect the
+choose **Customize → Retry cover download** for one game, or open **Settings →
+General** and choose **Retry missing covers**. These actions respect the
 host pause and leave other covers alone. A confirmed miss waits for a
 manual retry or **Scan again**.
 
@@ -579,11 +592,11 @@ config only), `<game>.secure.dyn.riotcdn.net`,
 `store-images.s-microsoft.com`, `store.steampowered.com` (store search only)
 and `shared.steamstatic.com`, with redirects disabled.
 
-Requests may identify a game by its public ID, serial or catalog title. For
-a card under **PC** that isn't a known port, Steam's search receives the
-card's name, which starts as the added file's name. Turn off downloads or
-choose **Move to Programs** to keep it local. File paths, other filenames and
-custom titles, and game contents stay local. Libretro checksums and title
+Requests may identify a game by its public ID, serial or catalog title. For a
+card under **PC** that isn't a known port, Steam's search receives the card's
+name, which starts as the added file's name. Turn off downloads or choose
+**Manage → Move to Programs** to keep it local. File paths, other filenames
+and custom titles, and game contents stay local. Libretro checksums and title
 matches are resolved locally using console catalogs. Cached thumbnails and
 catalogs live under `%LOCALAPPDATA%\Addedami Native\covers` and `dats`.
 
@@ -633,7 +646,7 @@ its own file keeps the bundled logo.
 By default each scan reads the current 0.3.0 profile. When Addedami creates
 your native library, choose **Keep reading live** to see future changes or
 **Review import** to check the paths for a fixed copy. You can also open
-**Emulators & folders** and select **Review & import** later.
+**Settings → Advanced** and select **Review & import** later.
 
 **Import snapshot** saves the reviewed emulator paths,
 game folders, exclusions and emulator entries with their titles, favorites,
@@ -651,7 +664,7 @@ before importing or switching back to live data.
 
 ## Backups and recovery
 
-Choose **Emulators & folders → Backups → Back up now** to save your native
+Choose **Settings → Advanced → Backups → Back up now** to save your native
 library. Addedami also makes a backup before upgrading an existing database,
 importing a snapshot, switching back to live data, reconnecting a folder
 with **Locate** or restoring over a healthy library. If the backup fails,
@@ -662,8 +675,8 @@ download setting, what Addedami shows and any imported snapshot. Games, emulator
 artwork and the original 0.3.0 profile stay separate. Restoring a backup
 made in live mode reads the **current** 0.3.0 profile again.
 
-1. Close other copies of Addedami. Open **Backups** or choose
-   **Review backups** if Addedami reports a library error.
+1. Close other copies of Addedami. Open **Backups** in **Settings → Advanced**
+   or choose **Review backups** if Addedami reports a library error.
 2. Check the local date, time, reason and size. Select **Restore** and
    confirm with **Restore library**. Only use backups you trust because
    they can change emulator executable paths.
@@ -676,13 +689,12 @@ Addedami keeps backups in `%LOCALAPPDATA%\Addedami Native\backups` until
 you remove them. To keep an off-device copy, copy a completed `.sqlite3`
 backup to another drive. Put it back in this folder to restore it.
 
-Beta 2 uses SQLite schema version 6 for individual game paths, launch settings
-and per-view layouts. Addedami saves a backup before upgrading an existing library.
-Older builds that support only earlier versions cannot open version 6.
-Version 7 added programs, version 8 what Addedami shows, version 9 pages,
-version 10 their icons, version 11 how each view is sorted, version 12 the
-order you arrange it in and version 13 the accent color.
-When you restore an older backup, Addedami upgrades a working copy and
+The library uses SQLite schema version 13. Addedami saves a backup before
+upgrading an existing library. Older builds cannot open a library a newer one
+has upgraded. Version 7 added programs, version 8 what Addedami
+shows, version 9 pages, version 10 their icons, version 11 how each view is
+sorted, version 12 the order you arrange it in and version 13 the accent
+color. When you restore an older backup, Addedami upgrades a working copy and
 leaves the selected file unchanged. It refuses to replace a newer library.
 
 ## Discovery and launch
@@ -706,12 +718,12 @@ directories deep and examines up to 20,000 entries per root. Program Files
 searches go one level deep. The scanner skips nested junctions and symlinks.
 Use a more specific games folder for deeper collections.
 
-Right-click a game and choose **Launch details** to see the console,
-executable, working folder, options and game file. Addedami checks the
-files in the background without opening the emulator or granting trust.
+Right-click a game and choose **Details** to open **Launch details**, with the
+console, executable, working folder, options and game file. Addedami checks
+the files in the background without opening the emulator or granting trust.
 Choose **Check again** after reconnecting a drive or replacing a missing
-track. CUE and GDI tracks must sit beside their sheet. GDI track numbers
-and the declared track count must agree.
+track. CUE and GDI tracks must sit beside their sheet. GDI track numbers and
+the declared track count must agree.
 
 Playing a game repeats the checks and starts the emulator from its own
 folder. Addedami passes the game path as a separate argument and ignores
@@ -727,7 +739,7 @@ signatures and Xbox disc directories. It follows the first data file in
 a CUE sheet. Files without a recognizable signature, including CHD and
 CSO images, can use a single compatible folder association. In a mixed
 folder, shared formats without a clear match go to review. If an emulator
-is missing, add it in **Emulators & folders** and scan again.
+is missing, add it in **Settings → Emulators** and scan again.
 
 ## Performance and checks
 
@@ -861,10 +873,8 @@ throughout the run. Repeat on the same machine and compare medians.
 
 Release when the build is ready. The first beta shipped on December 11, 2026.
 
-- **Next beta** — Desktop shortcuts with miniature save icons, expanded
-  discovery, file and folder imports, multi-disc games, M3U playlists,
-  compressed ROMs, RetroArch cores, per-game launch settings, a carousel
-  layout, fixes from beta feedback and more checks with real emulators.
+- **Betas (in progress)** — Beta 4 is the current one. Fixes from beta
+  feedback and more checks with real emulators continue.
 - **Release candidate** — Verify upgrades and rollback, review the
   installed interface at different Windows display scales and resolve
   outstanding release blockers.
@@ -875,16 +885,17 @@ Release when the build is ready. The first beta shipped on December 11, 2026.
 
 These priorities guide development independently of release dates.
 
-1. **Discovery and importing (beta 2).** Individual game files, drag and
+1. **Discovery and importing (available).** Individual game files, drag and
    drop, additional portable locations, Snes9x ROM folders and PPSSPP
    pinned folders are available.
-2. **Game formats and launch options (beta 2).** Beta 2 includes
+2. **Game formats and launch options (available).** This includes
    multi-disc grouping, M3U playlists, ZIP and 7z ROMs, and RetroArch
    core discovery and selection. Per-game launch settings include display
    and boot controls for supported emulators and custom arguments.
 3. **Library maintenance.** Detect duplicates across folders, reduce
    repeated scanning. Automatic updates are available.
 4. **Browsing and personalization.** Add recently played games and playtime,
-   richer game metadata, artwork selection, custom collections and sorting.
+   richer game metadata and artwork selection. Custom pages and sorting are
+   available.
 5. **Later controller work.** Build a fullscreen interface navigable
    entirely by controller. Keep current keyboard, mouse and XInput support.
