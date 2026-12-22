@@ -40,9 +40,6 @@ are three grays, so the app draws the top, left and right faces as 100%, 80%
 and 55% of one color. The logo is Nintendo's copyrighted artwork and
 trademark; the wiki lists it as fair use, not under a free license.
 
-`n64-controller.svg` is an original drawing made for Addedami, the mark used
-before. The app doesn't draw it.
-
 ## Full logos
 
 `full/` holds the whole logo of each platform, 160 pixels tall and trimmed to
